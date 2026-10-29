@@ -1,6 +1,6 @@
 [package]
 name = "roox"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Office Open XML implementation for Rust"
@@ -8,5 +8,5 @@ repository = "https://github.com/tayu0110/roox.git"
 rust-version = "1.95.0"
 
 [dependencies]
-anyxml = "=0.13.0"
-zip = "=8.6.0"
+anyxml = "=0.16.1"
+zip = "=9.1.3"
