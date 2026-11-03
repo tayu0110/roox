@@ -8,5 +8,5 @@ repository = "https://github.com/tayu0110/roox.git"
 rust-version = "1.95.0"
 
 [dependencies]
-anyxml = "=0.16.1"
+anyxml = "=0.16.2"
 zip = "=9.1.3"

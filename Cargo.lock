@@ -28,9 +28,9 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
 name = "anyxml"
-version = "0.16.1"
+version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bcf44d6ba073aefda9b96d7628a0c2566c7ebd2a6aba28e26594216963774bb"
+checksum = "217cf4624a5bcabfe91d2e14e025a90cd34f9a2dedfcba05baed41d3957234c3"
 dependencies = [
  "anyxml-automata",
  "anyxml-base64",

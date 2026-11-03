@@ -25,5 +25,6 @@
 pub mod opc;
 
 pub use opc::{
-    ContentTypes, Package, PackageError, Part, Relationship, RelationshipMode, Relationships,
+    ContentTypes, CoreProperties, Package, PackageError, Part, Relationship, RelationshipMode,
+    Relationships, W3CDTF,
 };

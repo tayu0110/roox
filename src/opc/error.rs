@@ -30,6 +30,9 @@ pub enum PackageError {
     MissingRequiredPart(String),
     /// A part did not have a media type declared in the Media Types stream.
     MissingMediaType(String),
+    /// A date, time, or datetime literal (for example the value of a
+    /// `dcterms:created` property) could not be parsed.
+    W3CDTF(String),
 }
 
 impl fmt::Display for PackageError {
@@ -43,6 +46,7 @@ impl fmt::Display for PackageError {
             Self::BaseURINotAbsolute => write!(f, "base URI is not absolute"),
             Self::MissingRequiredPart(n) => write!(f, "missing required part: {n}"),
             Self::MissingMediaType(n) => write!(f, "part has no media type: {n}"),
+            Self::W3CDTF(v) => write!(f, "invalid W3CDTF date/time value: {v}"),
         }
     }
 }

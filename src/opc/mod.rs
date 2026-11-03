@@ -49,6 +49,7 @@
 //! - ISO/IEC 29500-2:2021
 
 pub mod content_types;
+pub mod core_properties;
 pub mod error;
 pub mod package;
 pub mod part;
@@ -57,6 +58,7 @@ pub mod relationships;
 mod schema;
 
 pub use content_types::ContentTypes;
+pub use core_properties::{CoreProperties, W3CDTF};
 pub use error::PackageError;
 pub use package::Package;
 pub use part::Part;
