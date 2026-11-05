@@ -22,6 +22,7 @@
 
 #![doc = include_str!("../README.md")]
 
+pub mod ooxml;
 pub mod opc;
 
 pub use opc::{
