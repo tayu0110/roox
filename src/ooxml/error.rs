@@ -26,6 +26,10 @@ pub enum OOXMLPartError {
     /// A value of a shared simple type (for example a percentage or a measure)
     /// could not be parsed.
     SimpleType(String),
+    /// The XML is well-formed and validates, but the specific content
+    /// (element shape, property, or type) is not yet supported by the
+    /// current version of the part model.
+    UnsupportedContent(String),
 }
 
 impl fmt::Display for OOXMLPartError {
@@ -37,6 +41,9 @@ impl fmt::Display for OOXMLPartError {
             Self::Utf8(e) => write!(f, "invalid UTF-8: {e}"),
             Self::UnknownPart { name } => write!(f, "unknown part: {name}"),
             Self::SimpleType(v) => write!(f, "invalid shared simple type value: {v}"),
+            Self::UnsupportedContent(what) => {
+                write!(f, "content is not supported in this build (yet): {what}")
+            }
         }
     }
 }

@@ -22,6 +22,7 @@ pub mod part_name;
 pub mod resources;
 pub mod schema;
 pub mod shared_types;
+pub mod wordprocessingml;
 
 pub use error::OOXMLPartError;
 pub use part_name::{ConformanceClass, PartName};
@@ -71,44 +72,45 @@ pub fn validate_part(
     validate_xml(name, conformance, xml)
 }
 
+/// Size of the stack an OOXML schema validator may need. Transitional
+/// grammars (WordprocessingML main document and its VML/DrawingML includes)
+/// are deep enough that the RELAX NG validator recurses well past the
+/// default libtest worker-thread stack, so validation that can be deep is
+/// run on a thread with a generous stack.
+#[cfg(test)]
+const VALIDATION_STACK: usize = 64 * 1024 * 1024;
+
+/// Run `f` on a dedicated thread with an enlarged stack, propagating its
+/// result back to the caller. A panic in the worker is re-raised here so the
+/// real failure reaches the test runner.
+#[cfg(test)]
+pub(crate) fn with_large_stack<T>(f: impl FnOnce() -> T + Send + 'static) -> T
+where
+    T: Send + 'static,
+{
+    let handle = std::thread::Builder::new()
+        .stack_size(VALIDATION_STACK)
+        .spawn(f)
+        .expect("could not spawn validation thread");
+    match handle.join() {
+        Ok(result) => result,
+        Err(payload) => {
+            if let Some(message) = payload.downcast_ref::<String>() {
+                panic!("{}", message);
+            }
+            let payload = if let Some(message) = payload.downcast_ref::<&str>() {
+                (*message).to_string()
+            } else {
+                "panic in validation thread".to_string()
+            };
+            panic!("{payload}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::thread;
-
-    /// Size of the stack an OOXML schema validator may need. Transitional
-    /// grammars (WordprocessingML main document and its VML/DrawingML includes)
-    /// are deep enough that the RELAX NG validator recurses well past the
-    /// default libtest worker-thread stack, so validation that can be deep is
-    /// run on a thread with a generous stack.
-    const VALIDATION_STACK: usize = 64 * 1024 * 1024;
-
-    /// Run `f` on a dedicated thread with an enlarged stack, propagating its
-    /// result back to the caller. A panic in the worker is re-raised here so the
-    /// real failure reaches the test runner.
-    fn with_large_stack<T>(f: impl FnOnce() -> T + Send + 'static) -> T
-    where
-        T: Send + 'static,
-    {
-        let handle = thread::Builder::new()
-            .stack_size(VALIDATION_STACK)
-            .spawn(f)
-            .expect("could not spawn validation thread");
-        match handle.join() {
-            Ok(result) => result,
-            Err(payload) => {
-                if let Some(message) = payload.downcast_ref::<String>() {
-                    panic!("{}", message);
-                }
-                let payload = if let Some(message) = payload.downcast_ref::<&str>() {
-                    (*message).to_string()
-                } else {
-                    "panic in validation thread".to_string()
-                };
-                panic!("{payload}");
-            }
-        }
-    }
 
     /// A minimal valid WordprocessingML main document.
     const WML_DOC: &str = concat!(
