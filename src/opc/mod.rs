@@ -54,6 +54,7 @@ pub mod error;
 pub mod package;
 pub mod part;
 pub mod relationships;
+pub mod wordprocessingml;
 
 mod schema;
 
@@ -63,6 +64,7 @@ pub use error::PackageError;
 pub use package::Package;
 pub use part::Part;
 pub use relationships::{Relationship, RelationshipMode, Relationships};
+pub use wordprocessingml::WordprocessingML;
 
 /// Media Types stream namespace.
 ///

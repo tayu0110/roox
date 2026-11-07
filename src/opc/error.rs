@@ -8,6 +8,8 @@ use std::fmt;
 use anyxml::{error::XMLError, uri::ParseRIError};
 use zip::result::ZipError;
 
+use crate::ooxml::OOXMLPartError;
+
 /// Error returned when an OPC package operation fails to parse, validate, or
 /// serialize.
 #[derive(Debug)]
@@ -33,6 +35,9 @@ pub enum PackageError {
     /// A date, time, or datetime literal (for example the value of a
     /// `dcterms:created` property) could not be parsed.
     W3CDTF(String),
+    /// An OOXML content part could not be parsed into its model (for example
+    /// when reading a WordprocessingML main document out of a package).
+    OOXMLPart(OOXMLPartError),
 }
 
 impl fmt::Display for PackageError {
@@ -47,6 +52,7 @@ impl fmt::Display for PackageError {
             Self::MissingRequiredPart(n) => write!(f, "missing required part: {n}"),
             Self::MissingMediaType(n) => write!(f, "part has no media type: {n}"),
             Self::W3CDTF(v) => write!(f, "invalid W3CDTF date/time value: {v}"),
+            Self::OOXMLPart(e) => write!(f, "OOXML part error: {e}"),
         }
     }
 }
@@ -74,6 +80,12 @@ impl From<std::io::Error> for PackageError {
 impl From<ParseRIError> for PackageError {
     fn from(value: ParseRIError) -> Self {
         Self::UriParse(value)
+    }
+}
+
+impl From<OOXMLPartError> for PackageError {
+    fn from(value: OOXMLPartError) -> Self {
+        Self::OOXMLPart(value)
     }
 }
 
