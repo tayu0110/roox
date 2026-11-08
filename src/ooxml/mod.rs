@@ -29,9 +29,10 @@ pub use part_name::{ConformanceClass, PartName};
 pub use schema::{parse_schema, validate_xml};
 pub use shared_types::{
     ST_CalendarType, ST_ConformanceClass, ST_DecimalNumber, ST_FixedPercentage, ST_Guid,
-    ST_HexColorRGB, ST_Lang, ST_OnOff, ST_Panose, ST_Percentage, ST_PositiveFixedPercentage,
-    ST_PositivePercentage, ST_PositiveUniversalMeasure, ST_String, ST_UniversalMeasure,
-    ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_XAlign, ST_XmlName, ST_Xstring, ST_YAlign,
+    ST_HexColor, ST_HexColorRGB, ST_Lang, ST_OnOff, ST_Panose, ST_Percentage,
+    ST_PositiveFixedPercentage, ST_PositivePercentage, ST_PositiveUniversalMeasure, ST_String,
+    ST_Underline, ST_UniversalMeasure, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_XAlign,
+    ST_XmlName, ST_Xstring, ST_YAlign,
 };
 
 /// Content-part default namespaces for each conformance class, as specified by
@@ -42,18 +43,15 @@ pub use shared_types::{
 /// WordprocessingML.
 pub const W_NS: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 /// WordprocessingML, transitional conformance.
-pub const W_NS_TRANSITIONAL: &str =
-    "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+pub const W_NS_TRANSITIONAL: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 /// SpreadsheetML.
 pub const SML_NS: &str = "http://purl.oclc.org/ooxml/spreadsheetml/main";
 /// SpreadsheetML, transitional conformance.
-pub const SML_NS_TRANSITIONAL: &str =
-    "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+pub const SML_NS_TRANSITIONAL: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 /// PresentationML.
 pub const P_NS: &str = "http://purl.oclc.org/ooxml/presentationml/main";
 /// PresentationML, transitional conformance.
-pub const P_NS_TRANSITIONAL: &str =
-    "http://schemas.openxmlformats.org/presentationml/2006/main";
+pub const P_NS_TRANSITIONAL: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
 /// DrawingML.
 pub const A_NS: &str = "http://purl.oclc.org/ooxml/drawingml/main";
 /// DrawingML, transitional conformance.

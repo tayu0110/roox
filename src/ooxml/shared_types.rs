@@ -230,6 +230,61 @@ impl ST_HexColorRGB {
         }
     }
 }
+/// A colour value: a six-digit hex RGB value or the special value `auto`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ST_HexColor {
+    /// `auto` — the colour is determined by context.
+    Auto,
+    /// A six-digit hex RGB value.
+    RGB(ST_HexColorRGB),
+}
+
+impl ST_HexColor {
+    /// Parse an `ST_HexColor` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s == "auto" {
+            Ok(Self::Auto)
+        } else {
+            Ok(Self::RGB(ST_HexColorRGB::parse(s)?))
+        }
+    }
+
+    /// The literal form of the colour value (`auto` or a six-digit hex string).
+    pub fn format(&self) -> &str {
+        match self {
+            Self::Auto => "auto",
+            Self::RGB(c) => c.format(),
+        }
+    }
+
+    /// The RGB colour, if not `auto`.
+    pub fn as_rgb(&self) -> Option<&ST_HexColorRGB> {
+        match self {
+            Self::RGB(c) => Some(c),
+            Self::Auto => None,
+        }
+    }
+}
+
+impl std::fmt::Display for ST_HexColor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_HexColor> for String {
+    fn from(v: ST_HexColor) -> Self {
+        v.format().to_string()
+    }
+}
+
+impl From<ST_HexColorRGB> for ST_HexColor {
+    fn from(c: ST_HexColorRGB) -> Self {
+        Self::RGB(c)
+    }
+}
+
 literal_type!(
     /// A 5-byte Panose font identifier (ten hex digits).
     ST_Panose
@@ -383,6 +438,116 @@ impl ST_PositiveFixedPercentage {
         }
     }
 }
+/// An underline style (ECMA-376 18.18.82 ST_Underline).
+///
+/// Each variant holds the canonical (lower-case) literal from the
+/// specification. `None` in [`RunProperties::underline`] (roox::
+/// wordprocessingml) means "no underline element at all"; a `w:u` element
+/// with no `w:val` means `None` val, which renders as a single underline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ST_Underline {
+    /// `single`.
+    Single,
+    /// `words`.
+    Words,
+    /// `double`.
+    Double,
+    /// `thick`.
+    Thick,
+    /// `dotted`.
+    Dotted,
+    /// `dottedHeavy`.
+    DottedHeavy,
+    /// `dash`.
+    Dash,
+    /// `dashedHeavy`.
+    DashedHeavy,
+    /// `dashLong`.
+    DashLong,
+    /// `dashLongHeavy`.
+    DashLongHeavy,
+    /// `dotDash`.
+    DotDash,
+    /// `dashDotHeavy`.
+    DashDotHeavy,
+    /// `dotDotDash`.
+    DotDotDash,
+    /// `dashDotDotHeavy`.
+    DashDotDotHeavy,
+    /// `wave`.
+    Wave,
+    /// `wavyHeavy`.
+    WavyHeavy,
+    /// `wavyDouble`.
+    WavyDouble,
+    /// `none` (visually equivalent to no underline).
+    NoUnderline,
+}
+
+impl ST_Underline {
+    /// Parse an `ST_Underline` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Underline::*;
+        Ok(match s.trim() {
+            "single" => Single,
+            "words" => Words,
+            "double" => Double,
+            "thick" => Thick,
+            "dotted" => Dotted,
+            "dottedHeavy" => DottedHeavy,
+            "dash" => Dash,
+            "dashedHeavy" => DashedHeavy,
+            "dashLong" => DashLong,
+            "dashLongHeavy" => DashLongHeavy,
+            "dotDash" => DotDash,
+            "dashDotHeavy" => DashDotHeavy,
+            "dotDotDash" => DotDotDash,
+            "dashDotDotHeavy" => DashDotDotHeavy,
+            "wave" => Wave,
+            "wavyHeavy" => WavyHeavy,
+            "wavyDouble" => WavyDouble,
+            "none" => NoUnderline,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form from the specification.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Words => "words",
+            Self::Double => "double",
+            Self::Thick => "thick",
+            Self::Dotted => "dotted",
+            Self::DottedHeavy => "dottedHeavy",
+            Self::Dash => "dash",
+            Self::DashedHeavy => "dashedHeavy",
+            Self::DashLong => "dashLong",
+            Self::DashLongHeavy => "dashLongHeavy",
+            Self::DotDash => "dotDash",
+            Self::DashDotHeavy => "dashDotHeavy",
+            Self::DotDotDash => "dotDotDash",
+            Self::DashDotDotHeavy => "dashDotDotHeavy",
+            Self::Wave => "wave",
+            Self::WavyHeavy => "wavyHeavy",
+            Self::WavyDouble => "wavyDouble",
+            Self::NoUnderline => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Underline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Underline> for String {
+    fn from(v: ST_Underline) -> Self {
+        v.format().to_string()
+    }
+}
+
 literal_type!(
     /// Vertical alignment of a run: `baseline`, `superscript`, or `subscript`.
     ST_VerticalAlignRun
@@ -608,6 +773,47 @@ mod tests {
         check!(ST_HexColorRGB, "FFF", false);
         check!(ST_HexColorRGB, "0000000", false);
         check!(ST_HexColorRGB, "ZZ0000", false);
+
+        let auto = ST_HexColor::parse("auto").unwrap();
+        assert!(matches!(auto, ST_HexColor::Auto));
+        assert!(auto.as_rgb().is_none());
+        assert_eq!(auto.format(), "auto");
+
+        let rgb = ST_HexColor::parse("FF00FF").unwrap();
+        assert!(matches!(rgb, ST_HexColor::RGB(_)));
+        assert_eq!(rgb.as_rgb().unwrap().format(), "FF00FF");
+
+        assert!(ST_HexColor::parse("xyz").is_err());
+        assert!(ST_HexColor::parse("").is_err());
+        let from_rgb = ST_HexColor::from(ST_HexColorRGB::parse("00AAFF").expect("valid rgb"));
+        assert_eq!(from_rgb.as_rgb().unwrap().format(), "00AAFF");
+    }
+
+    #[test]
+    fn underline() {
+        let u = ST_Underline::parse("dotDash").unwrap();
+        assert!(matches!(u, ST_Underline::DotDash));
+        assert_eq!(u.format(), "dotDash");
+        assert_eq!(format!("{}", u), "dotDash");
+        assert_eq!(String::from(u), "dotDash");
+
+        // Representative members of the enum; each round-trips to its literal.
+        for (v, expect) in [
+            ("single", ST_Underline::Single),
+            ("double", ST_Underline::Double),
+            ("dottedHeavy", ST_Underline::DottedHeavy),
+            ("dashLong", ST_Underline::DashLong),
+            ("wave", ST_Underline::Wave),
+            ("wavyDouble", ST_Underline::WavyDouble),
+            ("none", ST_Underline::NoUnderline),
+        ] {
+            let got = ST_Underline::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+
+        assert!(ST_Underline::parse("invalid").is_err());
+        assert!(ST_Underline::parse("").is_err());
     }
 
     #[test]

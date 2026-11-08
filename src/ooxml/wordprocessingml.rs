@@ -8,7 +8,9 @@
 //!     w:p*              -> Block::Paragraph(Paragraph)
 //!        w:pPr?         -> (accepted, not modelled)
 //!        w:r*           -> Vec<Run>
-//!           w:rPr?      -> Option<RunProperties>   (bold / italic)
+//!           w:rPr?      -> Option<RunProperties>   (bold / italic / strike /
+//!                                                       smallCaps / color / u /
+//!                                                       vertAlign)
 //!           w:t/cr/br   -> RunContent (Text, Cr, Br)
 //!     w:tbl*            -> Block::Table(Table)
 //!        w:tblPr/w:tblGrid -> (accepted, required, not modelled)
@@ -35,7 +37,7 @@ use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
-use crate::ooxml::shared_types::ST_OnOff;
+use crate::ooxml::shared_types::{ST_HexColor, ST_OnOff, ST_Underline, ST_VerticalAlignRun};
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
@@ -132,6 +134,13 @@ impl Text {
 pub struct RunProperties {
     bold: Option<ST_OnOff>,
     italic: Option<ST_OnOff>,
+    strike: Option<ST_OnOff>,
+    small_caps: Option<ST_OnOff>,
+    color: Option<ST_HexColor>,
+    /// Underline style. `None` means no `w:u` element (no underline).
+    /// A bare `<w:u/>` (no `w:val`) is interpreted as [`ST_Underline::Single`].
+    underline: Option<ST_Underline>,
+    vert_align: Option<ST_VerticalAlignRun>,
 }
 
 impl RunProperties {
@@ -150,6 +159,34 @@ impl RunProperties {
         self.italic.map(|v| v.as_bool())
     }
 
+    /// Strike-out or not.
+    pub fn strike(&self) -> Option<bool> {
+        self.strike.map(|v| v.as_bool())
+    }
+
+    /// Small-caps or not.
+    pub fn small_caps(&self) -> Option<bool> {
+        self.small_caps.map(|v| v.as_bool())
+    }
+
+    /// Font colour, if set.
+    pub fn color(&self) -> Option<&ST_HexColor> {
+        self.color.as_ref()
+    }
+
+    /// The underline style, if a `w:u` element is present.
+    ///
+    /// A bare `<w:u/>` (no `w:val`) is interpreted as
+    /// [`ST_Underline::Single`].
+    pub fn underline(&self) -> Option<ST_Underline> {
+        self.underline
+    }
+
+    /// Vertical alignment (subscript, superscript, ...), if set.
+    pub fn vert_align(&self) -> Option<&ST_VerticalAlignRun> {
+        self.vert_align.as_ref()
+    }
+
     /// Set bold.
     pub fn set_bold(&mut self, v: Option<impl Into<ST_OnOff>>) {
         self.bold = v.map(Into::into);
@@ -158,6 +195,31 @@ impl RunProperties {
     /// Set italic.
     pub fn set_italic(&mut self, v: Option<impl Into<ST_OnOff>>) {
         self.italic = v.map(Into::into);
+    }
+
+    /// Set strike-out.
+    pub fn set_strike(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.strike = v.map(Into::into);
+    }
+
+    /// Set small-caps.
+    pub fn set_small_caps(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.small_caps = v.map(Into::into);
+    }
+
+    /// Set font colour, or `None` to clear.
+    pub fn set_color(&mut self, v: Option<impl Into<ST_HexColor>>) {
+        self.color = v.map(Into::into);
+    }
+
+    /// Set underline style, or `None` to remove the underline element.
+    pub fn set_underline(&mut self, v: Option<ST_Underline>) {
+        self.underline = v;
+    }
+
+    /// Set vertical alignment, or `None` to clear.
+    pub fn set_vert_align(&mut self, v: Option<ST_VerticalAlignRun>) {
+        self.vert_align = v;
     }
 }
 
@@ -435,7 +497,7 @@ fn build_blocks(
             other => {
                 return Err(unsupported(format!(
                     "block-level element <{other}> is not supported (yet)"
-                )))
+                )));
             }
         }
     }
@@ -488,7 +550,10 @@ impl Body {
 
     /// The paragraphs in the body, in order (tables are skipped).
     pub fn paragraphs(&self) -> Vec<&Paragraph> {
-        self.blocks.iter().filter_map(|b| b.as_paragraph()).collect()
+        self.blocks
+            .iter()
+            .filter_map(|b| b.as_paragraph())
+            .collect()
     }
 
     /// The tables in the body, in order (paragraphs are skipped).
@@ -668,7 +733,8 @@ fn create_block_element(b: &Block, doc: &anyxml::tree::Document, ns: &str) -> Xm
         Block::Paragraph(_) => "w:p",
         Block::Table(_) => "w:tbl",
     };
-    doc.create_element(qname, Some(ns.into())).expect("create block element")
+    doc.create_element(qname, Some(ns.into()))
+        .expect("create block element")
 }
 
 /// Serialize the children of a block into its (already created) element.
@@ -697,9 +763,13 @@ impl Table {
         ns: &str,
         prefix: &str,
     ) {
-        let tbl_pr = doc.create_element("w:tblPr", Some(ns.into())).expect("w:tblPr");
+        let tbl_pr = doc
+            .create_element("w:tblPr", Some(ns.into()))
+            .expect("w:tblPr");
         el.append_child(tbl_pr).expect("append w:tblPr");
-        let tbl_grid = doc.create_element("w:tblGrid", Some(ns.into())).expect("w:tblGrid");
+        let tbl_grid = doc
+            .create_element("w:tblGrid", Some(ns.into()))
+            .expect("w:tblGrid");
         el.append_child(tbl_grid).expect("append w:tblGrid");
         for row in &t.rows {
             let mut row_el = doc.create_element("w:tr", Some(ns.into())).expect("w:tr");
@@ -739,7 +809,7 @@ impl Table {
                 other => {
                     return Err(unsupported(format!(
                         "table child <{other}> is not supported (yet)"
-                    )))
+                    )));
                 }
             }
         }
@@ -793,7 +863,7 @@ impl TableRow {
                 other => {
                     return Err(unsupported(format!(
                         "row child <{other}> is not supported (yet)"
-                    )))
+                    )));
                 }
             }
         }
@@ -967,6 +1037,11 @@ impl RunProperties {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
         let mut bold = None;
         let mut italic = None;
+        let mut strike = None;
+        let mut small_caps = None;
+        let mut color = None;
+        let mut underline = None;
+        let mut vert_align = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -986,6 +1061,28 @@ impl RunProperties {
                     italic = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "strike" => {
+                    strike = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "smallCaps" => {
+                    small_caps = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "color" => {
+                    color = Some(w_val_hexcolor(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "u" => {
+                    // `w_CT_Underline = attribute w:val { w_ST_Underline } ?...`
+                    // A bare <w:u/> renders as a single underline.
+                    underline = Some(w_val_underline(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "vertAlign" => {
+                    vert_align = Some(w_val_vert_align(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 other => {
                     return Err(unsupported(format!(
                         "run property <{other}> is not supported (yet)"
@@ -993,25 +1090,72 @@ impl RunProperties {
                 }
             }
         }
-        Ok(Self { bold, italic })
+        Ok(Self {
+            bold,
+            italic,
+            strike,
+            small_caps,
+            color,
+            underline,
+            vert_align,
+        })
     }
 
+    /// Elements in `w_CT_RPr` are defined as `&`-separated (set) members, but
+    /// WordprocessingML files commonly carry them in source-declaration
+    /// order. Emitting in a fixed canonical order keeps output deterministic.
     fn append(p: &RunProperties, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
         if let Some(b) = &p.bold {
-            let mut b_el = doc.create_element("w:b", Some(ns.into())).expect("w:b");
-            let val = b.format().to_string();
-            b_el.set_attribute("w:val", Some(ns), Some(&val))
-                .expect("w:b val");
-            el.append_child(b_el).expect("append w:b");
+            append_onoff_el(doc, "w:b", b, el, ns);
         }
         if let Some(i) = &p.italic {
-            let mut i_el = doc.create_element("w:i", Some(ns.into())).expect("w:i");
-            let val = i.format().to_string();
-            i_el.set_attribute("w:val", Some(ns), Some(&val))
-                .expect("w:i val");
-            el.append_child(i_el).expect("append w:i");
+            append_onoff_el(doc, "w:i", i, el, ns);
+        }
+        if let Some(s) = &p.strike {
+            append_onoff_el(doc, "w:strike", s, el, ns);
+        }
+        if let Some(sc) = &p.small_caps {
+            append_onoff_el(doc, "w:smallCaps", sc, el, ns);
+        }
+        if let Some(c) = &p.color {
+            let mut c_el = doc
+                .create_element("w:color", Some(ns.into()))
+                .expect("w:color");
+            c_el.set_attribute("w:val", Some(ns), Some(c.format()))
+                .expect("w:color val");
+            el.append_child(c_el).expect("append w:color");
+        }
+        if let Some(u) = &p.underline {
+            let mut u_el = doc.create_element("w:u", Some(ns.into())).expect("w:u");
+            u_el.set_attribute("w:val", Some(ns), Some(u.format()))
+                .expect("w:u val");
+            el.append_child(u_el).expect("append w:u");
+        }
+        if let Some(va) = &p.vert_align {
+            let mut va_el = doc
+                .create_element("w:vertAlign", Some(ns.into()))
+                .expect("w:vertAlign");
+            va_el
+                .set_attribute("w:val", Some(ns), Some(va.format()))
+                .expect("w:vertAlign val");
+            el.append_child(va_el).expect("append w:vertAlign");
         }
     }
+}
+
+fn append_onoff_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: &ST_OnOff,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    let mut c_el = doc
+        .create_element(qname, Some(ns.into()))
+        .expect("onoff element");
+    c_el.set_attribute("w:val", Some(ns), Some(v.format()))
+        .expect("w:val");
+    el.append_child(c_el).expect("append onoff element");
 }
 
 fn w_val_onoff(el: &XmlElement, expected_ns: &str) -> Result<ST_OnOff, OOXMLPartError> {
@@ -1024,6 +1168,51 @@ fn w_val_onoff(el: &XmlElement, expected_ns: &str) -> Result<ST_OnOff, OOXMLPart
     }
     // `w_CT_OnOff = attribute w:val { s_ST_OnOff }?` — the default is on.
     Ok(ST_OnOff::from(true))
+}
+
+/// Read the required `w:val` of a `w_CT_Color` (an `ST_HexColor`).
+fn w_val_hexcolor(el: &XmlElement, expected_ns: &str) -> Result<ST_HexColor, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_HexColor::parse(&attr.value());
+        }
+    }
+    Err(unsupported(
+        "w:color requires a w:val of type w_ST_HexColor",
+    ))
+}
+
+/// Read the optional `w:val` of a `w_CT_Underline`; a missing `w:val`
+/// defaults to `single`.
+fn w_val_underline(el: &XmlElement, expected_ns: &str) -> Result<ST_Underline, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_Underline::parse(&attr.value());
+        }
+    }
+    Ok(ST_Underline::Single)
+}
+
+/// Read the required `w:val` of a `w_CT_VerticalAlignRun` (an
+/// `ST_VerticalAlignRun`).
+fn w_val_vert_align(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_VerticalAlignRun, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_VerticalAlignRun::parse(&attr.value());
+        }
+    }
+    Err(unsupported(
+        "w:vertAlign requires a w:val of w_ST_VerticalAlignRun",
+    ))
 }
 
 impl Text {
@@ -1224,13 +1413,17 @@ mod tests {
         // Intro paragraph + one table.
         assert_eq!(body.blocks().len(), 2, "{:?}", body.blocks());
         assert!(body.blocks()[0].as_paragraph().is_some());
-        let tbl = body.blocks()[1].as_table().expect("second block is a table");
+        let tbl = body.blocks()[1]
+            .as_table()
+            .expect("second block is a table");
         assert_eq!(tbl.rows().len(), 3);
         let row0 = &tbl.rows()[0];
         assert_eq!(row0.cells().len(), 2);
         let cell00 = &row0.cells()[0];
         // Each cell is a single paragraph of one run of text.
-        let p = cell00.blocks()[0].as_paragraph().expect("cell block is a paragraph");
+        let p = cell00.blocks()[0]
+            .as_paragraph()
+            .expect("cell block is a paragraph");
         assert_eq!(p.runs().len(), 1);
         match &p.runs()[0].content()[0] {
             RunContent::Text(t) => assert_eq!(t.content(), "h1"),
@@ -1262,6 +1455,108 @@ mod tests {
     }
 
     #[test]
+    fn extended_run_properties_round_trip_strict() {
+        let mut props = RunProperties::new();
+        props.set_bold(Some(true));
+        props.set_italic(Some(false));
+        props.set_strike(Some(true));
+        props.set_small_caps(Some(true));
+        props.set_color(Some(crate::ooxml::ST_HexColor::parse("FF0000").unwrap()));
+        props.set_underline(Some(crate::ooxml::ST_Underline::Double));
+        props.set_vert_align(Some(
+            crate::ooxml::ST_VerticalAlignRun::parse("superscript").unwrap(),
+        ));
+
+        let mut p = Paragraph::new();
+        let mut r = Run::new();
+        r.set_properties(Some(props));
+        r.content_mut().push(RunContent::Text(Text::new("styled")));
+        p.push_run(r);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        // Sanity-check the XML actually carries the new elements.
+        assert!(xml.contains("<w:strike "), "{xml}");
+        assert!(xml.contains("w:val=\"1\""), "strike val=1: {xml}");
+        assert!(xml.contains("<w:i "), "{xml}");
+        assert!(xml.contains("w:val=\"0\""), "italic val=0: {xml}");
+        assert!(xml.contains("<w:smallCaps "), "{xml}");
+        assert!(xml.contains("<w:color "), "{xml}");
+        assert!(xml.contains("FF0000"), "color value: {xml}");
+        assert!(xml.contains("<w:u "), "{xml}");
+        assert!(xml.contains("w:val=\"double\""), "underline: {xml}");
+        assert!(xml.contains("<w:vertAlign "), "{xml}");
+        assert!(xml.contains("w:val=\"superscript\""), "vertAlign: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("extended run properties round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0].runs()[0]
+            .properties()
+            .expect("props");
+        assert_eq!(parsed.bold(), Some(true));
+        assert_eq!(parsed.italic(), Some(false));
+        assert_eq!(parsed.strike(), Some(true));
+        assert_eq!(parsed.small_caps(), Some(true));
+        assert_eq!(
+            parsed.color().map(|c| c.format().to_string()),
+            Some("FF0000".to_string())
+        );
+        assert_eq!(parsed.underline(), Some(crate::ooxml::ST_Underline::Double));
+        assert_eq!(
+            parsed.vert_align().map(|v| v.format().to_string()),
+            Some("superscript".to_string())
+        );
+    }
+
+    #[test]
+    fn extended_run_properties_round_trip_transitional() {
+        let mut props = RunProperties::new();
+        props.set_color(Some(crate::ooxml::ST_HexColor::Auto));
+        props.set_underline(Some(crate::ooxml::ST_Underline::WavyHeavy));
+        props.set_vert_align(Some(
+            crate::ooxml::ST_VerticalAlignRun::parse("subscript").expect("subscript"),
+        ));
+
+        let mut p = Paragraph::new();
+        let mut r = Run::new();
+        r.set_properties(Some(props));
+        r.content_mut().push(RunContent::Text(Text::new("x")));
+        p.push_run(r);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:val=\"auto\""), "auto colour: {xml}");
+        assert!(xml.contains("w:val=\"wavyHeavy\""), "wavyHeavy: {xml}");
+        assert!(xml.contains("w:val=\"subscript\""), "subscript: {xml}");
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional run props round-trip")
+        });
+        let parsed = doc2.body().paragraphs()[0].runs()[0]
+            .properties()
+            .expect("props");
+        assert!(matches!(
+            parsed.color(),
+            Some(crate::ooxml::ST_HexColor::Auto)
+        ));
+        assert_eq!(
+            parsed.underline(),
+            Some(crate::ooxml::ST_Underline::WavyHeavy)
+        );
+        assert_eq!(
+            parsed.vert_align().map(|v| v.format().to_string()),
+            Some("subscript".to_string())
+        );
+    }
+
+    #[test]
     fn table_nested_in_cell_round_trip_strict() {
         // A table nested inside a table cell (w:tc may contain a w:tbl).
         let mut outer = Table::new();
@@ -1289,8 +1584,7 @@ mod tests {
         let inner_tbl = cell.blocks()[1].as_table().expect("nested table");
         assert_eq!(inner_tbl.rows().len(), 1);
         let inner_cell = &inner_tbl.rows()[0].cells()[0];
-        match &inner_cell
-            .blocks()[0]
+        match &inner_cell.blocks()[0]
             .as_paragraph()
             .expect("inner cell paragraph")
             .runs()[0]
