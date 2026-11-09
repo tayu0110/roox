@@ -14,18 +14,12 @@
 //! - ISO/IEC 29500-2:2021 Annex C Core Properties
 //! - ISO/IEC 29500-2:2021 Annex F Relationship schema
 
-use std::{
-    collections::HashMap,
-    io::Read,
-    sync::OnceLock,
-};
+use std::{collections::HashMap, io::Read, sync::OnceLock};
 
 use anyxml::{
     error::XMLError,
     relaxng::RelaxNGSchema,
-    sax::{
-        DefaultSAXHandler, EntityResolver, ErrorHandler, SAXHandler, XMLReader,
-    },
+    sax::{DefaultSAXHandler, EntityResolver, ErrorHandler, SAXHandler, XMLReader},
     tree::{Element, TreeBuildHandler},
     uri::URIString,
 };
@@ -105,9 +99,8 @@ impl SAXHandler for RncSchemaHandler {}
 fn parse_rnc(source: &str) -> Result<RelaxNGSchema, PackageError> {
     let uri = URIString::parse(SCHEMA_URI).map_err(PackageError::UriParse)?;
     let mut handler = RncSchemaHandler::default();
-    let schema =
-        RelaxNGSchema::parse_compact_str(source, Some(&uri), Some(&mut handler))
-            .map_err(PackageError::XMLError)?;
+    let schema = RelaxNGSchema::parse_compact_str(source, Some(&uri), Some(&mut handler))
+        .map_err(PackageError::XMLError)?;
     if handler.fatal_error {
         return Err(PackageError::XMLError(XMLError::InternalError));
     }
@@ -150,7 +143,9 @@ fn parse_part<R: Read>(mut reader: R) -> Result<Element, PackageError> {
 /// Schema for the Core Properties part.
 pub(crate) fn core_properties_schema() -> &'static RelaxNGSchema {
     static SCHEMA: OnceLock<RelaxNGSchema> = OnceLock::new();
-    SCHEMA.get_or_init(|| parse_rnc(CORE_PROPERTIES_RNC).expect("core-properties schema must be valid"))
+    SCHEMA.get_or_init(|| {
+        parse_rnc(CORE_PROPERTIES_RNC).expect("core-properties schema must be valid")
+    })
 }
 
 /// Parse a Media Types stream XML fragment and validate it against the schema.

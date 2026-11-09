@@ -6,7 +6,13 @@
 //! w:document            -> Document
 //!   w:body              -> Body            (Vec<Block>)
 //!     w:p*              -> Block::Paragraph(Paragraph)
-//!        w:pPr?         -> (accepted, not modelled)
+//!        w:pPr?         -> Option<ParagraphProperties>
+//!                                (pStyle, keepNext, keepLines,
+//!                                 pageBreakBefore, widowControl,
+//!                                 suppressLineNumbers, bidi, wordWrap,
+//!                                 w:spacing -> Spacing,
+//!                                 w:ind     -> Indent,
+//!                                 contextualSpacing, jc, outlineLvl)
 //!        w:r*           -> Vec<Run>
 //!           w:rPr?      -> Option<RunProperties>   (bold / italic / strike /
 //!                                                       smallCaps / color / u /
@@ -37,7 +43,10 @@ use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
-use crate::ooxml::shared_types::{ST_HexColor, ST_OnOff, ST_Underline, ST_VerticalAlignRun};
+use crate::ooxml::shared_types::{
+    ST_DecimalNumber, ST_HexColor, ST_Jc, ST_LineSpacingRule, ST_OnOff, ST_SignedTwipsMeasure,
+    ST_String, ST_TwipsMeasure, ST_Underline, ST_VerticalAlignRun,
+};
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
@@ -223,6 +232,696 @@ impl RunProperties {
     }
 }
 
+/// Spacing around a paragraph (`w:spacing` element, `w_CT_Spacing`).
+///
+/// Every attribute is optional (`w_CT_Spacing` carries only `?` attributes),
+/// so `Spacing::new()` is a valid, empty element with no attributes at all.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Spacing {
+    before: Option<ST_TwipsMeasure>,
+    before_lines: Option<ST_DecimalNumber>,
+    after: Option<ST_TwipsMeasure>,
+    after_lines: Option<ST_DecimalNumber>,
+    line: Option<ST_SignedTwipsMeasure>,
+    line_rule: Option<ST_LineSpacingRule>,
+}
+
+impl Spacing {
+    /// Create an empty spacing definition (no attributes set).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Spacing before the paragraph (`w:before`).
+    pub fn before(&self) -> Option<&ST_TwipsMeasure> {
+        self.before.as_ref()
+    }
+
+    /// Spacing before, in lines (`w:beforeLines`).
+    pub fn before_lines(&self) -> Option<ST_DecimalNumber> {
+        self.before_lines
+    }
+
+    /// Spacing after the paragraph (`w:after`).
+    pub fn after(&self) -> Option<&ST_TwipsMeasure> {
+        self.after.as_ref()
+    }
+
+    /// Spacing after, in lines (`w:afterLines`).
+    pub fn after_lines(&self) -> Option<ST_DecimalNumber> {
+        self.after_lines
+    }
+
+    /// Line height (`w:line`).
+    pub fn line(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.line.as_ref()
+    }
+
+    /// Line-interpretation rule (`w:lineRule`).
+    pub fn line_rule(&self) -> Option<ST_LineSpacingRule> {
+        self.line_rule
+    }
+
+    /// Set spacing before the paragraph, or `None` to clear.
+    pub fn set_before(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.before = v;
+    }
+
+    /// Set spacing before, in lines, or `None` to clear.
+    pub fn set_before_lines(&mut self, v: Option<ST_DecimalNumber>) {
+        self.before_lines = v;
+    }
+
+    /// Set spacing after the paragraph, or `None` to clear.
+    pub fn set_after(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.after = v;
+    }
+
+    /// Set spacing after, in lines, or `None` to clear.
+    pub fn set_after_lines(&mut self, v: Option<ST_DecimalNumber>) {
+        self.after_lines = v;
+    }
+
+    /// Set the line height, or `None` to clear.
+    pub fn set_line(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.line = v;
+    }
+
+    /// Set the line-interpretation rule, or `None` to clear.
+    pub fn set_line_rule(&mut self, v: Option<ST_LineSpacingRule>) {
+        self.line_rule = v;
+    }
+}
+
+/// Indentation for a paragraph (`w:ind` element, `w_CT_Ind`).
+///
+/// Like [`Spacing`], all attributes are optional and unset ones are omitted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Indent {
+    start: Option<ST_SignedTwipsMeasure>,
+    start_chars: Option<ST_DecimalNumber>,
+    end: Option<ST_SignedTwipsMeasure>,
+    end_chars: Option<ST_DecimalNumber>,
+    hanging: Option<ST_TwipsMeasure>,
+    hanging_chars: Option<ST_DecimalNumber>,
+    first_line: Option<ST_TwipsMeasure>,
+    first_line_chars: Option<ST_DecimalNumber>,
+}
+
+impl Indent {
+    /// Create an empty indentation definition (no attributes set).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Left (start) indent (`w:start`).
+    pub fn start(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.start.as_ref()
+    }
+
+    /// Left (start) indent, in characters (`w:startChars`).
+    pub fn start_chars(&self) -> Option<ST_DecimalNumber> {
+        self.start_chars
+    }
+
+    /// Right (end) indent (`w:end`).
+    pub fn end(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.end.as_ref()
+    }
+
+    /// Right (end) indent, in characters (`w:endChars`).
+    pub fn end_chars(&self) -> Option<ST_DecimalNumber> {
+        self.end_chars
+    }
+
+    /// Hanging indent (`w:hanging`).
+    pub fn hanging(&self) -> Option<&ST_TwipsMeasure> {
+        self.hanging.as_ref()
+    }
+
+    /// Hanging indent, in characters (`w:hangingChars`).
+    pub fn hanging_chars(&self) -> Option<ST_DecimalNumber> {
+        self.hanging_chars
+    }
+
+    /// First-line indent (`w:firstLine`).
+    pub fn first_line(&self) -> Option<&ST_TwipsMeasure> {
+        self.first_line.as_ref()
+    }
+
+    /// First-line indent, in characters (`w:firstLineChars`).
+    pub fn first_line_chars(&self) -> Option<ST_DecimalNumber> {
+        self.first_line_chars
+    }
+
+    /// Set the left (start) indent, or `None` to clear.
+    pub fn set_start(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.start = v;
+    }
+
+    /// Set the left (start) indent, in characters, or `None` to clear.
+    pub fn set_start_chars(&mut self, v: Option<ST_DecimalNumber>) {
+        self.start_chars = v;
+    }
+
+    /// Set the right (end) indent, or `None` to clear.
+    pub fn set_end(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.end = v;
+    }
+
+    /// Set the right (end) indent, in characters, or `None` to clear.
+    pub fn set_end_chars(&mut self, v: Option<ST_DecimalNumber>) {
+        self.end_chars = v;
+    }
+
+    /// Set the hanging indent, or `None` to clear.
+    pub fn set_hanging(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.hanging = v;
+    }
+
+    /// Set the hanging indent, in characters, or `None` to clear.
+    pub fn set_hanging_chars(&mut self, v: Option<ST_DecimalNumber>) {
+        self.hanging_chars = v;
+    }
+
+    /// Set the first-line indent, or `None` to clear.
+    pub fn set_first_line(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.first_line = v;
+    }
+
+    /// Set the first-line indent, in characters, or `None` to clear.
+    pub fn set_first_line_chars(&mut self, v: Option<ST_DecimalNumber>) {
+        self.first_line_chars = v;
+    }
+}
+
+impl Spacing {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        fn read(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
+            el.attributes()
+                .find(|a| {
+                    a.local_name().as_ref() == name
+                        && a.namespace_name().as_deref() == Some(expected_ns)
+                })
+                .map(|a| a.value())
+        }
+        Ok(Self {
+            before: read(el, expected_ns, "before")
+                .map(|v| ST_TwipsMeasure::parse(&v))
+                .transpose()?,
+            before_lines: read(el, expected_ns, "beforeLines")
+                .map(|v| ST_DecimalNumber::parse(&v))
+                .transpose()?,
+            after: read(el, expected_ns, "after")
+                .map(|v| ST_TwipsMeasure::parse(&v))
+                .transpose()?,
+            after_lines: read(el, expected_ns, "afterLines")
+                .map(|v| ST_DecimalNumber::parse(&v))
+                .transpose()?,
+            line: read(el, expected_ns, "line")
+                .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                .transpose()?,
+            line_rule: read(el, expected_ns, "lineRule")
+                .map(|v| ST_LineSpacingRule::parse(&v))
+                .transpose()?,
+        })
+    }
+
+    fn append(s: &Spacing, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &s.before {
+            el.set_attribute("w:before", Some(ns), Some(v.format()))
+                .expect("w:before");
+        }
+        if let Some(v) = &s.before_lines {
+            let val = v.to_string();
+            el.set_attribute("w:beforeLines", Some(ns), Some(&val))
+                .expect("w:beforeLines");
+        }
+        if let Some(v) = &s.after {
+            el.set_attribute("w:after", Some(ns), Some(v.format()))
+                .expect("w:after");
+        }
+        if let Some(v) = &s.after_lines {
+            let val = v.to_string();
+            el.set_attribute("w:afterLines", Some(ns), Some(&val))
+                .expect("w:afterLines");
+        }
+        if let Some(v) = &s.line {
+            el.set_attribute("w:line", Some(ns), Some(v.format()))
+                .expect("w:line");
+        }
+        if let Some(v) = &s.line_rule {
+            el.set_attribute("w:lineRule", Some(ns), Some(v.format()))
+                .expect("w:lineRule");
+        }
+    }
+}
+
+impl Indent {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        fn read(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
+            el.attributes()
+                .find(|a| {
+                    a.local_name().as_ref() == name
+                        && a.namespace_name().as_deref() == Some(expected_ns)
+                })
+                .map(|a| a.value())
+        }
+        Ok(Self {
+            start: read(el, expected_ns, "start")
+                .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                .transpose()?,
+            start_chars: read(el, expected_ns, "startChars")
+                .map(|v| ST_DecimalNumber::parse(&v))
+                .transpose()?,
+            end: read(el, expected_ns, "end")
+                .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                .transpose()?,
+            end_chars: read(el, expected_ns, "endChars")
+                .map(|v| ST_DecimalNumber::parse(&v))
+                .transpose()?,
+            hanging: read(el, expected_ns, "hanging")
+                .map(|v| ST_TwipsMeasure::parse(&v))
+                .transpose()?,
+            hanging_chars: read(el, expected_ns, "hangingChars")
+                .map(|v| ST_DecimalNumber::parse(&v))
+                .transpose()?,
+            first_line: read(el, expected_ns, "firstLine")
+                .map(|v| ST_TwipsMeasure::parse(&v))
+                .transpose()?,
+            first_line_chars: read(el, expected_ns, "firstLineChars")
+                .map(|v| ST_DecimalNumber::parse(&v))
+                .transpose()?,
+        })
+    }
+
+    fn append(s: &Indent, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &s.start {
+            el.set_attribute("w:start", Some(ns), Some(v.format()))
+                .expect("w:start");
+        }
+        if let Some(v) = &s.start_chars {
+            let val = v.to_string();
+            el.set_attribute("w:startChars", Some(ns), Some(&val))
+                .expect("w:startChars");
+        }
+        if let Some(v) = &s.end {
+            el.set_attribute("w:end", Some(ns), Some(v.format()))
+                .expect("w:end");
+        }
+        if let Some(v) = &s.end_chars {
+            let val = v.to_string();
+            el.set_attribute("w:endChars", Some(ns), Some(&val))
+                .expect("w:endChars");
+        }
+        if let Some(v) = &s.hanging {
+            el.set_attribute("w:hanging", Some(ns), Some(v.format()))
+                .expect("w:hanging");
+        }
+        if let Some(v) = &s.hanging_chars {
+            let val = v.to_string();
+            el.set_attribute("w:hangingChars", Some(ns), Some(&val))
+                .expect("w:hangingChars");
+        }
+        if let Some(v) = &s.first_line {
+            el.set_attribute("w:firstLine", Some(ns), Some(v.format()))
+                .expect("w:firstLine");
+        }
+        if let Some(v) = &s.first_line_chars {
+            let val = v.to_string();
+            el.set_attribute("w:firstLineChars", Some(ns), Some(&val))
+                .expect("w:firstLineChars");
+        }
+    }
+}
+
+/// Paragraph properties (a subset of `w_CT_PPr`, i.e. a subset of
+/// `w_CT_PPrBase`).
+///
+/// The schema treats the properties in `w_CT_PPrBase` as a set (`&`-separated,
+/// order-independent) but real documents conventionally carry them in
+/// declaration order. Serialization therefore emits them in the canonical
+/// order from the schema so that output is deterministic regardless of the
+/// order properties were set.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParagraphProperties {
+    /// `w:pStyle` — the style this paragraph draws from.
+    p_style: Option<ST_String>,
+    /// `w:keepNext` — keep this paragraph with the next one.
+    keep_next: Option<ST_OnOff>,
+    /// `w:keepLines` — keep all lines of this paragraph on the same page.
+    keep_lines: Option<ST_OnOff>,
+    /// `w:pageBreakBefore` — break the page before this paragraph.
+    page_break_before: Option<ST_OnOff>,
+    /// `w:widowControl` — control widows/orphans (default on).
+    widow_control: Option<ST_OnOff>,
+    /// `w:suppressLineNumbers` — do not show this paragraph in line-numbering.
+    suppress_line_numbers: Option<ST_OnOff>,
+    /// `w:bidi` — paragraph flows right-to-left (Arabic/Hebrew).
+    bidi: Option<ST_OnOff>,
+    /// `w:wordWrap` — allow word-wrap (default on).
+    word_wrap: Option<ST_OnOff>,
+    /// `w:spacing` — vertical spacing around the paragraph and line height.
+    spacing: Option<Spacing>,
+    /// `w:ind` — indentation of the paragraph.
+    ind: Option<Indent>,
+    /// `w:contextualSpacing` — suppress space before first/after last lines
+    /// of a block of paragraphs.
+    contextual_spacing: Option<ST_OnOff>,
+    /// `w:jc` — alignment (justify).
+    jc: Option<ST_Jc>,
+    /// `w:outlineLvl` — outline level for navigation panes.
+    outline_lvl: Option<ST_DecimalNumber>,
+}
+
+impl ParagraphProperties {
+    /// Create an empty paragraph-properties set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Alignment (justify), if set.
+    pub fn alignment(&self) -> Option<ST_Jc> {
+        self.jc
+    }
+
+    /// The paragraph-style name, if set.
+    pub fn p_style(&self) -> Option<&ST_String> {
+        self.p_style.as_ref()
+    }
+
+    /// `w:keepNext`, if set.
+    pub fn keep_next(&self) -> Option<bool> {
+        self.keep_next.map(|v| v.as_bool())
+    }
+
+    /// `w:keepLines`, if set.
+    pub fn keep_lines(&self) -> Option<bool> {
+        self.keep_lines.map(|v| v.as_bool())
+    }
+
+    /// `w:pageBreakBefore`, if set.
+    pub fn page_break_before(&self) -> Option<bool> {
+        self.page_break_before.map(|v| v.as_bool())
+    }
+
+    /// `w:widowControl`, if set.
+    pub fn widow_control(&self) -> Option<bool> {
+        self.widow_control.map(|v| v.as_bool())
+    }
+
+    /// `w:suppressLineNumbers`, if set.
+    pub fn suppress_line_numbers(&self) -> Option<bool> {
+        self.suppress_line_numbers.map(|v| v.as_bool())
+    }
+
+    /// `w:bidi`, if set.
+    pub fn bidi(&self) -> Option<bool> {
+        self.bidi.map(|v| v.as_bool())
+    }
+
+    /// `w:wordWrap`, if set.
+    pub fn word_wrap(&self) -> Option<bool> {
+        self.word_wrap.map(|v| v.as_bool())
+    }
+
+    /// Spacing around the paragraph, if a `w:spacing` element is present.
+    pub fn spacing(&self) -> Option<&Spacing> {
+        self.spacing.as_ref()
+    }
+
+    /// Indentation for the paragraph, if a `w:ind` element is present.
+    pub fn ind(&self) -> Option<&Indent> {
+        self.ind.as_ref()
+    }
+
+    /// `w:contextualSpacing`, if set.
+    pub fn contextual_spacing(&self) -> Option<bool> {
+        self.contextual_spacing.map(|v| v.as_bool())
+    }
+
+    /// `w:outlineLvl`, if set.
+    pub fn outline_lvl(&self) -> Option<ST_DecimalNumber> {
+        self.outline_lvl
+    }
+
+    /// Set alignment (justify), or `None` to clear.
+    pub fn set_alignment(&mut self, v: Option<ST_Jc>) {
+        self.jc = v;
+    }
+
+    /// Set the paragraph style, or `None` to clear.
+    pub fn set_p_style(&mut self, v: Option<impl Into<ST_String>>) {
+        self.p_style = v.map(Into::into);
+    }
+
+    /// Set keep-next, or `None` to clear.
+    pub fn set_keep_next(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.keep_next = v.map(Into::into);
+    }
+
+    /// Set keep-lines, or `None` to clear.
+    pub fn set_keep_lines(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.keep_lines = v.map(Into::into);
+    }
+
+    /// Set page-break-before, or `None` to clear.
+    pub fn set_page_break_before(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.page_break_before = v.map(Into::into);
+    }
+
+    /// Set widow-control, or `None` to clear.
+    pub fn set_widow_control(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.widow_control = v.map(Into::into);
+    }
+
+    /// Set suppress-line-numbers, or `None` to clear.
+    pub fn set_suppress_line_numbers(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_line_numbers = v.map(Into::into);
+    }
+
+    /// Set bidi, or `None` to clear.
+    pub fn set_bidi(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.bidi = v.map(Into::into);
+    }
+
+    /// Set word-wrap, or `None` to clear.
+    pub fn set_word_wrap(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.word_wrap = v.map(Into::into);
+    }
+
+    /// Set spacing, or `None` to clear.
+    pub fn set_spacing(&mut self, v: Option<Spacing>) {
+        self.spacing = v;
+    }
+
+    /// Set indentation, or `None` to clear.
+    pub fn set_ind(&mut self, v: Option<Indent>) {
+        self.ind = v;
+    }
+
+    /// Set contextual-spacing, or `None` to clear.
+    pub fn set_contextual_spacing(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.contextual_spacing = v.map(Into::into);
+    }
+
+    /// Set outline level, or `None` to clear.
+    pub fn set_outline_lvl(&mut self, v: Option<ST_DecimalNumber>) {
+        self.outline_lvl = v;
+    }
+}
+
+impl ParagraphProperties {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        fn read(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
+            el.attributes()
+                .find(|a| {
+                    a.local_name().as_ref() == name
+                        && a.namespace_name().as_deref() == Some(expected_ns)
+                })
+                .map(|a| a.value())
+        }
+        let mut p_style = None;
+        let mut keep_next = None;
+        let mut keep_lines = None;
+        let mut page_break_before = None;
+        let mut widow_control = None;
+        let mut suppress_line_numbers = None;
+        let mut bidi = None;
+        let mut word_wrap = None;
+        let mut spacing = None;
+        let mut ind = None;
+        let mut contextual_spacing = None;
+        let mut jc = None;
+        let mut outline_lvl = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:pPr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "pStyle" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:pStyle requires w:val"))?;
+                    p_style = Some(ST_String::new(v));
+                    cursor = child.next_element_sibling();
+                }
+                "keepNext" => {
+                    keep_next = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "keepLines" => {
+                    keep_lines = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pageBreakBefore" => {
+                    page_break_before = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "widowControl" => {
+                    widow_control = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressLineNumbers" => {
+                    suppress_line_numbers = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bidi" => {
+                    bidi = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "wordWrap" => {
+                    word_wrap = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "spacing" => {
+                    spacing = Some(Spacing::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "ind" => {
+                    ind = Some(Indent::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "contextualSpacing" => {
+                    contextual_spacing = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "jc" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:jc requires w:val"))?;
+                    jc = Some(ST_Jc::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "outlineLvl" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:outlineLvl requires w:val"))?;
+                    outline_lvl = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Members of w_CT_PPrBase not yet modelled (accepted so that
+                // valid documents still parse), plus w_CT_PPr's rPr, sectPr,
+                // and pPrChange.
+                "rPr" | "sectPr" | "pPrChange" | "numPr" | "textDirection" | "textAlignment"
+                | "textboxTightWrap" | "divId" | "cnfStyle" => {
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "paragraph property <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            p_style,
+            keep_next,
+            keep_lines,
+            page_break_before,
+            widow_control,
+            suppress_line_numbers,
+            bidi,
+            word_wrap,
+            spacing,
+            ind,
+            contextual_spacing,
+            jc,
+            outline_lvl,
+        })
+    }
+
+    fn append(
+        p: &ParagraphProperties,
+        el: &mut XmlElement,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) {
+        if let Some(v) = &p.p_style {
+            let mut e = doc
+                .create_element("w:pStyle", Some(ns.into()))
+                .expect("w:pStyle");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:pStyle val");
+            el.append_child(e).expect("append w:pStyle");
+        }
+        if let Some(v) = &p.keep_next {
+            append_onoff_el(doc, "w:keepNext", v, el, ns);
+        }
+        if let Some(v) = &p.keep_lines {
+            append_onoff_el(doc, "w:keepLines", v, el, ns);
+        }
+        if let Some(v) = &p.page_break_before {
+            append_onoff_el(doc, "w:pageBreakBefore", v, el, ns);
+        }
+        if let Some(v) = &p.widow_control {
+            append_onoff_el(doc, "w:widowControl", v, el, ns);
+        }
+        if let Some(v) = &p.suppress_line_numbers {
+            append_onoff_el(doc, "w:suppressLineNumbers", v, el, ns);
+        }
+        if let Some(v) = &p.word_wrap {
+            append_onoff_el(doc, "w:wordWrap", v, el, ns);
+        }
+        if let Some(v) = &p.bidi {
+            append_onoff_el(doc, "w:bidi", v, el, ns);
+        }
+        if let Some(v) = &p.spacing {
+            let mut e = doc
+                .create_element("w:spacing", Some(ns.into()))
+                .expect("w:spacing");
+            Spacing::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:spacing");
+        }
+        if let Some(v) = &p.ind {
+            let mut e = doc.create_element("w:ind", Some(ns.into())).expect("w:ind");
+            Indent::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:ind");
+        }
+        if let Some(v) = &p.contextual_spacing {
+            append_onoff_el(doc, "w:contextualSpacing", v, el, ns);
+        }
+        if let Some(v) = &p.jc {
+            let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:jc val");
+            el.append_child(e).expect("append w:jc");
+        }
+        if let Some(v) = &p.outline_lvl {
+            let mut e = doc
+                .create_element("w:outlineLvl", Some(ns.into()))
+                .expect("w:outlineLvl");
+            let val = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:outlineLvl val");
+            el.append_child(e).expect("append w:outlineLvl");
+        }
+    }
+}
+
 /// A run (`w:r` element).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Run {
@@ -268,6 +967,7 @@ impl Run {
 /// A paragraph (`w:p` element).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Paragraph {
+    properties: Option<ParagraphProperties>,
     runs: Vec<Run>,
 }
 
@@ -280,8 +980,27 @@ impl Paragraph {
     /// Create a paragraph with a single text run.
     pub fn text(s: impl Into<String>) -> Self {
         Self {
+            properties: None,
             runs: vec![Run::text(s)],
         }
+    }
+
+    /// Create a paragraph with a single text run and the given properties.
+    pub fn text_with_properties(s: impl Into<String>, properties: ParagraphProperties) -> Self {
+        Self {
+            properties: Some(properties),
+            runs: vec![Run::text(s)],
+        }
+    }
+
+    /// The paragraph properties, if any.
+    pub fn properties(&self) -> Option<&ParagraphProperties> {
+        self.properties.as_ref()
+    }
+
+    /// Set the paragraph properties, or `None` to clear.
+    pub fn set_properties(&mut self, v: Option<ParagraphProperties>) {
+        self.properties = v;
     }
 
     /// The runs in the paragraph.
@@ -908,6 +1627,7 @@ impl TableCell {
 
 impl Paragraph {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut properties = None;
         let mut runs = Vec::new();
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
@@ -920,11 +1640,16 @@ impl Paragraph {
                 )));
             }
             match local.as_ref() {
-                // `w:pPr` is accepted (and intentionally not modelled): it is a
-                // valid child of `w:p`, so a document that carries paragraph
-                // properties still parses.
+                // `w:pPr` appears at most once and, in the schema, before any
+                // content; we accept wherever it is parsed once and take the
+                // first occurrence.
                 "pPr" => {
-                    cursor = child.next_element_sibling();
+                    if properties.is_some() {
+                        return Err(unsupported("w:p may contain at most one w:pPr"));
+                    }
+                    let next = child.next_element_sibling();
+                    properties = Some(ParagraphProperties::build(&child, expected_ns)?);
+                    cursor = next;
                 }
                 "r" => {
                     let next = child.next_element_sibling();
@@ -938,7 +1663,7 @@ impl Paragraph {
                 }
             }
         }
-        Ok(Self { runs })
+        Ok(Self { properties, runs })
     }
 
     fn append(
@@ -948,6 +1673,11 @@ impl Paragraph {
         ns: &str,
         _prefix: &str,
     ) {
+        if let Some(props) = &p.properties {
+            let mut ppr = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(props, &mut ppr, doc, ns);
+            el.append_child(ppr).expect("append w:pPr");
+        }
         for r in &p.runs {
             let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
             Run::append(r, &mut r_el, doc, ns);
@@ -1554,6 +2284,182 @@ mod tests {
             parsed.vert_align().map(|v| v.format().to_string()),
             Some("subscript".to_string())
         );
+    }
+
+    #[test]
+    fn paragraph_properties_round_trip_strict() {
+        use crate::ooxml::{
+            ST_DecimalNumber, ST_Jc, ST_LineSpacingRule, ST_SignedTwipsMeasure, ST_TwipsMeasure,
+        };
+
+        let mut spacing = Spacing::new();
+        spacing.set_before(Some(ST_TwipsMeasure::twips(240)));
+        spacing.set_line(Some(ST_SignedTwipsMeasure::twips(240)));
+        spacing.set_line_rule(Some(ST_LineSpacingRule::AtLeast));
+
+        let mut ind = Indent::new();
+        ind.set_start(Some(ST_SignedTwipsMeasure::twips(720)));
+        ind.set_first_line(Some(ST_TwipsMeasure::twips(360)));
+        ind.set_first_line_chars(Some(ST_DecimalNumber::parse("18").unwrap()));
+
+        let mut props = ParagraphProperties::new();
+        props.set_p_style(Some(crate::ooxml::ST_String::new("Heading1")));
+        props.set_keep_next(Some(true));
+        props.set_keep_lines(Some(false));
+        props.set_page_break_before(Some(true));
+        props.set_bidi(Some(false));
+        props.set_word_wrap(Some(true));
+        props.set_contextual_spacing(Some(true));
+        props.set_alignment(Some(ST_Jc::Center));
+        props.set_outline_lvl(Some(ST_DecimalNumber::parse("2").unwrap()));
+        props.set_spacing(Some(spacing));
+        props.set_ind(Some(ind));
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut()
+            .push_paragraph(Paragraph::text_with_properties("styled para", props));
+        let xml = doc.to_xml();
+
+        // Sanity-check the XML actually carries each element / attribute.
+        assert!(xml.contains("<w:pPr"), "w:pPr missing: {xml}");
+        assert!(
+            xml.contains("<w:pStyle ") && xml.contains("Heading1"),
+            "pStyle: {xml}"
+        );
+        assert!(xml.contains("w:before=\"240\""), "w:before: {xml}");
+        assert!(xml.contains("w:lineRule=\"atLeast\""), "w:lineRule: {xml}");
+        assert!(xml.contains("w:start=\"720\""), "w:start: {xml}");
+        assert!(xml.contains("w:firstLineChar"), "w:firstLine*: {xml}");
+        assert!(xml.contains("w:val=\"center\""), "w:jc val: {xml}");
+        assert!(
+            xml.contains("<w:outlineLvl ") && xml.contains("w:val=\"2\""),
+            "w:outlineLvl: {xml}"
+        );
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("paragraph properties round-trip")
+        });
+        let parsed = doc2.body().paragraphs()[0].properties().expect("w:pPr");
+        // Order-independence of pPr members (w_CT_PPrBase is a set): we
+        // should get the same parsed values regardless of how many times
+        // the spec allows them to appear.
+        assert_eq!(
+            parsed.p_style().map(|s| s.format().to_string()),
+            Some("Heading1".to_string())
+        );
+        assert_eq!(parsed.keep_next(), Some(true));
+        assert_eq!(parsed.keep_lines(), Some(false));
+        assert_eq!(parsed.page_break_before(), Some(true));
+        assert_eq!(parsed.bidi(), Some(false));
+        assert_eq!(parsed.word_wrap(), Some(true));
+        assert_eq!(parsed.contextual_spacing(), Some(true));
+        assert_eq!(parsed.alignment(), Some(ST_Jc::Center));
+        assert_eq!(
+            parsed.outline_lvl(),
+            Some(ST_DecimalNumber::parse("2").unwrap())
+        );
+        let spacing = parsed.spacing().expect("w:spacing");
+        assert_eq!(
+            spacing.before().map(|m| m.format().to_string()),
+            Some("240".to_string())
+        );
+        assert_eq!(spacing.line_rule(), Some(ST_LineSpacingRule::AtLeast));
+        let ind = parsed.ind().expect("w:ind");
+        assert_eq!(
+            ind.start().map(|m| m.format().to_string()),
+            Some("720".to_string())
+        );
+        assert_eq!(
+            ind.first_line().map(|m| m.format().to_string()),
+            Some("360".to_string())
+        );
+        assert_eq!(
+            ind.first_line_chars(),
+            Some(ST_DecimalNumber::parse("18").unwrap())
+        );
+    }
+
+    #[test]
+    fn paragraph_properties_round_trip_transitional() {
+        use crate::ooxml::{ST_DecimalNumber, ST_Jc, ST_SignedTwipsMeasure, ST_TwipsMeasure};
+
+        let mut spacing = Spacing::new();
+        spacing.set_before(Some(ST_TwipsMeasure::twips(480)));
+        spacing.set_after(Some(ST_TwipsMeasure::twips(96)));
+        spacing.set_line(Some(ST_SignedTwipsMeasure::twips(-120)));
+
+        let mut ind = Indent::new();
+        ind.set_start(Some(ST_SignedTwipsMeasure::twips(360)));
+        ind.set_hanging(Some(ST_TwipsMeasure::twips(180)));
+
+        let mut props = ParagraphProperties::new();
+        props.set_p_style(Some(crate::ooxml::ST_String::new("Title")));
+        props.set_alignment(Some(ST_Jc::Both));
+        props.set_outline_lvl(Some(ST_DecimalNumber::parse("0").unwrap()));
+        props.set_spacing(Some(spacing));
+        props.set_ind(Some(ind));
+
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut()
+            .push_paragraph(Paragraph::text_with_properties("transitional", props));
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional xml: {xml}"
+        );
+        assert!(xml.contains("w:line=\"-120\""), "w:line negative: {xml}");
+        assert!(xml.contains("w:hanging=\"180\""), "w:hanging: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional pPr round-trip")
+        });
+        let parsed = doc2.body().paragraphs()[0].properties().expect("w:pPr");
+        assert_eq!(parsed.alignment(), Some(ST_Jc::Both));
+        assert_eq!(
+            parsed.outline_lvl(),
+            Some(ST_DecimalNumber::parse("0").unwrap())
+        );
+        let spacing = parsed.spacing().expect("w:spacing");
+        assert_eq!(
+            spacing.line().map(|m| m.format().to_string()),
+            Some("-120".to_string())
+        );
+        let ind = parsed.ind().expect("w:ind");
+        assert_eq!(
+            ind.hanging().map(|m| m.format().to_string()),
+            Some("180".to_string())
+        );
+    }
+
+    #[test]
+    fn paragraph_with_ppr_and_runs_round_trip_strict() {
+        // A paragraph that has both pPr and runs, to ensure ordering and
+        // both parse paths work together.
+        let mut props = ParagraphProperties::new();
+        props.set_keep_next(Some(true));
+        props.set_alignment(Some(crate::ooxml::ST_Jc::End));
+
+        let mut p = Paragraph::text("hello");
+        p.set_properties(Some(props));
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("mixed pPr+r")
+        });
+        let p2 = &doc2.body().paragraphs()[0];
+        assert!(p2.properties().is_some());
+        assert_eq!(p2.runs().len(), 1);
+        match &p2.runs()[0].content()[0] {
+            RunContent::Text(t) => assert_eq!(t.content(), "hello"),
+            other => panic!("expected Text, got {other:?}"),
+        }
     }
 
     #[test]

@@ -118,10 +118,7 @@ impl WordprocessingML {
     /// # Errors
     /// Returns [`PackageError`] if the package base URI is not absolute, if an
     /// XML or ZIP operation fails, or if any underlying OOXML operation fails.
-    pub fn to_package(
-        &self,
-        base_uri: &URIString,
-    ) -> Result<crate::opc::Package, PackageError> {
+    pub fn to_package(&self, base_uri: &URIString) -> Result<crate::opc::Package, PackageError> {
         use crate::opc::Package;
 
         if !base_uri.is_absolute() {
@@ -194,11 +191,10 @@ impl WordprocessingML {
         let root = package
             .root_relationships()
             .ok_or_else(|| PackageError::MissingRequiredPart("_rels/.rels".to_string()))?;
-        let is_office =
-            |r: &Relationship| {
-                r.r#type() == OFFICE_DOCUMENT_RELATIONSHIP_TYPE
-                    || r.r#type() == OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL
-            };
+        let is_office = |r: &Relationship| {
+            r.r#type() == OFFICE_DOCUMENT_RELATIONSHIP_TYPE
+                || r.r#type() == OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
         let part_name = root
             .iter()
             .find(|r| is_office(r))
@@ -279,7 +275,7 @@ mod tests {
 
     #[test]
     fn missing_office_document_relationship_rejected() {
-        use crate::opc::{Package, ContentTypes, Relationships};
+        use crate::opc::{ContentTypes, Package, Relationships};
         let base = URIString::parse("file:///w.docx").unwrap();
         let mut package = Package::new(&base).unwrap();
         package.replace_content_types(ContentTypes::default());

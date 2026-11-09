@@ -6,7 +6,7 @@
 //! SpreadsheetML, PresentationML, and DrawingML parts.
 //!
 //! Each type preserves its validated literal so that serialization returns the
-//! exact value that was parsed. This mirrors the OPC [`W3CDTF`] type.
+//! exact value that was parsed. This mirrors the OPC [`W3CDTF`](crate::W3CDTF) type.
 //!
 //! # Reference
 //! - ISO/IEC 29500-1:2021, Part 1 (ECMA-376 Part 1, Clause 18.18.7)
@@ -286,6 +286,181 @@ impl From<ST_HexColorRGB> for ST_HexColor {
 }
 
 literal_type!(
+    /// A positive measure (a non-negative decimal, or a universal measure with
+    /// an explicit unit such as `3cm` or `10.5pt`).
+    ///
+    /// Used by `w_CT_TwipsMeasure` (the `w:val` of `w:spacing/@w:before`,
+    /// `w:ind/@w:hangin` etc.) where the spec constrains the value to a
+    /// non-negative number.
+    ST_TwipsMeasure
+);
+
+impl ST_TwipsMeasure {
+    /// Parse a `ST_TwipsMeasure` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if ST_UnsignedDecimalNumber::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        if ST_PositiveUniversalMeasure::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        err!(s)
+    }
+
+    /// Convenience constructor for a plain number-of-twips literal.
+    pub fn twips(v: u64) -> Self {
+        Self(v.to_string().into())
+    }
+}
+
+literal_type!(
+    /// A signed measure (a possibly-negative decimal, or a universal measure
+    /// with an explicit unit such as `3cm`, `-3cm`, or `10.5pt`).
+    ///
+    /// Used by `w_CT_SignedTwipsMeasure` (the `w:val` of `w:spacing/@w:line`,
+    /// `w:ind/@w:start` etc.) where the spec allows a negative value.
+    ST_SignedTwipsMeasure
+);
+
+impl ST_SignedTwipsMeasure {
+    /// Parse a `ST_SignedTwipsMeasure` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if ST_DecimalNumber::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        if ST_UniversalMeasure::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        err!(s)
+    }
+
+    /// Convenience constructor for a plain signed number-of-twips literal.
+    pub fn twips(v: i64) -> Self {
+        Self(v.to_string().into())
+    }
+}
+
+/// Paragraph alignment (ECMA-376 18.18.40 ST_Jc, a.k.a. `ST_JC`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_Jc {
+    /// `start` — flush with the start edge of the line.
+    Start,
+    /// `center` — centred on the line.
+    Center,
+    /// `end` — flush with the end edge of the line.
+    End,
+    /// `both` — fully justified on both edges.
+    Both,
+    /// `mediumKashida` — justified by inserting medium Kashidas.
+    MediumKashida,
+    /// `distribute` — characters are spread across the line.
+    Distribute,
+    /// `numTab` — a numbered or tab-aligned paragraph.
+    NumTab,
+    /// `highKashida` — justified by inserting high Kashidas.
+    HighKashida,
+    /// `lowKashida` — justified by inserting low Kashidas.
+    LowKashida,
+    /// `thaiDistribute` — Thai justify mode.
+    ThaiDistribute,
+}
+
+impl ST_Jc {
+    /// Parse a `ST_Jc` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Jc::*;
+        Ok(match s.trim() {
+            "start" => Start,
+            "center" => Center,
+            "end" => End,
+            "both" => Both,
+            "mediumKashida" => MediumKashida,
+            "distribute" => Distribute,
+            "numTab" => NumTab,
+            "highKashida" => HighKashida,
+            "lowKashida" => LowKashida,
+            "thaiDistribute" => ThaiDistribute,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Center => "center",
+            Self::End => "end",
+            Self::Both => "both",
+            Self::MediumKashida => "mediumKashida",
+            Self::Distribute => "distribute",
+            Self::NumTab => "numTab",
+            Self::HighKashida => "highKashida",
+            Self::LowKashida => "lowKashida",
+            Self::ThaiDistribute => "thaiDistribute",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Jc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Jc> for String {
+    fn from(v: ST_Jc) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The line-spacing rule (ECMA-376 18.18.44 ST_LineSpacingRule).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_LineSpacingRule {
+    /// `auto` — line-height is determined from paragraph content (default).
+    Auto,
+    /// `exact` — use the `w:line` attribute as an exact height.
+    Exact,
+    /// `atLeast` — use the `w:line` attribute as a minimum height.
+    AtLeast,
+}
+
+impl ST_LineSpacingRule {
+    /// Parse a `ST_LineSpacingRule` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_LineSpacingRule::*;
+        Ok(match s.trim() {
+            "auto" => Auto,
+            "exact" => Exact,
+            "atLeast" => AtLeast,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Exact => "exact",
+            Self::AtLeast => "atLeast",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_LineSpacingRule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_LineSpacingRule> for String {
+    fn from(v: ST_LineSpacingRule) -> Self {
+        v.format().to_string()
+    }
+}
+
+literal_type!(
     /// A 5-byte Panose font identifier (ten hex digits).
     ST_Panose
 );
@@ -440,9 +615,9 @@ impl ST_PositiveFixedPercentage {
 }
 /// An underline style (ECMA-376 18.18.82 ST_Underline).
 ///
-/// Each variant holds the canonical (lower-case) literal from the
-/// specification. `None` in [`RunProperties::underline`] (roox::
-/// wordprocessingml) means "no underline element at all"; a `w:u` element
+/// Each variant holds the canonical (lower-case) literal from the specification.
+/// `None` in [`RunProperties::underline`](crate::ooxml::wordprocessingml::RunProperties)
+/// means "no underline element at all"; a `w:u` element
 /// with no `w:val` means `None` val, which renders as a single underline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ST_Underline {
@@ -814,6 +989,90 @@ mod tests {
 
         assert!(ST_Underline::parse("invalid").is_err());
         assert!(ST_Underline::parse("").is_err());
+    }
+
+    #[test]
+    fn twips_measure() {
+        // Plain numbers (unsigned).
+        for v in ["0", "240", "7200", "100000"] {
+            let m = ST_TwipsMeasure::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Universal measures.
+        for v in ["3cm", "10.5pt", "1in", "2pc", "5pi"] {
+            let m = ST_TwipsMeasure::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Rejected: negative number (not non-negative), signed number with only
+        // a sign, unitless non-numeric.
+        assert!(ST_TwipsMeasure::parse("-3").is_err());
+        assert!(ST_TwipsMeasure::parse("+3").is_err());
+        assert!(ST_TwipsMeasure::parse("xyz").is_err());
+        assert!(ST_TwipsMeasure::parse("").is_err());
+        // `twips()` constructor.
+        assert_eq!(ST_TwipsMeasure::twips(240).format(), "240");
+        // Display.
+        assert_eq!(format!("{}", ST_TwipsMeasure::parse("1in").unwrap()), "1in");
+    }
+
+    #[test]
+    fn signed_twips_measure() {
+        // Signed integers.
+        for v in ["0", "240", "-240", "-7200", "100000"] {
+            let m = ST_SignedTwipsMeasure::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Universal measures (signed or not).
+        for v in ["3cm", "-3cm", "10.5pt", "-1in", "2pc"] {
+            let m = ST_SignedTwipsMeasure::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Rejected.
+        assert!(ST_SignedTwipsMeasure::parse("xyz").is_err());
+        assert!(ST_SignedTwipsMeasure::parse("").is_err());
+        // `twips()` constructor.
+        assert_eq!(ST_SignedTwipsMeasure::twips(-720).format(), "-720");
+        // Display.
+        assert_eq!(
+            format!("{}", ST_SignedTwipsMeasure::parse("-1in").unwrap()),
+            "-1in"
+        );
+    }
+
+    #[test]
+    fn jc() {
+        for (v, expect) in [
+            ("start", ST_Jc::Start),
+            ("center", ST_Jc::Center),
+            ("end", ST_Jc::End),
+            ("both", ST_Jc::Both),
+            ("mediumKashida", ST_Jc::MediumKashida),
+            ("distribute", ST_Jc::Distribute),
+            ("numTab", ST_Jc::NumTab),
+            ("highKashida", ST_Jc::HighKashida),
+            ("lowKashida", ST_Jc::LowKashida),
+            ("thaiDistribute", ST_Jc::ThaiDistribute),
+        ] {
+            let got = ST_Jc::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_Jc::parse("up").is_err());
+        assert!(ST_Jc::parse("").is_err());
+    }
+
+    #[test]
+    fn line_spacing_rule() {
+        for (v, expect) in [
+            ("auto", ST_LineSpacingRule::Auto),
+            ("exact", ST_LineSpacingRule::Exact),
+            ("atLeast", ST_LineSpacingRule::AtLeast),
+        ] {
+            let got = ST_LineSpacingRule::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_LineSpacingRule::parse("big").is_err());
     }
 
     #[test]

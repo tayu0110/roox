@@ -372,14 +372,22 @@ impl CoreProperties {
             namespace: &str,
             value: &str,
         ) {
-            let mut el = document.create_element(qname, Some(namespace.into())).unwrap();
+            let mut el = document
+                .create_element(qname, Some(namespace.into()))
+                .unwrap();
             el.append_child(document.create_text(value).unwrap())
                 .unwrap();
             parent.append_child(el).unwrap();
         }
 
         if let Some(v) = &self.category {
-            add_prefixed(&mut root, &document, "category", CORE_PROPERTIES_NAMESPACE, v);
+            add_prefixed(
+                &mut root,
+                &document,
+                "category",
+                CORE_PROPERTIES_NAMESPACE,
+                v,
+            );
         }
         if let Some(v) = &self.content_status {
             add_prefixed(
@@ -394,12 +402,8 @@ impl CoreProperties {
             let mut el = document
                 .create_element("dcterms:created", Some(DCTERMS_NAMESPACE.into()))
                 .unwrap();
-            el.set_attribute(
-                "xsi:type",
-                Some(XSI_NAMESPACE),
-                Some("dcterms:W3CDTF"),
-            )
-            .unwrap();
+            el.set_attribute("xsi:type", Some(XSI_NAMESPACE), Some("dcterms:W3CDTF"))
+                .unwrap();
             el.append_child(document.create_text(v.format()).unwrap())
                 .unwrap();
             root.append_child(el).unwrap();
@@ -443,18 +447,20 @@ impl CoreProperties {
             let mut el = document
                 .create_element("dcterms:modified", Some(DCTERMS_NAMESPACE.into()))
                 .unwrap();
-            el.set_attribute(
-                "xsi:type",
-                Some(XSI_NAMESPACE),
-                Some("dcterms:W3CDTF"),
-            )
-            .unwrap();
+            el.set_attribute("xsi:type", Some(XSI_NAMESPACE), Some("dcterms:W3CDTF"))
+                .unwrap();
             el.append_child(document.create_text(v.format()).unwrap())
                 .unwrap();
             root.append_child(el).unwrap();
         }
         if let Some(v) = &self.revision {
-            add_prefixed(&mut root, &document, "revision", CORE_PROPERTIES_NAMESPACE, v);
+            add_prefixed(
+                &mut root,
+                &document,
+                "revision",
+                CORE_PROPERTIES_NAMESPACE,
+                v,
+            );
         }
         if let Some(v) = &self.subject {
             add_prefixed(&mut root, &document, "dc:subject", DC_NAMESPACE, v);
@@ -463,7 +469,13 @@ impl CoreProperties {
             add_prefixed(&mut root, &document, "dc:title", DC_NAMESPACE, v);
         }
         if let Some(v) = &self.version {
-            add_prefixed(&mut root, &document, "version", CORE_PROPERTIES_NAMESPACE, v);
+            add_prefixed(
+                &mut root,
+                &document,
+                "version",
+                CORE_PROPERTIES_NAMESPACE,
+                v,
+            );
         }
 
         document.append_child(root).unwrap();
