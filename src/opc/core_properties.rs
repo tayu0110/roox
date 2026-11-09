@@ -36,7 +36,7 @@ pub const XSI_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 /// A W3CDTF date or time value, one of `xsd:gYear`, `xsd:gYearMonth`,
 /// `xsd:date`, or `xsd:dateTime`.
 ///
-/// The literal that was parsed is preserved so that [`W3CDTF::to_string`]
+/// The literal that was parsed is preserved so that [`W3CDTF::format`]
 /// returns the exact input, avoiding lossy round-trips through the underlying
 /// date/time formatters.
 ///

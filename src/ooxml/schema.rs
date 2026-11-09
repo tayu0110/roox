@@ -3,14 +3,13 @@
 //! OOXML parts are validated against the RELAX NG schemas in
 //! `resources/rnc/ooxml`. The schemas are the compact-syntax (`.rnc`) versions
 //! of the XSD schemas in `resources/xsd/ooxml`, embedded at compile time by the
-//! [`super::resources`](rnc) module so a part can be validated without the schema
+//! `super::resources` module so a part can be validated without the schema
 //! files being readable on disk.
 //!
 //! A schema that `include`s another schema (for example
 //! `WordprocessingML_Main_Document.rnc` including `wml.rnc`) is resolved against
-//! those embedded resources by the [`RncSchemaHandler`] below, which
-//! implements the anyxml [`EntityResolver`](anyxml::sax::EntityResolver)
-//! trait. This is the same mechanism used by the OPC schemas, generalised from
+//! those embedded resources by the `RncSchemaHandler` below, which
+//! implements the anyxml [`EntityResolver`] trait. This is the same mechanism used by the OPC schemas, generalised from
 //! a single conformance resource table to the strict and transitional tables.
 //!
 //! # Reference

@@ -113,7 +113,7 @@ impl WordprocessingML {
     /// The returned package's `base_uri` is `base_uri`, its Media Types stream
     /// declares the main document part's media type, and its root relationships
     /// name the main document part with
-    /// [`OfficeDocumentRelationship`].
+    /// [`OFFICE_DOCUMENT_RELATIONSHIP_TYPE`].
     ///
     /// # Errors
     /// Returns [`PackageError`] if the package base URI is not absolute, if an
