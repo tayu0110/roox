@@ -17,7 +17,8 @@
 //!           w:rPr?      -> Option<RunProperties>   (bold / italic / strike /
 //!                                                       smallCaps / color / u /
 //!                                                       vertAlign)
-//!           w:t/cr/br   -> RunContent (Text, Cr, Br)
+//!           w:t/cr/br/tab/... -> RunContent (Text, Cr, Br, Tab,
+//!                                                  NoBreakHyphen, SoftHyphen)
 //!     w:tbl*            -> Block::Table(Table)
 //!        w:tblPr/w:tblGrid -> (accepted, required, not modelled)
 //!        w:tr*          -> Vec<TableRow>
@@ -91,6 +92,12 @@ pub enum RunContent {
     Cr,
     /// A soft line break (`w:br`).
     Br,
+    /// A tab (`w:tab`).
+    Tab,
+    /// A non-breaking hyphen (`w:noBreakHyphen`).
+    NoBreakHyphen,
+    /// A soft hyphen (`w:softHyphen`).
+    SoftHyphen,
 }
 
 /// A text item (`w:t` element).
@@ -943,6 +950,30 @@ impl Run {
         }
     }
 
+    /// Create a run that is a tab (`w:tab`).
+    pub fn tab() -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::Tab],
+        }
+    }
+
+    /// Create a run that is a non-breaking hyphen (`w:noBreakHyphen`).
+    pub fn no_break_hyphen() -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::NoBreakHyphen],
+        }
+    }
+
+    /// Create a run that is a soft hyphen (`w:softHyphen`).
+    pub fn soft_hyphen() -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::SoftHyphen],
+        }
+    }
+
     /// The run properties, if any.
     pub fn properties(&self) -> Option<&RunProperties> {
         self.properties.as_ref()
@@ -1719,6 +1750,18 @@ impl Run {
                     content.push(RunContent::Br);
                     cursor = child.next_element_sibling();
                 }
+                "tab" => {
+                    content.push(RunContent::Tab);
+                    cursor = child.next_element_sibling();
+                }
+                "noBreakHyphen" => {
+                    content.push(RunContent::NoBreakHyphen);
+                    cursor = child.next_element_sibling();
+                }
+                "softHyphen" => {
+                    content.push(RunContent::SoftHyphen);
+                    cursor = child.next_element_sibling();
+                }
                 other => {
                     return Err(unsupported(format!(
                         "run content <{other}> is not supported (yet)"
@@ -1757,6 +1800,22 @@ impl Run {
                 RunContent::Br => {
                     let br = doc.create_element("w:br", Some(ns.into())).expect("w:br");
                     el.append_child(br).expect("append w:br");
+                }
+                RunContent::Tab => {
+                    let tab = doc.create_element("w:tab", Some(ns.into())).expect("w:tab");
+                    el.append_child(tab).expect("append w:tab");
+                }
+                RunContent::NoBreakHyphen => {
+                    let nbh = doc
+                        .create_element("w:noBreakHyphen", Some(ns.into()))
+                        .expect("w:noBreakHyphen");
+                    el.append_child(nbh).expect("append w:noBreakHyphen");
+                }
+                RunContent::SoftHyphen => {
+                    let sh = doc
+                        .create_element("w:softHyphen", Some(ns.into()))
+                        .expect("w:softHyphen");
+                    el.append_child(sh).expect("append w:softHyphen");
                 }
             }
         }
@@ -2023,6 +2082,85 @@ mod tests {
             other => panic!("expected Text in run content slot 2, got {other:?}"),
         };
         assert!(matches!(third.xml_space(), Some(XMLSpace::Preserve)));
+    }
+
+    #[test]
+    fn run_content_tab_hyphens_round_trip_strict() {
+        let mut p = Paragraph::new();
+        let mut r = Run::new();
+        r.content_mut().push(RunContent::Text(Text::new("label")));
+        r.content_mut().push(RunContent::Tab);
+        r.content_mut().push(RunContent::Text(Text::new("value")));
+        r.content_mut().push(RunContent::NoBreakHyphen);
+        r.content_mut().push(RunContent::Text(Text::new("a")));
+        r.content_mut().push(RunContent::SoftHyphen);
+        r.content_mut().push(RunContent::Text(Text::new("b")));
+        p.push_run(r);
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:tab"), "w:tab missing: {xml}");
+        assert!(
+            xml.contains("w:noBreakHyphen"),
+            "w:noBreakHyphen missing: {xml}"
+        );
+        assert!(xml.contains("w:softHyphen"), "w:softHyphen missing: {xml}");
+
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml, ConformanceClass::Strict).expect("run content round-trip")
+        });
+        let r = &doc2.body().paragraphs()[0].runs()[0];
+        assert_eq!(
+            r.content(),
+            &[
+                RunContent::Text(Text::new("label")),
+                RunContent::Tab,
+                RunContent::Text(Text::new("value")),
+                RunContent::NoBreakHyphen,
+                RunContent::Text(Text::new("a")),
+                RunContent::SoftHyphen,
+                RunContent::Text(Text::new("b")),
+            ],
+            "{:?}",
+            r.content()
+        );
+    }
+
+    #[test]
+    fn run_content_tab_hyphens_round_trip_transitional() {
+        let mut p = Paragraph::new();
+        let mut r = Run::new();
+        r.content_mut().push(RunContent::Text(Text::new("tab")));
+        r.content_mut().push(RunContent::Tab);
+        r.content_mut().push(RunContent::NoBreakHyphen);
+        r.content_mut().push(RunContent::SoftHyphen);
+        p.push_run(r);
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_paragraph(p);
+
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        super::super::with_large_stack(move || {
+            let doc2 = Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional run content round-trip");
+            let r = &doc2.body().paragraphs()[0].runs()[0];
+            let content = r.content();
+            assert_eq!(
+                content,
+                &[
+                    RunContent::Text(Text::new("tab")),
+                    RunContent::Tab,
+                    RunContent::NoBreakHyphen,
+                    RunContent::SoftHyphen,
+                ],
+                "{content:?}"
+            );
+        });
     }
 
     #[test]
