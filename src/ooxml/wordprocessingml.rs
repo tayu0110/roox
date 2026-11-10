@@ -14,9 +14,11 @@
 //!                                 w:ind     -> Indent,
 //!                                 contextualSpacing, jc, outlineLvl)
 //!        w:r*           -> Vec<Run>
-//!           w:rPr?      -> Option<RunProperties>   (bold / italic / strike /
-//!                                                       smallCaps / color / u /
-//!                                                       vertAlign)
+//!           w:rPr?      -> Option<RunProperties>   (rStyle / bold / italic /
+//!                                                       caps / smallCaps / strike
+//!                                                       / color / u / highlight /
+//!                                                       sz / szCs / position /
+//!                                                       vertAlign / lang)
 //!           w:t/cr/br/tab/... -> RunContent (Text, Cr, Br, Tab,
 //!                                                  NoBreakHyphen, SoftHyphen)
 //!     w:tbl*            -> Block::Table(Table)
@@ -45,8 +47,9 @@ use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
-    ST_DecimalNumber, ST_HexColor, ST_Jc, ST_LineSpacingRule, ST_OnOff, ST_SignedTwipsMeasure,
-    ST_String, ST_TwipsMeasure, ST_Underline, ST_VerticalAlignRun,
+    ST_DecimalNumber, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc, ST_Lang, ST_LineSpacingRule,
+    ST_OnOff, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TwipsMeasure, ST_Underline,
+    ST_VerticalAlignRun,
 };
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
@@ -148,21 +151,38 @@ impl Text {
 /// Run properties (a subset of `w_CT_RPr`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunProperties {
+    r_style: Option<ST_String>,
     bold: Option<ST_OnOff>,
     italic: Option<ST_OnOff>,
+    caps: Option<ST_OnOff>,
     strike: Option<ST_OnOff>,
     small_caps: Option<ST_OnOff>,
     color: Option<ST_HexColor>,
     /// Underline style. `None` means no `w:u` element (no underline).
     /// A bare `<w:u/>` (no `w:val`) is interpreted as [`ST_Underline::Single`].
     underline: Option<ST_Underline>,
+    /// Highlight colour, if a `w:highlight` element is present.
+    highlight: Option<ST_Highlight>,
+    /// Text size in half-points (`w:sz`).
+    sz: Option<ST_HpsMeasure>,
+    /// Complex-script text size in half-points (`w:szCs`).
+    sz_cs: Option<ST_HpsMeasure>,
+    /// Text position in half-points (`w:position`); negative raises (superscript-style).
+    position: Option<ST_SignedHpsMeasure>,
     vert_align: Option<ST_VerticalAlignRun>,
+    /// Language identifier (`w:lang` val, an `s_ST_Lang`).
+    lang: Option<ST_Lang>,
 }
 
 impl RunProperties {
     /// Create an empty run properties set.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The character style reference (`w:rStyle`), if set.
+    pub fn r_style(&self) -> Option<&ST_String> {
+        self.r_style.as_ref()
     }
 
     /// Bold or not.
@@ -173,6 +193,11 @@ impl RunProperties {
     /// Italic or not.
     pub fn italic(&self) -> Option<bool> {
         self.italic.map(|v| v.as_bool())
+    }
+
+    /// All-caps or not.
+    pub fn caps(&self) -> Option<bool> {
+        self.caps.map(|v| v.as_bool())
     }
 
     /// Strike-out or not.
@@ -198,9 +223,39 @@ impl RunProperties {
         self.underline
     }
 
+    /// The highlight colour, if a `w:highlight` element is present.
+    pub fn highlight(&self) -> Option<ST_Highlight> {
+        self.highlight
+    }
+
+    /// Text size in half-points (`w:sz`), if set.
+    pub fn sz(&self) -> Option<&ST_HpsMeasure> {
+        self.sz.as_ref()
+    }
+
+    /// Complex-script text size in half-points (`w:szCs`), if set.
+    pub fn sz_cs(&self) -> Option<&ST_HpsMeasure> {
+        self.sz_cs.as_ref()
+    }
+
+    /// Text position in half-points (`w:position`), if set.
+    pub fn position(&self) -> Option<&ST_SignedHpsMeasure> {
+        self.position.as_ref()
+    }
+
     /// Vertical alignment (subscript, superscript, ...), if set.
     pub fn vert_align(&self) -> Option<&ST_VerticalAlignRun> {
         self.vert_align.as_ref()
+    }
+
+    /// The run language identifier (`w:lang`), if set.
+    pub fn lang(&self) -> Option<&ST_Lang> {
+        self.lang.as_ref()
+    }
+
+    /// Set the character style reference, or `None` to clear.
+    pub fn set_r_style(&mut self, v: Option<impl Into<ST_String>>) {
+        self.r_style = v.map(Into::into);
     }
 
     /// Set bold.
@@ -211,6 +266,11 @@ impl RunProperties {
     /// Set italic.
     pub fn set_italic(&mut self, v: Option<impl Into<ST_OnOff>>) {
         self.italic = v.map(Into::into);
+    }
+
+    /// Set all-caps.
+    pub fn set_caps(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.caps = v.map(Into::into);
     }
 
     /// Set strike-out.
@@ -233,9 +293,34 @@ impl RunProperties {
         self.underline = v;
     }
 
+    /// Set highlight colour, or `None` to remove the highlight element.
+    pub fn set_highlight(&mut self, v: Option<ST_Highlight>) {
+        self.highlight = v;
+    }
+
+    /// Set text size in half-points, or `None` to clear.
+    pub fn set_sz(&mut self, v: Option<impl Into<ST_HpsMeasure>>) {
+        self.sz = v.map(Into::into);
+    }
+
+    /// Set complex-script text size in half-points, or `None` to clear.
+    pub fn set_sz_cs(&mut self, v: Option<impl Into<ST_HpsMeasure>>) {
+        self.sz_cs = v.map(Into::into);
+    }
+
+    /// Set text position in half-points, or `None` to clear.
+    pub fn set_position(&mut self, v: Option<impl Into<ST_SignedHpsMeasure>>) {
+        self.position = v.map(Into::into);
+    }
+
     /// Set vertical alignment, or `None` to clear.
     pub fn set_vert_align(&mut self, v: Option<ST_VerticalAlignRun>) {
         self.vert_align = v;
+    }
+
+    /// Set the run language identifier, or `None` to clear.
+    pub fn set_lang(&mut self, v: Option<impl Into<ST_Lang>>) {
+        self.lang = v.map(Into::into);
     }
 }
 
@@ -1824,13 +1909,20 @@ impl Run {
 
 impl RunProperties {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut r_style = None;
         let mut bold = None;
         let mut italic = None;
+        let mut caps = None;
         let mut strike = None;
         let mut small_caps = None;
         let mut color = None;
         let mut underline = None;
+        let mut highlight = None;
+        let mut sz = None;
+        let mut sz_cs = None;
+        let mut position = None;
         let mut vert_align = None;
+        let mut lang = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -1842,12 +1934,20 @@ impl RunProperties {
                 )));
             }
             match local.as_ref() {
+                "rStyle" => {
+                    r_style = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "b" => {
                     bold = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "i" => {
                     italic = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "caps" => {
+                    caps = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "strike" => {
@@ -1868,8 +1968,28 @@ impl RunProperties {
                     underline = Some(w_val_underline(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "highlight" => {
+                    highlight = Some(w_val_highlight(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "sz" => {
+                    sz = Some(w_val_hps(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "szCs" => {
+                    sz_cs = Some(w_val_hps(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "position" => {
+                    position = Some(w_val_signed_hps(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "vertAlign" => {
                     vert_align = Some(w_val_vert_align(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lang" => {
+                    lang = Some(w_val_lang(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -1880,31 +2000,49 @@ impl RunProperties {
             }
         }
         Ok(Self {
+            r_style,
             bold,
             italic,
+            caps,
             strike,
             small_caps,
             color,
             underline,
+            highlight,
+            sz,
+            sz_cs,
+            position,
             vert_align,
+            lang,
         })
     }
 
-    /// Elements in `w_CT_RPr` are defined as `&`-separated (set) members, but
-    /// WordprocessingML files commonly carry them in source-declaration
-    /// order. Emitting in a fixed canonical order keeps output deterministic.
+    /// Elements in `w_CT_RPr` are defined as `&`-separated (interleave) members, so
+    /// their source order is not semantically significant. Emitting in a fixed
+    /// canonical order (the schema declaration order) keeps output deterministic.
     fn append(p: &RunProperties, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &p.r_style {
+            let mut e = doc
+                .create_element("w:rStyle", Some(ns.into()))
+                .expect("w:rStyle");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:rStyle val");
+            el.append_child(e).expect("append w:rStyle");
+        }
         if let Some(b) = &p.bold {
             append_onoff_el(doc, "w:b", b, el, ns);
         }
         if let Some(i) = &p.italic {
             append_onoff_el(doc, "w:i", i, el, ns);
         }
-        if let Some(s) = &p.strike {
-            append_onoff_el(doc, "w:strike", s, el, ns);
+        if let Some(c) = &p.caps {
+            append_onoff_el(doc, "w:caps", c, el, ns);
         }
         if let Some(sc) = &p.small_caps {
             append_onoff_el(doc, "w:smallCaps", sc, el, ns);
+        }
+        if let Some(s) = &p.strike {
+            append_onoff_el(doc, "w:strike", s, el, ns);
         }
         if let Some(c) = &p.color {
             let mut c_el = doc
@@ -1913,6 +2051,36 @@ impl RunProperties {
             c_el.set_attribute("w:val", Some(ns), Some(c.format()))
                 .expect("w:color val");
             el.append_child(c_el).expect("append w:color");
+        }
+        if let Some(pos) = &p.position {
+            let mut e = doc
+                .create_element("w:position", Some(ns.into()))
+                .expect("w:position");
+            e.set_attribute("w:val", Some(ns), Some(pos.format()))
+                .expect("w:position val");
+            el.append_child(e).expect("append w:position");
+        }
+        if let Some(sz) = &p.sz {
+            let mut e = doc.create_element("w:sz", Some(ns.into())).expect("w:sz");
+            e.set_attribute("w:val", Some(ns), Some(sz.format()))
+                .expect("w:sz val");
+            el.append_child(e).expect("append w:sz");
+        }
+        if let Some(sz_cs) = &p.sz_cs {
+            let mut e = doc
+                .create_element("w:szCs", Some(ns.into()))
+                .expect("w:szCs");
+            e.set_attribute("w:val", Some(ns), Some(sz_cs.format()))
+                .expect("w:szCs val");
+            el.append_child(e).expect("append w:szCs");
+        }
+        if let Some(h) = &p.highlight {
+            let mut e = doc
+                .create_element("w:highlight", Some(ns.into()))
+                .expect("w:highlight");
+            e.set_attribute("w:val", Some(ns), Some(h.format()))
+                .expect("w:highlight val");
+            el.append_child(e).expect("append w:highlight");
         }
         if let Some(u) = &p.underline {
             let mut u_el = doc.create_element("w:u", Some(ns.into())).expect("w:u");
@@ -1928,6 +2096,14 @@ impl RunProperties {
                 .set_attribute("w:val", Some(ns), Some(va.format()))
                 .expect("w:vertAlign val");
             el.append_child(va_el).expect("append w:vertAlign");
+        }
+        if let Some(l) = &p.lang {
+            let mut e = doc
+                .create_element("w:lang", Some(ns.into()))
+                .expect("w:lang");
+            e.set_attribute("w:val", Some(ns), Some(l.format()))
+                .expect("w:lang val");
+            el.append_child(e).expect("append w:lang");
         }
     }
 }
@@ -2002,6 +2178,75 @@ fn w_val_vert_align(
     Err(unsupported(
         "w:vertAlign requires a w:val of w_ST_VerticalAlignRun",
     ))
+}
+
+/// Read the required `w:val` of a `w_CT_String` (an `s_ST_String`).
+fn w_val_string(el: &XmlElement, expected_ns: &str) -> Result<ST_String, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return Ok(ST_String::new(attr.value()));
+        }
+    }
+    Err(unsupported("w:rStyle requires a w:val of s_ST_String"))
+}
+
+/// Read the required `w:val` of a `w_CT_HpsMeasure` (an `w_ST_HpsMeasure`).
+fn w_val_hps(el: &XmlElement, expected_ns: &str) -> Result<ST_HpsMeasure, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_HpsMeasure::parse(&attr.value());
+        }
+    }
+    Err(unsupported(
+        "w:sz/w:szCs requires a w:val of w_ST_HpsMeasure",
+    ))
+}
+
+/// Read the required `w:val` of a `w_CT_SignedHpsMeasure`.
+fn w_val_signed_hps(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_SignedHpsMeasure, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_SignedHpsMeasure::parse(&attr.value());
+        }
+    }
+    Err(unsupported(
+        "w:position requires a w:val of w_ST_SignedHpsMeasure",
+    ))
+}
+
+/// Read the required `w:val` of a `w_CT_Highlight` (an `w_ST_HighlightColor`).
+fn w_val_highlight(el: &XmlElement, expected_ns: &str) -> Result<ST_Highlight, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_Highlight::parse(&attr.value());
+        }
+    }
+    Err(unsupported(
+        "w:highlight requires a w:val of w_ST_HighlightColor",
+    ))
+}
+
+/// Read the required `w:val` of a `w_CT_Lang` (an `s_ST_Lang`).
+fn w_val_lang(el: &XmlElement, expected_ns: &str) -> Result<ST_Lang, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_Lang::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:lang requires a w:val of s_ST_Lang"))
 }
 
 impl Text {
@@ -2421,6 +2666,113 @@ mod tests {
         assert_eq!(
             parsed.vert_align().map(|v| v.format().to_string()),
             Some("subscript".to_string())
+        );
+    }
+
+    #[test]
+    fn run_properties_extended_strict() {
+        use crate::ooxml::{ST_Highlight, ST_HpsMeasure, ST_Lang, ST_SignedHpsMeasure, ST_String};
+
+        let mut props = RunProperties::new();
+        props.set_r_style(Some(ST_String::new("Title")));
+        props.set_bold(Some(true));
+        props.set_caps(Some(true));
+        props.set_highlight(Some(ST_Highlight::Yellow));
+        props.set_sz(Some(ST_HpsMeasure::hps(50)));
+        props.set_sz_cs(Some(ST_HpsMeasure::hps(50)));
+        props.set_position(Some(ST_SignedHpsMeasure::hps(-20)));
+        props.set_lang(Some(ST_Lang::parse("en").unwrap()));
+
+        let mut p = Paragraph::new();
+        let mut r = Run::new();
+        r.set_properties(Some(props));
+        r.content_mut().push(RunContent::Text(Text::new("styled")));
+        p.push_run(r);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:rStyle "), "rStyle: {xml}");
+        assert!(xml.contains("w:val=\"Title\""), "rStyle val: {xml}");
+        assert!(xml.contains("<w:caps "), "caps: {xml}");
+        assert!(xml.contains("w:val=\"yellow\""), "highlight: {xml}");
+        assert!(xml.contains("w:val=\"50\""), "sz/szCs: {xml}");
+        assert!(xml.contains("w:val=\"-20\""), "position: {xml}");
+        assert!(xml.contains("w:val=\"en\""), "lang: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("extended strict run properties round-trip")
+        });
+        let parsed = doc2.body().paragraphs()[0].runs()[0]
+            .properties()
+            .expect("props");
+        assert_eq!(
+            parsed.r_style().map(|s| s.format().to_string()),
+            Some("Title".to_string())
+        );
+        assert_eq!(parsed.bold(), Some(true));
+        assert_eq!(parsed.caps(), Some(true));
+        assert_eq!(parsed.highlight(), Some(ST_Highlight::Yellow));
+        assert_eq!(
+            parsed.sz().map(|v| v.format().to_string()),
+            Some("50".to_string())
+        );
+        assert_eq!(
+            parsed.sz_cs().map(|v| v.format().to_string()),
+            Some("50".to_string())
+        );
+        assert_eq!(
+            parsed.position().map(|v| v.format().to_string()),
+            Some("-20".to_string())
+        );
+        assert_eq!(
+            parsed.lang().map(|v| v.format().to_string()),
+            Some("en".to_string())
+        );
+    }
+
+    #[test]
+    fn run_properties_extended_transitional() {
+        use crate::ooxml::{ST_Highlight, ST_HpsMeasure};
+
+        let mut props = RunProperties::new();
+        props.set_caps(Some(false));
+        props.set_highlight(Some(ST_Highlight::DarkGray));
+        props.set_sz(Some(ST_HpsMeasure::hps(21)));
+        props.set_position(Some(crate::ooxml::ST_SignedHpsMeasure::hps(3)));
+
+        let mut p = Paragraph::new();
+        let mut r = Run::new();
+        r.set_properties(Some(props));
+        r.content_mut().push(RunContent::Text(Text::new("t")));
+        p.push_run(r);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:val=\"darkGray\""), "highlight: {xml}");
+        assert!(xml.contains("w:val=\"21\""), "sz: {xml}");
+        assert!(xml.contains("w:val=\"3\""), "position: {xml}");
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("extended transitional run props round-trip")
+        });
+        let parsed = doc2.body().paragraphs()[0].runs()[0]
+            .properties()
+            .expect("props");
+        assert_eq!(parsed.caps(), Some(false));
+        assert_eq!(parsed.highlight(), Some(ST_Highlight::DarkGray));
+        assert_eq!(
+            parsed.sz().map(|v| v.format().to_string()),
+            Some("21".to_string())
+        );
+        assert_eq!(
+            parsed.position().map(|v| v.format().to_string()),
+            Some("3".to_string())
         );
     }
 

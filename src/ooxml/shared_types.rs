@@ -342,6 +342,58 @@ impl ST_SignedTwipsMeasure {
     }
 }
 
+literal_type!(
+    /// A point (half-point) measure: a non-negative decimal number of half-points,
+    /// or a universal measure with an explicit unit. Used by `w_CT_HpsMeasure`
+    /// (e.g. the `w:val` of `w:sz`, `w:szCs`, `w:kern`).
+    ST_HpsMeasure
+);
+
+impl ST_HpsMeasure {
+    /// Parse an `ST_HpsMeasure` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if ST_UnsignedDecimalNumber::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        if ST_PositiveUniversalMeasure::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        err!(s)
+    }
+
+    /// Convenience constructor for a plain number-of-half-points literal.
+    pub fn hps(v: u64) -> Self {
+        Self(v.to_string().into())
+    }
+}
+
+literal_type!(
+    /// A signed point (half-point) measure: a possibly-negative decimal number of
+    /// half-points, or a universal measure with an explicit unit. Used by
+    /// `w_CT_SignedHpsMeasure` (the `w:val` of `w:position`).
+    ST_SignedHpsMeasure
+);
+
+impl ST_SignedHpsMeasure {
+    /// Parse an `ST_SignedHpsMeasure` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if ST_DecimalNumber::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        if ST_UniversalMeasure::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        err!(s)
+    }
+
+    /// Convenience constructor for a plain signed number-of-half-points literal.
+    pub fn hps(v: i64) -> Self {
+        Self(v.to_string().into())
+    }
+}
+
 /// Paragraph alignment (ECMA-376 18.18.40 ST_Jc, a.k.a. `ST_JC`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_Jc {
@@ -737,6 +789,108 @@ impl ST_VerticalAlignRun {
         }
     }
 }
+
+/// A run highlight colour (ECMA-376 18.18.28 `ST_HighlightColor`, a.k.a. the
+/// `w_ST_HighlightColor` used by `w:highlight`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ST_Highlight {
+    /// `black`.
+    Black,
+    /// `blue`.
+    Blue,
+    /// `cyan`.
+    Cyan,
+    /// `green`.
+    Green,
+    /// `magenta`.
+    Magenta,
+    /// `red`.
+    Red,
+    /// `yellow`.
+    Yellow,
+    /// `white`.
+    White,
+    /// `darkBlue`.
+    DarkBlue,
+    /// `darkCyan`.
+    DarkCyan,
+    /// `darkGreen`.
+    DarkGreen,
+    /// `darkMagenta`.
+    DarkMagenta,
+    /// `darkRed`.
+    DarkRed,
+    /// `darkYellow`.
+    DarkYellow,
+    /// `darkGray`.
+    DarkGray,
+    /// `lightGray`.
+    LightGray,
+    /// `none` (no highlight).
+    None,
+}
+
+impl ST_Highlight {
+    /// Parse an `ST_Highlight` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Highlight::*;
+        Ok(match s.trim() {
+            "black" => Black,
+            "blue" => Blue,
+            "cyan" => Cyan,
+            "green" => Green,
+            "magenta" => Magenta,
+            "red" => Red,
+            "yellow" => Yellow,
+            "white" => White,
+            "darkBlue" => DarkBlue,
+            "darkCyan" => DarkCyan,
+            "darkGreen" => DarkGreen,
+            "darkMagenta" => DarkMagenta,
+            "darkRed" => DarkRed,
+            "darkYellow" => DarkYellow,
+            "darkGray" => DarkGray,
+            "lightGray" => LightGray,
+            "none" => None,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form from the specification.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Black => "black",
+            Self::Blue => "blue",
+            Self::Cyan => "cyan",
+            Self::Green => "green",
+            Self::Magenta => "magenta",
+            Self::Red => "red",
+            Self::Yellow => "yellow",
+            Self::White => "white",
+            Self::DarkBlue => "darkBlue",
+            Self::DarkCyan => "darkCyan",
+            Self::DarkGreen => "darkGreen",
+            Self::DarkMagenta => "darkMagenta",
+            Self::DarkRed => "darkRed",
+            Self::DarkYellow => "darkYellow",
+            Self::DarkGray => "darkGray",
+            Self::LightGray => "lightGray",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Highlight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Highlight> for String {
+    fn from(v: ST_Highlight) -> Self {
+        v.format().to_string()
+    }
+}
 literal_type!(
     /// Horizontal alignment: `left`, `center`, `right`, `inside`, or `outside`.
     ST_XAlign
@@ -1037,6 +1191,71 @@ mod tests {
             format!("{}", ST_SignedTwipsMeasure::parse("-1in").unwrap()),
             "-1in"
         );
+    }
+
+    #[test]
+    fn hps_measure() {
+        // Integer half-points.
+        for v in ["0", "5", "50", "100000"] {
+            let m = ST_HpsMeasure::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Universal measures.
+        for v in ["2pt", "3cm"] {
+            let m = ST_HpsMeasure::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Rejected: signed number, decimal without unit, non-numeric, empty.
+        assert!(ST_HpsMeasure::parse("-3").is_err());
+        assert!(ST_HpsMeasure::parse("10.5").is_err());
+        assert!(ST_HpsMeasure::parse("xyz").is_err());
+        assert!(ST_HpsMeasure::parse("").is_err());
+        assert_eq!(ST_HpsMeasure::hps(21).format(), "21");
+        assert_eq!(format!("{}", ST_HpsMeasure::parse("2pt").unwrap()), "2pt");
+    }
+
+    #[test]
+    fn signed_hps_measure() {
+        for v in ["0", "5", "-5", "-20"] {
+            let m = ST_SignedHpsMeasure::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        for v in ["2pt", "-2pt"] {
+            let m = ST_SignedHpsMeasure::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        assert!(ST_SignedHpsMeasure::parse("xyz").is_err());
+        assert!(ST_SignedHpsMeasure::parse("").is_err());
+        assert_eq!(ST_SignedHpsMeasure::hps(-20).format(), "-20");
+    }
+
+    #[test]
+    fn highlight() {
+        for (v, expect) in [
+            ("black", ST_Highlight::Black),
+            ("blue", ST_Highlight::Blue),
+            ("cyan", ST_Highlight::Cyan),
+            ("green", ST_Highlight::Green),
+            ("magenta", ST_Highlight::Magenta),
+            ("red", ST_Highlight::Red),
+            ("yellow", ST_Highlight::Yellow),
+            ("white", ST_Highlight::White),
+            ("darkBlue", ST_Highlight::DarkBlue),
+            ("darkCyan", ST_Highlight::DarkCyan),
+            ("darkGreen", ST_Highlight::DarkGreen),
+            ("darkMagenta", ST_Highlight::DarkMagenta),
+            ("darkRed", ST_Highlight::DarkRed),
+            ("darkYellow", ST_Highlight::DarkYellow),
+            ("darkGray", ST_Highlight::DarkGray),
+            ("lightGray", ST_Highlight::LightGray),
+            ("none", ST_Highlight::None),
+        ] {
+            let got = ST_Highlight::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v, "{v} formats back");
+        }
+        assert!(ST_Highlight::parse("purple").is_err());
+        assert!(ST_Highlight::parse("").is_err());
     }
 
     #[test]
