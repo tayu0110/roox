@@ -22,9 +22,14 @@
 //!           w:t/cr/br/tab/... -> RunContent (Text, Cr, Br, Tab,
 //!                                                  NoBreakHyphen, SoftHyphen)
 //!     w:tbl*            -> Block::Table(Table)
-//!        w:tblPr/w:tblGrid -> (accepted, required, not modelled)
+//!        w:tblPr?      -> Option<TableProperties>
+//!                                 (tblStyle, tblW, jc, tblInd, tblLayout)
+//!        w:tblGrid?    -> TableGrid (Vec<TableGridColumn>)
 //!        w:tr*          -> Vec<TableRow>
 //!        w:tc*          -> Vec<TableCell>   (Vec<Block>, so tables nest)
+//!           w:tcPr?      -> Option<TableCellProperties>
+//!                                 (tcW, gridSpan, vMerge, vAlign)
+//!           w:p/w:tbl+   -> Vec<Block>
 //! ```
 //!
 //! Both conformance classes are supported. The conformance is carried on the
@@ -47,9 +52,10 @@ use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
-    ST_DecimalNumber, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc, ST_Lang, ST_LineSpacingRule,
-    ST_OnOff, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TwipsMeasure, ST_Underline,
-    ST_VerticalAlignRun,
+    ST_DecimalNumber, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
+    ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_SignedHpsMeasure,
+    ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TwipsMeasure,
+    ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
 };
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
@@ -1135,6 +1141,598 @@ impl Paragraph {
     }
 }
 
+/// A table or cell width value (`w_CT_TblWidth`).
+///
+/// A value of [`ST_MeasurementOrPercent`] paired with a
+/// [`ST_TblWidthType`] descriptor. The two fields are independent: an empty
+/// `<w:tblW/>` element is valid (no `w:w`, no `w:type`) and so is
+/// `<w:tblW w:w="50%"/>` (no `w:type`) or `<w:tblW w:type="dxa"/>` (no `w:w`),
+/// each of which the model represents by leaving the corresponding field as
+/// `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TblWidth {
+    /// `w:w` — the width value, if set.
+    w: Option<ST_MeasurementOrPercent>,
+    /// `w:type` — the width interpretation, if set.
+    t_type: Option<ST_TblWidthType>,
+}
+
+impl TblWidth {
+    /// Create an empty `TblWidth` (no `w:w`, no `w:type`).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The width value, if set.
+    pub fn w(&self) -> Option<&ST_MeasurementOrPercent> {
+        self.w.as_ref()
+    }
+
+    /// The width interpretation, if set.
+    pub fn t_type(&self) -> Option<ST_TblWidthType> {
+        self.t_type
+    }
+
+    /// Set the width value, or `None` to clear.
+    pub fn set_w(&mut self, v: Option<impl Into<ST_MeasurementOrPercent>>) {
+        self.w = v.map(Into::into);
+    }
+
+    /// Set the width interpretation, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<ST_TblWidthType>) {
+        self.t_type = v;
+    }
+}
+
+/// A table width that is a plain number of twentieths of a point (twips).
+impl TblWidth {
+    /// A plain twips width (e.g. `5cm` or `50%` also work via
+    /// [`TblWidth::w`]).
+    pub fn twips(v: u64) -> Self {
+        Self {
+            w: Some(ST_MeasurementOrPercent::new(v.to_string())),
+            t_type: Some(ST_TblWidthType::Dxa),
+        }
+    }
+
+    /// A percentage width (e.g. `50%`).
+    pub fn pct(v: u64) -> Self {
+        Self {
+            w: Some(ST_MeasurementOrPercent::new(format!("{v}%"))),
+            t_type: Some(ST_TblWidthType::Pct),
+        }
+    }
+
+    /// An auto width (the `auto` type, no `w:w`).
+    pub fn auto() -> Self {
+        Self {
+            w: None,
+            t_type: Some(ST_TblWidthType::Auto),
+        }
+    }
+}
+
+/// A table grid column (`w:gridCol`).
+///
+/// The schema requires only the (optional) `w:w` attribute; a bare
+/// `<w:gridCol/>` is valid.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableGridColumn {
+    /// `w:w` — the column width, in twentieths of a point, if set.
+    w: Option<ST_TwipsMeasure>,
+}
+
+impl TableGridColumn {
+    /// Create an empty grid column.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The column width, if set.
+    pub fn w(&self) -> Option<&ST_TwipsMeasure> {
+        self.w.as_ref()
+    }
+
+    /// Set the column width, or `None` to clear.
+    pub fn set_w(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.w = v.map(Into::into);
+    }
+
+    /// A grid column with a width, in twentieths of a point.
+    pub fn twips(v: u64) -> Self {
+        Self {
+            w: Some(ST_TwipsMeasure::twips(v)),
+        }
+    }
+}
+
+/// A table grid (`w:tblGrid` element).
+///
+/// The schema requires at least one `w:gridCol` child; the grid columns are
+/// the canonical reference for the column widths of the table.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableGrid {
+    /// The grid columns in declaration order.
+    grid_cols: Vec<TableGridColumn>,
+}
+
+impl TableGrid {
+    /// Create an empty table grid.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The grid columns in declaration order.
+    pub fn grid_cols(&self) -> &[TableGridColumn] {
+        &self.grid_cols
+    }
+
+    /// The grid columns, as a mutable slice.
+    pub fn grid_cols_mut(&mut self) -> &mut Vec<TableGridColumn> {
+        &mut self.grid_cols
+    }
+
+    /// Append a grid column.
+    pub fn push_grid_col(&mut self, c: TableGridColumn) {
+        self.grid_cols.push(c);
+    }
+}
+
+/// Table properties (a subset of `w_CT_TblPr`, i.e. a subset of
+/// `w_CT_TblPrBase`).
+///
+/// The schema treats the properties in `w_CT_TblPrBase` as a sequence.
+/// Serialization emits them in the canonical declaration order from the
+/// schema so that output is deterministic regardless of the order properties
+/// were set.
+///
+/// Fields that are part of `w_CT_TblPrBase` but not yet modelled (e.g.
+/// `tblpPr`, `tblOverlap`, `tblCellSpacing`, `tblBorders`, `tblLook`, ...)
+/// are accepted (and skipped) when parsing so that valid documents continue
+/// to parse.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableProperties {
+    /// `tblStyle` — the table-style name.
+    tbl_style: Option<ST_String>,
+    /// `tblW` — the table width.
+    tbl_w: Option<TblWidth>,
+    /// `jc` — the table alignment (justify).
+    jc: Option<ST_JcTable>,
+    /// `tblInd` — the table indent.
+    tbl_ind: Option<TblWidth>,
+    /// `tblLayout` — the table layout (fixed or autofit).
+    tbl_layout: Option<ST_TblLayoutType>,
+}
+
+impl TableProperties {
+    /// Create an empty table-properties set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The table-style name (`w:tblStyle`), if set.
+    pub fn tbl_style(&self) -> Option<&ST_String> {
+        self.tbl_style.as_ref()
+    }
+
+    /// The table width (`w:tblW`), if set.
+    pub fn tbl_w(&self) -> Option<&TblWidth> {
+        self.tbl_w.as_ref()
+    }
+
+    /// The table alignment (`w:jc`), if set.
+    pub fn jc(&self) -> Option<ST_JcTable> {
+        self.jc
+    }
+
+    /// The table indent (`w:tblInd`), if set.
+    pub fn tbl_ind(&self) -> Option<&TblWidth> {
+        self.tbl_ind.as_ref()
+    }
+
+    /// The table layout (`w:tblLayout`), if set.
+    pub fn tbl_layout(&self) -> Option<ST_TblLayoutType> {
+        self.tbl_layout
+    }
+
+    /// Set the table style, or `None` to clear.
+    pub fn set_tbl_style(&mut self, v: Option<impl Into<ST_String>>) {
+        self.tbl_style = v.map(Into::into);
+    }
+
+    /// Set the table width, or `None` to clear.
+    pub fn set_tbl_w(&mut self, v: Option<TblWidth>) {
+        self.tbl_w = v;
+    }
+
+    /// Set the table alignment, or `None` to clear.
+    pub fn set_jc(&mut self, v: Option<ST_JcTable>) {
+        self.jc = v;
+    }
+
+    /// Set the table indent, or `None` to clear.
+    pub fn set_tbl_ind(&mut self, v: Option<TblWidth>) {
+        self.tbl_ind = v;
+    }
+
+    /// Set the table layout, or `None` to clear.
+    pub fn set_tbl_layout(&mut self, v: Option<ST_TblLayoutType>) {
+        self.tbl_layout = v;
+    }
+}
+
+impl TableGrid {
+    fn append(grid: &TableGrid, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for col in &grid.grid_cols {
+            let mut col_el = doc
+                .create_element("w:gridCol", Some(ns.into()))
+                .expect("w:gridCol");
+            if let Some(v) = &col.w {
+                col_el
+                    .set_attribute("w:w", Some(ns), Some(v.format()))
+                    .expect("w:gridCol w:w");
+            }
+            el.append_child(col_el).expect("append w:gridCol");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "tblGrid" {
+            return Err(unsupported(format!(
+                "expected w:tblGrid but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut grid_cols = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:tblGrid>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "gridCol" => {
+                    let w = tbl_width_attr(&child, expected_ns, "w")
+                        .map(|v| ST_TwipsMeasure::parse(&v))
+                        .transpose()?;
+                    grid_cols.push(TableGridColumn { w });
+                    cursor = child.next_element_sibling();
+                }
+                // `w:tblGridChange` is part of `w_CT_TblGrid` but not modelled.
+                "tblGridChange" => {
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "grid child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { grid_cols })
+    }
+}
+
+/// Read an optional (by local name) attribute of an element that
+/// `w_CT_TblWidth`-style elements carry (`w:w`, `w:type`).
+fn tbl_width_attr(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
+    el.attributes()
+        .find(|a| {
+            a.local_name().as_ref() == name && a.namespace_name().as_deref() == Some(expected_ns)
+        })
+        .map(|a| a.value())
+}
+
+fn append_tbl_width_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    tw: &TblWidth,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    let mut c_el = doc
+        .create_element(qname, Some(ns.into()))
+        .expect("tbl width element");
+    if let Some(v) = &tw.w {
+        c_el.set_attribute("w:w", Some(ns), Some(v.format()))
+            .expect("w:w");
+    }
+    if let Some(v) = tw.t_type {
+        c_el.set_attribute("w:type", Some(ns), Some(v.format()))
+            .expect("w:type");
+    }
+    el.append_child(c_el).expect("append tbl width element");
+}
+
+/// Read the (optional) `w:w` and `w:type` of a `w_CT_TblWidth` element.
+fn tbl_width_build(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<(Option<ST_MeasurementOrPercent>, Option<ST_TblWidthType>), OOXMLPartError> {
+    let w = tbl_width_attr(el, expected_ns, "w")
+        .map(|v| ST_MeasurementOrPercent::parse(&v))
+        .transpose()?;
+    let t_type = tbl_width_attr(el, expected_ns, "type")
+        .map(|v| ST_TblWidthType::parse(&v))
+        .transpose()?;
+    Ok((w, t_type))
+}
+
+impl TableProperties {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<TableProperties, OOXMLPartError> {
+        if el.local_name().as_ref() != "tblPr" {
+            return Err(unsupported(format!(
+                "expected w:tblPr but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut tbl_style = None;
+        let mut tbl_w = None;
+        let mut jc = None;
+        let mut tbl_ind = None;
+        let mut tbl_layout = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:tblPr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "tblStyle" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:tblStyle requires w:val"))?;
+                    tbl_style = Some(ST_String::new(v));
+                    cursor = child.next_element_sibling();
+                }
+                "tblW" => {
+                    let (w, t) = tbl_width_build(&child, expected_ns)?;
+                    tbl_w = Some(TblWidth { w, t_type: t });
+                    cursor = child.next_element_sibling();
+                }
+                "jc" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:jc requires w:val"))?;
+                    jc = Some(ST_JcTable::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tblInd" => {
+                    let (w, t) = tbl_width_build(&child, expected_ns)?;
+                    tbl_ind = Some(TblWidth { w, t_type: t });
+                    cursor = child.next_element_sibling();
+                }
+                "tblLayout" => {
+                    let v = tbl_width_attr(&child, expected_ns, "type")
+                        .ok_or_else(|| unsupported("w:tblLayout requires w:type"))?;
+                    tbl_layout = Some(ST_TblLayoutType::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Other members of `w_CT_TblPrBase` (e.g. `tblpPr`,
+                // `tblOverlap`, `bidiVisual`, `tblStyleRowBandSize`,
+                // `tblStyleColBandSize`, `tblCellSpacing`, `tblBorders`,
+                // `shd`, `tblCellMar`, `tblLook`, `tblCaption`,
+                // `tblDescription`) and `tblPrChange`: accepted but not
+                // modelled.
+                _ => {
+                    cursor = child.next_element_sibling();
+                }
+            }
+        }
+        Ok(Self {
+            tbl_style,
+            tbl_w,
+            jc,
+            tbl_ind,
+            tbl_layout,
+        })
+    }
+
+    fn append(p: &TableProperties, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        // `w_CT_TblPrBase` is a sequence; emit in declaration order.
+        if let Some(v) = &p.tbl_style {
+            let mut e = doc
+                .create_element("w:tblStyle", Some(ns.into()))
+                .expect("w:tblStyle");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:tblStyle val");
+            el.append_child(e).expect("append w:tblStyle");
+        }
+        if let Some(v) = &p.tbl_w {
+            append_tbl_width_el(doc, "w:tblW", v, el, ns);
+        }
+        if let Some(v) = p.jc {
+            let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:jc val");
+            el.append_child(e).expect("append w:jc");
+        }
+        if let Some(v) = &p.tbl_ind {
+            append_tbl_width_el(doc, "w:tblInd", v, el, ns);
+        }
+        if let Some(v) = p.tbl_layout {
+            let mut e = doc
+                .create_element("w:tblLayout", Some(ns.into()))
+                .expect("w:tblLayout");
+            e.set_attribute("w:type", Some(ns), Some(v.format()))
+                .expect("w:tblLayout type");
+            el.append_child(e).expect("append w:tblLayout");
+        }
+    }
+}
+
+/// Cell properties (a subset of `w_CT_TcPr`, i.e. a subset of
+/// `w_CT_TcPrBase`).
+///
+/// Fields that are part of `w_CT_TcPrBase` but not yet modelled (e.g.
+/// `cnfStyle`, `tcBorders`, `shd`, `tcMar`, `hideMark`, ...) are accepted
+/// (and skipped) when parsing so that valid documents continue to parse.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableCellProperties {
+    /// `tcW` — the cell width.
+    tc_w: Option<TblWidth>,
+    /// `gridSpan` — the number of grid columns this cell spans.
+    grid_span: Option<ST_UnsignedDecimalNumber>,
+    /// `vMerge` — the vertical merge rule of the cell.
+    v_merge: Option<ST_Merge>,
+    /// `vAlign` — the vertical alignment of the cell contents.
+    v_align: Option<ST_VerticalJc>,
+}
+
+impl TableCellProperties {
+    /// Create an empty cell-properties set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The cell width (`w:tcW`), if set.
+    pub fn tc_w(&self) -> Option<&TblWidth> {
+        self.tc_w.as_ref()
+    }
+
+    /// The number of grid columns this cell spans (`w:gridSpan`), if set.
+    pub fn grid_span(&self) -> Option<u64> {
+        self.grid_span.map(|v| v.as_u64())
+    }
+
+    /// The vertical merge rule (`w:vMerge`), if set.
+    pub fn v_merge(&self) -> Option<ST_Merge> {
+        self.v_merge
+    }
+
+    /// The vertical alignment of the cell contents (`w:vAlign`), if set.
+    pub fn v_align(&self) -> Option<ST_VerticalJc> {
+        self.v_align
+    }
+
+    /// Set the cell width, or `None` to clear.
+    pub fn set_tc_w(&mut self, v: Option<TblWidth>) {
+        self.tc_w = v;
+    }
+
+    /// Set the grid-span width (number of grid columns spanned), or `None`
+    /// to clear.
+    pub fn set_grid_span(&mut self, v: Option<u64>) {
+        self.grid_span = v.map(ST_UnsignedDecimalNumber::from);
+    }
+
+    /// Set the vertical merge rule, or `None` to clear.
+    pub fn set_v_merge(&mut self, v: Option<ST_Merge>) {
+        self.v_merge = v;
+    }
+
+    /// Set the vertical alignment of the cell contents, or `None` to clear.
+    pub fn set_v_align(&mut self, v: Option<ST_VerticalJc>) {
+        self.v_align = v;
+    }
+}
+
+impl TableCellProperties {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<TableCellProperties, OOXMLPartError> {
+        if el.local_name().as_ref() != "tcPr" {
+            return Err(unsupported(format!(
+                "expected w:tcPr but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut tc_w = None;
+        let mut grid_span = None;
+        let mut v_merge = None;
+        let mut v_align = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:tcPr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "tcW" => {
+                    let (w, t) = tbl_width_build(&child, expected_ns)?;
+                    tc_w = Some(TblWidth { w, t_type: t });
+                    cursor = child.next_element_sibling();
+                }
+                "gridSpan" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:gridSpan requires w:val"))?;
+                    grid_span = Some(ST_UnsignedDecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "vMerge" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:vMerge requires w:val"))?;
+                    v_merge = Some(ST_Merge::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "vAlign" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:vAlign requires w:val"))?;
+                    v_align = Some(ST_VerticalJc::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Other members of `w_CT_TcPrBase` (e.g. `cnfStyle`,
+                // `tcBorders`, `shd`, `noWrap`, `tcMar`, `textDirection`,
+                // `tcFitText`, `hideMark`, `headers`), `w_EG_CellMarkupElements`,
+                // and `tcPrChange`: accepted but not modelled.
+                _ => {
+                    cursor = child.next_element_sibling();
+                }
+            }
+        }
+        Ok(Self {
+            tc_w,
+            grid_span,
+            v_merge,
+            v_align,
+        })
+    }
+
+    fn append(
+        p: &TableCellProperties,
+        el: &mut XmlElement,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) {
+        // `w_CT_TcPrBase` is a sequence; emit in declaration order.
+        if let Some(v) = &p.tc_w {
+            append_tbl_width_el(doc, "w:tcW", v, el, ns);
+        }
+        if let Some(v) = p.grid_span {
+            let mut e = doc
+                .create_element("w:gridSpan", Some(ns.into()))
+                .expect("w:gridSpan");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:gridSpan val");
+            el.append_child(e).expect("append w:gridSpan");
+        }
+        if let Some(v) = p.v_merge {
+            let mut e = doc
+                .create_element("w:vMerge", Some(ns.into()))
+                .expect("w:vMerge");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:vMerge val");
+            el.append_child(e).expect("append w:vMerge");
+        }
+        if let Some(v) = p.v_align {
+            let mut e = doc
+                .create_element("w:vAlign", Some(ns.into()))
+                .expect("w:vAlign");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:vAlign val");
+            el.append_child(e).expect("append w:vAlign");
+        }
+    }
+}
+
 /// A cell in a table row (`w:tc` element).
 ///
 /// A cell holds block-level content (paragraphs and nested tables). The schema
@@ -1143,6 +1741,7 @@ impl Paragraph {
 /// produces one automatically.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableCell {
+    properties: Option<TableCellProperties>,
     blocks: Vec<Block>,
 }
 
@@ -1157,8 +1756,24 @@ impl TableCell {
     /// Create a cell holding a single paragraph of text.
     pub fn text(s: impl Into<String>) -> Self {
         Self {
+            properties: None,
             blocks: vec![Block::Paragraph(Paragraph::text(s))],
         }
+    }
+
+    /// The cell properties, if any.
+    pub fn properties(&self) -> Option<&TableCellProperties> {
+        self.properties.as_ref()
+    }
+
+    /// The cell properties, if any, mutably.
+    pub fn properties_mut(&mut self) -> Option<&mut TableCellProperties> {
+        self.properties.as_mut()
+    }
+
+    /// Set the cell properties, or `None` to clear.
+    pub fn set_properties(&mut self, v: Option<TableCellProperties>) {
+        self.properties = v;
     }
 
     /// The block-level content of the cell.
@@ -1219,12 +1834,24 @@ impl TableRow {
 
 /// A table (`w:tbl` element).
 ///
-/// The schema requires `w:tblPr` and `w:tblGrid` children. Neither carries
-/// content in the current minimal model, so they are always serialized as empty
-/// elements.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The schema requires `w:tblPr` and `w:tblGrid` children. When they are
+/// not set (i.e. `properties` is `None` and `grid` is empty), they are
+/// emitted as empty elements, which is the minimal form the schema allows.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
+    properties: Option<TableProperties>,
+    grid: TableGrid,
     rows: Vec<TableRow>,
+}
+
+impl Default for Table {
+    fn default() -> Self {
+        Self {
+            properties: None,
+            grid: TableGrid::new(),
+            rows: Vec::new(),
+        }
+    }
 }
 
 impl Table {
@@ -1234,11 +1861,44 @@ impl Table {
     }
 
     /// Create a table from a rectangular grid of cell text items
-    /// (each inner vector is one row).
+    /// (each inner vector is one row). Grid columns are omitted (an empty
+    /// `<w:tblGrid/>`); use [`Table::set_grid_cols`] to set column widths.
     pub fn grid(grid: impl IntoIterator<Item = Vec<String>>) -> Self {
         Self {
+            properties: None,
+            grid: TableGrid::new(),
             rows: grid.into_iter().map(TableRow::of_cells).collect(),
         }
+    }
+
+    /// The table properties, if any.
+    pub fn properties(&self) -> Option<&TableProperties> {
+        self.properties.as_ref()
+    }
+
+    /// The table properties, mutably.
+    pub fn properties_mut(&mut self) -> Option<&mut TableProperties> {
+        self.properties.as_mut()
+    }
+
+    /// Set the table properties, or `None` to clear.
+    pub fn set_properties(&mut self, v: Option<TableProperties>) {
+        self.properties = v;
+    }
+
+    /// The table grid columns in declaration order.
+    pub fn grid_cols(&self) -> &[TableGridColumn] {
+        &self.grid.grid_cols
+    }
+
+    /// The table grid columns, mutably.
+    pub fn grid_cols_mut(&mut self) -> &mut Vec<TableGridColumn> {
+        &mut self.grid.grid_cols
+    }
+
+    /// Set the table grid columns.
+    pub fn set_grid_cols(&mut self, cols: impl IntoIterator<Item = TableGridColumn>) {
+        self.grid.grid_cols = cols.into_iter().collect();
     }
 
     /// The rows in the table.
@@ -1582,30 +2242,37 @@ fn append_block(
 ) {
     match b {
         Block::Paragraph(p) => Paragraph::append(p, el, doc, ns, prefix),
-        Block::Table(t) => Table::append_rows(t, el, doc, ns, prefix),
+        Block::Table(t) => Table::append(t, el, doc, ns, prefix),
     }
 }
 
 impl Table {
-    /// Serialize the rows of a table.
+    /// Serialize a table (`w:tbl` element and its children).
     ///
-    /// `w:tblPr` and `w:tblGrid` are always present; in the current minimal
-    /// model they carry no content and are emitted as empty elements.
-    fn append_rows(
+    /// `w:tblPr` and `w:tblGrid` are always present (the schema requires
+    /// them); when the corresponding model fields are empty they are emitted
+    /// as bare elements.
+    fn append(
         t: &Table,
         el: &mut XmlElement,
         doc: &anyxml::tree::Document,
         ns: &str,
         prefix: &str,
     ) {
-        let tbl_pr = doc
+        let mut tbl_pr = doc
             .create_element("w:tblPr", Some(ns.into()))
             .expect("w:tblPr");
+        if let Some(props) = &t.properties {
+            TableProperties::append(props, &mut tbl_pr, doc, ns);
+        }
         el.append_child(tbl_pr).expect("append w:tblPr");
-        let tbl_grid = doc
+
+        let mut tbl_grid = doc
             .create_element("w:tblGrid", Some(ns.into()))
             .expect("w:tblGrid");
+        TableGrid::append(&t.grid, &mut tbl_grid, doc, ns);
         el.append_child(tbl_grid).expect("append w:tblGrid");
+
         for row in &t.rows {
             let mut row_el = doc.create_element("w:tr", Some(ns.into())).expect("w:tr");
             TableRow::append_cells(row, &mut row_el, doc, ns, prefix);
@@ -1621,6 +2288,8 @@ impl Table {
             )));
         }
         let mut rows = Vec::new();
+        let mut properties = None;
+        let mut grid = TableGrid::new();
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -1632,9 +2301,18 @@ impl Table {
                 )));
             }
             match local.as_ref() {
-                // Required by the schema but not modelled: skip.
-                "tblPr" | "tblGrid" => {
-                    cursor = child.next_element_sibling();
+                "tblPr" => {
+                    if properties.is_some() {
+                        return Err(unsupported("w:tbl may contain at most one w:tblPr"));
+                    }
+                    let next = child.next_element_sibling();
+                    properties = Some(TableProperties::build(&child, expected_ns)?);
+                    cursor = next;
+                }
+                "tblGrid" => {
+                    let next = child.next_element_sibling();
+                    grid = TableGrid::build(&child, expected_ns)?;
+                    cursor = next;
                 }
                 "tr" => {
                     let next = child.next_element_sibling();
@@ -1648,7 +2326,11 @@ impl Table {
                 }
             }
         }
-        Ok(Self { rows })
+        Ok(Self {
+            properties,
+            grid,
+            rows,
+        })
     }
 }
 
@@ -1662,7 +2344,7 @@ impl TableRow {
     ) {
         for cell in &r.cells {
             let mut cell_el = doc.create_element("w:tc", Some(ns.into())).expect("w:tc");
-            TableCell::append_blocks(cell, &mut cell_el, doc, ns, prefix);
+            TableCell::append(cell, &mut cell_el, doc, ns, prefix);
             el.append_child(cell_el).expect("append w:tc");
         }
     }
@@ -1707,13 +2389,20 @@ impl TableRow {
 }
 
 impl TableCell {
-    fn append_blocks(
+    fn append(
         c: &TableCell,
         el: &mut XmlElement,
         doc: &anyxml::tree::Document,
         ns: &str,
         prefix: &str,
     ) {
+        if let Some(props) = &c.properties {
+            let mut tc_pr = doc
+                .create_element("w:tcPr", Some(ns.into()))
+                .expect("w:tcPr");
+            TableCellProperties::append(props, &mut tc_pr, doc, ns);
+            el.append_child(tc_pr).expect("append w:tcPr");
+        }
         for b in &c.blocks {
             let mut child = create_block_element(b, doc, ns);
             append_block(b, &mut child, doc, ns, prefix);
@@ -1728,6 +2417,30 @@ impl TableCell {
                 el.local_name()
             )));
         }
+        // `w:tcPr` appears at most once and is, in the schema, before any
+        // content; take the first occurrence.
+        let mut properties = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:tc>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            if local.as_ref() == "tcPr" {
+                if properties.is_some() {
+                    return Err(unsupported("w:tc may contain at most one w:tcPr"));
+                }
+                let next = child.next_element_sibling();
+                properties = Some(TableCellProperties::build(&child, expected_ns)?);
+                cursor = next;
+            } else {
+                cursor = child.next_element_sibling();
+            }
+        }
         // `w_CT_Tc` requires at least one block-level element; a valid cell
         // always has at least one, so an empty result is only produced for a
         // `tcPr`-only cell, which the schema forbids and we therefore reject.
@@ -1737,7 +2450,7 @@ impl TableCell {
                 "w:tc must contain at least one paragraph or table",
             ));
         }
-        Ok(Self { blocks })
+        Ok(Self { properties, blocks })
     }
 }
 
@@ -2953,6 +3666,156 @@ mod tests {
     }
 
     #[test]
+    fn table_properties_round_trip_strict() {
+        use crate::ooxml::{
+            ST_JcTable, ST_MeasurementOrPercent, ST_String, ST_TblLayoutType, ST_TblWidthType,
+        };
+        let mut props = TableProperties::new();
+        props.set_tbl_style(Some(ST_String::new("TableGrid")));
+        props.set_tbl_w(Some(TblWidth {
+            w: Some(ST_MeasurementOrPercent::new("50%")),
+            t_type: Some(ST_TblWidthType::Pct),
+        }));
+        props.set_jc(Some(ST_JcTable::Center));
+        // `w_ST_MeasurementOrPercent` is `s_ST_Percentage | s_ST_UniversalMeasure`
+        // in the strict grammar, so a bare twips integer is not accepted; use a
+        // measurement with a unit.
+        props.set_tbl_ind(Some(TblWidth {
+            w: Some(ST_MeasurementOrPercent::new("5cm")),
+            t_type: Some(ST_TblWidthType::Nil),
+        }));
+        props.set_tbl_layout(Some(ST_TblLayoutType::Fixed));
+
+        let mut table = Table::grid(vec![vec!["a".to_string(), "b".to_string()]]);
+        table.set_properties(Some(props));
+        // Set two grid columns.
+        table.grid_cols_mut().push(TableGridColumn::twips(2880));
+        table.grid_cols_mut().push(TableGridColumn::new());
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:tblStyle"), "tblStyle missing: {xml}");
+        assert!(xml.contains("w:tblW"), "tblW missing: {xml}");
+        assert!(xml.contains("w:jc "), "jc missing: {xml}");
+        assert!(xml.contains("w:tblInd"), "tblInd missing: {xml}");
+        assert!(xml.contains("w:tblLayout"), "tblLayout missing: {xml}");
+        assert!(
+            xml.contains("w:tblGrid") && xml.contains("w:gridCol"),
+            "tblGrid/gridCol missing: {xml}"
+        );
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("table props round-trip")
+        });
+        let tbl = doc2.body().blocks()[0].as_table().expect("table");
+        let props = tbl.properties().expect("table properties");
+        assert_eq!(props.tbl_style().map(|s| s.format()), Some("TableGrid"));
+        let tw = props.tbl_w().expect("tblW");
+        assert_eq!(tw.w().map(|v| v.format()), Some("50%"));
+        assert_eq!(tw.t_type(), Some(ST_TblWidthType::Pct));
+        assert_eq!(props.jc(), Some(ST_JcTable::Center));
+        let ind = props.tbl_ind().expect("tblInd");
+        assert_eq!(ind.w().map(|v| v.format()), Some("5cm"));
+        assert_eq!(ind.t_type(), Some(ST_TblWidthType::Nil));
+        assert_eq!(props.tbl_layout(), Some(ST_TblLayoutType::Fixed));
+        let grid_cols = tbl.grid_cols();
+        assert_eq!(grid_cols.len(), 2);
+        assert_eq!(grid_cols[0].w().map(|v| v.format()), Some("2880"));
+        assert_eq!(grid_cols[1].w(), None);
+    }
+
+    #[test]
+    fn cell_properties_round_trip_strict() {
+        use crate::ooxml::{ST_MeasurementOrPercent, ST_Merge, ST_TblWidthType, ST_VerticalJc};
+        let mut cell_props = TableCellProperties::new();
+        cell_props.set_tc_w(Some(TblWidth {
+            w: Some(ST_MeasurementOrPercent::new("5cm")),
+            t_type: Some(ST_TblWidthType::Dxa),
+        }));
+        cell_props.set_grid_span(Some(2));
+        cell_props.set_v_merge(Some(ST_Merge::Restart));
+        cell_props.set_v_align(Some(ST_VerticalJc::Bottom));
+
+        let mut cell = TableCell::text("cell");
+        cell.set_properties(Some(cell_props));
+
+        let mut row = TableRow::new();
+        row.push_cell(cell);
+        let mut table = Table::new();
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:tcPr"), "tcPr missing: {xml}");
+        assert!(xml.contains("w:tcW"), "tcW missing: {xml}");
+        assert!(xml.contains("w:gridSpan"), "gridSpan missing: {xml}");
+        assert!(xml.contains("w:vMerge"), "vMerge missing: {xml}");
+        assert!(xml.contains("w:vAlign"), "vAlign missing: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("cell props round-trip")
+        });
+        let tbl = doc2.body().blocks()[0].as_table().expect("table");
+        let cell = &tbl.rows()[0].cells()[0];
+        let p = cell.properties().expect("cell properties");
+        assert_eq!(p.tc_w().expect("tcW").w().map(|v| v.format()), Some("5cm"));
+        assert_eq!(p.tc_w().expect("tcW").t_type(), Some(ST_TblWidthType::Dxa));
+        assert_eq!(p.grid_span(), Some(2));
+        assert_eq!(p.v_merge(), Some(ST_Merge::Restart));
+        assert_eq!(p.v_align(), Some(ST_VerticalJc::Bottom));
+    }
+
+    #[test]
+    fn table_and_cell_properties_round_trip_transitional() {
+        let mut props = TableProperties::new();
+        props.set_tbl_w(Some(TblWidth::pct(100)));
+        props.set_jc(Some(crate::ooxml::ST_JcTable::Start));
+        props.set_tbl_layout(Some(crate::ooxml::ST_TblLayoutType::AutoFit));
+
+        let mut cell_props = TableCellProperties::new();
+        cell_props.set_grid_span(Some(1));
+        cell_props.set_v_merge(Some(crate::ooxml::ST_Merge::Continue));
+        cell_props.set_v_align(Some(crate::ooxml::ST_VerticalJc::Top));
+
+        let mut row = TableRow::new();
+        let mut cell = TableCell::text("x");
+        cell.set_properties(Some(cell_props));
+        row.push_cell(cell);
+
+        let mut table = Table::new();
+        table.set_properties(Some(props));
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional ns missing: {xml}"
+        );
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional).expect("transitional table")
+        });
+        let tbl = doc2.body().blocks()[0].as_table().expect("table");
+        let p = tbl.properties().expect("table props");
+        assert_eq!(
+            p.tbl_w().expect("tblW").w().map(|v| v.format()),
+            Some("100%")
+        );
+        assert_eq!(p.jc(), Some(crate::ooxml::ST_JcTable::Start));
+        let cell = &tbl.rows()[0].cells()[0];
+        let cp = cell.properties().expect("cell props");
+        assert_eq!(cp.grid_span(), Some(1));
+        assert_eq!(cp.v_merge(), Some(crate::ooxml::ST_Merge::Continue));
+        assert_eq!(cp.v_align(), Some(crate::ooxml::ST_VerticalJc::Top));
+    }
+
+    #[test]
     fn table_nested_in_cell_round_trip_strict() {
         // A table nested inside a table cell (w:tc may contain a w:tbl).
         let mut outer = Table::new();
@@ -2989,5 +3852,60 @@ mod tests {
             RunContent::Text(t) => assert_eq!(t.content(), "i1"),
             other => panic!("expected Text, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn tbl_width_value_space_strict_vs_transitional() {
+        use crate::ooxml::PartName;
+        use crate::ooxml::schema::validate_xml;
+
+        const STRICT_NS: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+        const TRANS_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        fn doc(ns: &str, tbl_ind: &str) -> String {
+            format!(
+                r#"<w:document xmlns:w="{ns}"><w:body><w:tbl><w:tblPr>{tbl_ind}</w:tblPr><w:tblGrid><w:gridCol w:w="200" /></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#
+            )
+        }
+
+        // `w_ST_MeasurementOrPercent` in the strict grammar is
+        // `s_ST_Percentage | s_ST_UniversalMeasure`, so a bare integer is not
+        // a valid `w:w` value for `w:tblInd` (and therefore `w:tblW`, `w:tcW`,
+        // ...) in strict documents.
+        let strict_bare = super::super::with_large_stack(move || {
+            validate_xml(
+                PartName::WordprocessingMLMainDocument,
+                ConformanceClass::Strict,
+                &doc(STRICT_NS, r#"<w:tblInd w:w="180" w:type="dxa" />"#),
+            )
+            .is_ok()
+        });
+        assert!(!strict_bare, "strict must reject bare integer w:w");
+
+        // Percentages and universal measures are accepted in strict.
+        for (label, ind) in [
+            ("pct", r#"<w:tblInd w:w="50%" w:type="pct" />"#),
+            ("measure", r#"<w:tblInd w:w="5cm" />"#),
+        ] {
+            let r = super::super::with_large_stack(move || {
+                validate_xml(
+                    PartName::WordprocessingMLMainDocument,
+                    ConformanceClass::Strict,
+                    &doc(STRICT_NS, ind),
+                )
+                .is_ok()
+            });
+            assert!(r, "{label} should validate in strict");
+        }
+
+        // The transitional grammar additionally allows unqualified integers.
+        let trans_bare = super::super::with_large_stack(move || {
+            validate_xml(
+                PartName::WordprocessingMLMainDocument,
+                ConformanceClass::Transitional,
+                &doc(TRANS_NS, r#"<w:tblInd w:w="180" w:type="dxa" />"#),
+            )
+            .is_ok()
+        });
+        assert!(trans_bare, "transitional should accept bare integer w:w");
     }
 }

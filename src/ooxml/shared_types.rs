@@ -394,6 +394,260 @@ impl ST_SignedHpsMeasure {
     }
 }
 
+literal_type!(
+    /// A measurement or percentage: a decimal number, a percentage such as `50%`,
+    /// or a universal measure with an explicit unit such as `5cm`. This is the
+    /// `w_ST_MeasurementOrPercent` alias for `w_ST_DecimalNumberOrPercent`;
+    /// it is the value type used by `w_CT_TblWidth` (the `w:w` attribute of
+    /// `w:tblW`, `w:tblInd`, `w:tblCellSpacing`, `w:tcW` etc.).
+    ST_MeasurementOrPercent
+);
+
+impl ST_MeasurementOrPercent {
+    /// Create an `ST_MeasurementOrPercent` value.
+    pub fn new(s: impl Into<Box<str>>) -> Self {
+        Self(s.into())
+    }
+
+    /// Parse an `ST_MeasurementOrPercent` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if ST_Percentage::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        if ST_UniversalMeasure::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
+        err!(s)
+    }
+}
+
+/// The type of a table width value (ECMA-376 18.18.49 ST_TblWidth).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TblWidthType {
+    /// `nil` — no width; the column width is determined by its content.
+    Nil,
+    /// `pct` — a percentage of the usable page width.
+    Pct,
+    /// `dxa` — a number of twentieths of a point (twips).
+    Dxa,
+    /// `auto` — autofit the column (default if the value is empty).
+    Auto,
+}
+
+impl ST_TblWidthType {
+    /// Parse an `ST_TblWidthType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TblWidthType::*;
+        Ok(match s.trim() {
+            "nil" => Nil,
+            "pct" => Pct,
+            "dxa" => Dxa,
+            "auto" => Auto,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Nil => "nil",
+            Self::Pct => "pct",
+            Self::Dxa => "dxa",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TblWidthType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TblWidthType> for String {
+    fn from(v: ST_TblWidthType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Table alignment (ECMA-376 18.18.41 ST_JcTable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_JcTable {
+    /// `start` — flush left.
+    Start,
+    /// `center` — centred.
+    Center,
+    /// `end` — flush right.
+    End,
+}
+
+impl ST_JcTable {
+    /// Parse an `ST_JcTable` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_JcTable::*;
+        Ok(match s.trim() {
+            "start" => Start,
+            "center" => Center,
+            "end" => End,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Center => "center",
+            Self::End => "end",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_JcTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_JcTable> for String {
+    fn from(v: ST_JcTable) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Table layout (ECMA-376 18.18.47 ST_TblLayoutType).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TblLayoutType {
+    /// `fixed` — use the column widths specified in `w:tblGrid`.
+    Fixed,
+    /// `autofit` — let the table auto-fit its content (default).
+    AutoFit,
+}
+
+impl ST_TblLayoutType {
+    /// Parse an `ST_TblLayoutType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TblLayoutType::*;
+        Ok(match s.trim() {
+            "fixed" => Fixed,
+            "autofit" => AutoFit,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::AutoFit => "autofit",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TblLayoutType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TblLayoutType> for String {
+    fn from(v: ST_TblLayoutType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Cell merge rule (ECMA-376 18.18.91 ST_Merge).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_Merge {
+    /// `restart` — the top or left cell of a vertically/horizontally merged
+    /// region.
+    Restart,
+    /// `continue` — the next cell in a vertically/horizontally merged region.
+    Continue,
+}
+
+impl ST_Merge {
+    /// Parse an `ST_Merge` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Merge::*;
+        Ok(match s.trim() {
+            "restart" => Restart,
+            "continue" => Continue,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Restart => "restart",
+            Self::Continue => "continue",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Merge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Merge> for String {
+    fn from(v: ST_Merge) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Vertical cell alignment (ECMA-376 18.18.181 ST_VerticalJc).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_VerticalJc {
+    /// `top`.
+    Top,
+    /// `center`.
+    Center,
+    /// `both` — the text spans the full height of the cell (a.k.a. justified).
+    Both,
+    /// `bottom`.
+    Bottom,
+}
+
+impl ST_VerticalJc {
+    /// Parse an `ST_VerticalJc` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_VerticalJc::*;
+        Ok(match s.trim() {
+            "top" => Top,
+            "center" => Center,
+            "both" => Both,
+            "bottom" => Bottom,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Center => "center",
+            Self::Both => "both",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_VerticalJc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_VerticalJc> for String {
+    fn from(v: ST_VerticalJc) -> Self {
+        v.format().to_string()
+    }
+}
+
 /// Paragraph alignment (ECMA-376 18.18.40 ST_Jc, a.k.a. `ST_JC`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_Jc {
@@ -1256,6 +1510,104 @@ mod tests {
         }
         assert!(ST_Highlight::parse("purple").is_err());
         assert!(ST_Highlight::parse("").is_err());
+    }
+
+    #[test]
+    fn measurement_or_percent() {
+        // Percentages.
+        for v in ["5%", "25%", "10.5%", "100%"] {
+            let m = ST_MeasurementOrPercent::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Universal measures (signed or not, as `s_ST_UniversalMeasure`).
+        for v in ["5cm", "-3cm", "2in", "10.5pt", "3pc", "1pi"] {
+            let m = ST_MeasurementOrPercent::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Rejected: bare number without unit or percent, non-numeric, empty.
+        assert!(ST_MeasurementOrPercent::parse("123").is_err());
+        assert!(ST_MeasurementOrPercent::parse("xyz").is_err());
+        assert!(ST_MeasurementOrPercent::parse("").is_err());
+        // Display.
+        assert_eq!(
+            format!("{}", ST_MeasurementOrPercent::parse("10%").unwrap()),
+            "10%"
+        );
+    }
+
+    #[test]
+    fn tbl_width_type() {
+        for (v, expect) in [
+            ("nil", ST_TblWidthType::Nil),
+            ("pct", ST_TblWidthType::Pct),
+            ("dxa", ST_TblWidthType::Dxa),
+            ("auto", ST_TblWidthType::Auto),
+        ] {
+            let got = ST_TblWidthType::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_TblWidthType::parse("left").is_err());
+        assert!(ST_TblWidthType::parse("").is_err());
+    }
+
+    #[test]
+    fn jc_table() {
+        for (v, expect) in [
+            ("start", ST_JcTable::Start),
+            ("center", ST_JcTable::Center),
+            ("end", ST_JcTable::End),
+        ] {
+            let got = ST_JcTable::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_JcTable::parse("both").is_err());
+        assert!(ST_JcTable::parse("").is_err());
+    }
+
+    #[test]
+    fn tbl_layout_type() {
+        for (v, expect) in [
+            ("fixed", ST_TblLayoutType::Fixed),
+            ("autofit", ST_TblLayoutType::AutoFit),
+        ] {
+            let got = ST_TblLayoutType::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_TblLayoutType::parse("flow").is_err());
+        assert!(ST_TblLayoutType::parse("").is_err());
+    }
+
+    #[test]
+    fn merge() {
+        for (v, expect) in [
+            ("restart", ST_Merge::Restart),
+            ("continue", ST_Merge::Continue),
+        ] {
+            let got = ST_Merge::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_Merge::parse("both").is_err());
+        assert!(ST_Merge::parse("").is_err());
+    }
+
+    #[test]
+    fn vertical_jc() {
+        for (v, expect) in [
+            ("top", ST_VerticalJc::Top),
+            ("center", ST_VerticalJc::Center),
+            ("both", ST_VerticalJc::Both),
+            ("bottom", ST_VerticalJc::Bottom),
+        ] {
+            let got = ST_VerticalJc::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_VerticalJc::parse("left").is_err());
+        assert!(ST_VerticalJc::parse("").is_err());
     }
 
     #[test]
