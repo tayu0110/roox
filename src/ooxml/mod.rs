@@ -29,9 +29,9 @@ pub use part_name::{ConformanceClass, PartName};
 pub use schema::{parse_schema, validate_xml};
 pub use shared_types::{
     ST_CalendarType, ST_ConformanceClass, ST_DecimalNumber, ST_FixedPercentage, ST_Guid,
-    ST_HexColor, ST_HexColorRGB, ST_Highlight, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
-    ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_Panose, ST_Percentage,
-    ST_PositiveFixedPercentage, ST_PositivePercentage, ST_PositiveUniversalMeasure,
+    ST_HeightRule, ST_HexColor, ST_HexColorRGB, ST_Highlight, ST_HpsMeasure, ST_Jc, ST_JcTable,
+    ST_Lang, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_Panose,
+    ST_Percentage, ST_PositiveFixedPercentage, ST_PositivePercentage, ST_PositiveUniversalMeasure,
     ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType,
     ST_TwipsMeasure, ST_Underline, ST_UniversalMeasure, ST_UnsignedDecimalNumber,
     ST_VerticalAlignRun, ST_VerticalJc, ST_XAlign, ST_XmlName, ST_YAlign,

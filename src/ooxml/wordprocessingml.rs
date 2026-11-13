@@ -26,6 +26,10 @@
 //!                                 (tblStyle, tblW, jc, tblInd, tblLayout)
 //!        w:tblGrid?    -> TableGrid (Vec<TableGridColumn>)
 //!        w:tr*          -> Vec<TableRow>
+//!           w:trPr?      -> Option<TableRowProperties>
+//!                                 (divId, gridBefore, gridAfter, wBefore,
+//!                                  wAfter, cantSplit, trHeight, tblHeader,
+//!                                  jc, hidden)
 //!        w:tc*          -> Vec<TableCell>   (Vec<Block>, so tables nest)
 //!           w:tcPr?      -> Option<TableCellProperties>
 //!                                 (tcW, gridSpan, vMerge, vAlign)
@@ -52,8 +56,8 @@ use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
-    ST_DecimalNumber, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
-    ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_SignedHpsMeasure,
+    ST_DecimalNumber, ST_HeightRule, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc, ST_JcTable,
+    ST_Lang, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_SignedHpsMeasure,
     ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TwipsMeasure,
     ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
 };
@@ -1797,9 +1801,376 @@ impl TableCell {
     }
 }
 
+/// A table-row height (`w_CT_Height`).
+///
+/// `w:val` is an (optional) `s_ST_TwipsMeasure`; `w:hRule` (an optional
+/// `w_ST_HeightRule`) interprets it. A bare `<w:trHeight/>` is valid and means
+/// the default height with the default rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RowHeight {
+    /// `w:val` — the height value, if set.
+    val: Option<ST_TwipsMeasure>,
+    /// `w:hRule` — the rule interpreting the height, if set.
+    h_rule: Option<ST_HeightRule>,
+}
+
+impl RowHeight {
+    /// Create an empty `RowHeight` (no `w:val`, no `w:hRule`).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The height value, if set.
+    pub fn val(&self) -> Option<&ST_TwipsMeasure> {
+        self.val.as_ref()
+    }
+
+    /// The height rule, if set.
+    pub fn h_rule(&self) -> Option<ST_HeightRule> {
+        self.h_rule
+    }
+
+    /// Set the height value, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.val = v.map(Into::into);
+    }
+
+    /// Set the height rule, or `None` to clear.
+    pub fn set_h_rule(&mut self, v: Option<ST_HeightRule>) {
+        self.h_rule = v;
+    }
+}
+
+impl RowHeight {
+    /// A height in twentieths of a point with the given rule.
+    pub fn twips(v: u64, rule: ST_HeightRule) -> Self {
+        Self {
+            val: Some(ST_TwipsMeasure::twips(v)),
+            h_rule: Some(rule),
+        }
+    }
+}
+
+/// Row properties (a subset of `w_CT_TrPr`, i.e. a subset of
+/// `w_CT_TrPrBase`).
+///
+/// `w_CT_TrPrBase` is a choice group (any subset of its members, in any
+/// order). Serialization emits the members in the canonical declaration order
+/// from the schema so that output is deterministic regardless of the order
+/// properties were set.
+///
+/// Fields that are part of `w_CT_TrPrBase` but not yet modelled (e.g.
+/// `cnfStyle`, `tblCellSpacing`), together with `ins`, `del`, and
+/// `trPrChange`, are accepted (and skipped) when parsing so that valid
+/// documents continue to parse.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableRowProperties {
+    /// `divId` — the division number.
+    div_id: Option<ST_DecimalNumber>,
+    /// `gridBefore` — the number of empty grid columns before the row.
+    grid_before: Option<ST_DecimalNumber>,
+    /// `gridAfter` — the number of empty grid columns after the row.
+    grid_after: Option<ST_DecimalNumber>,
+    /// `wBefore` — the cell spacing before the row.
+    w_before: Option<TblWidth>,
+    /// `wAfter` — the cell spacing after the row.
+    w_after: Option<TblWidth>,
+    /// `cantSplit` — prevent the row from splitting across pages.
+    cant_split: Option<ST_OnOff>,
+    /// `trHeight` — the row height.
+    tr_height: Option<RowHeight>,
+    /// `tblHeader` — treat the row as a header, repeated on each page.
+    tbl_header: Option<ST_OnOff>,
+    /// `jc` — the row alignment (justify).
+    jc: Option<ST_JcTable>,
+    /// `hidden` — hide the row.
+    hidden: Option<ST_OnOff>,
+}
+
+impl TableRowProperties {
+    /// Create an empty row-properties set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The division number (`w:divId`), if set.
+    pub fn div_id(&self) -> Option<i64> {
+        self.div_id.map(|v| v.as_i64())
+    }
+
+    /// The number of empty grid columns before the row (`w:gridBefore`), if set.
+    pub fn grid_before(&self) -> Option<i64> {
+        self.grid_before.map(|v| v.as_i64())
+    }
+
+    /// The number of empty grid columns after the row (`w:gridAfter`), if set.
+    pub fn grid_after(&self) -> Option<i64> {
+        self.grid_after.map(|v| v.as_i64())
+    }
+
+    /// The cell spacing before the row (`w:wBefore`), if set.
+    pub fn w_before(&self) -> Option<&TblWidth> {
+        self.w_before.as_ref()
+    }
+
+    /// The cell spacing after the row (`w:wAfter`), if set.
+    pub fn w_after(&self) -> Option<&TblWidth> {
+        self.w_after.as_ref()
+    }
+
+    /// Whether the row should be kept unsplit across pages (`w:cantSplit`), if set.
+    pub fn cant_split(&self) -> Option<ST_OnOff> {
+        self.cant_split
+    }
+
+    /// The row height (`w:trHeight`), if set.
+    pub fn tr_height(&self) -> Option<&RowHeight> {
+        self.tr_height.as_ref()
+    }
+
+    /// Whether the row is a repeated header (`w:tblHeader`), if set.
+    pub fn tbl_header(&self) -> Option<ST_OnOff> {
+        self.tbl_header
+    }
+
+    /// The row alignment (`w:jc`), if set.
+    pub fn jc(&self) -> Option<ST_JcTable> {
+        self.jc
+    }
+
+    /// Whether the row is hidden (`w:hidden`), if set.
+    pub fn hidden(&self) -> Option<ST_OnOff> {
+        self.hidden
+    }
+
+    /// Set the division number, or `None` to clear.
+    pub fn set_div_id(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.div_id = v.map(Into::into);
+    }
+
+    /// Set the grid-before column count, or `None` to clear.
+    pub fn set_grid_before(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.grid_before = v.map(Into::into);
+    }
+
+    /// Set the grid-after column count, or `None` to clear.
+    pub fn set_grid_after(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.grid_after = v.map(Into::into);
+    }
+
+    /// Set the cell spacing before the row, or `None` to clear.
+    pub fn set_w_before(&mut self, v: Option<TblWidth>) {
+        self.w_before = v;
+    }
+
+    /// Set the cell spacing after the row, or `None` to clear.
+    pub fn set_w_after(&mut self, v: Option<TblWidth>) {
+        self.w_after = v;
+    }
+
+    /// Set the keep-unsplit flag, or `None` to clear.
+    pub fn set_cant_split(&mut self, v: Option<ST_OnOff>) {
+        self.cant_split = v;
+    }
+
+    /// Set the row height, or `None` to clear.
+    pub fn set_tr_height(&mut self, v: Option<RowHeight>) {
+        self.tr_height = v;
+    }
+
+    /// Set the repeated-header flag, or `None` to clear.
+    pub fn set_tbl_header(&mut self, v: Option<ST_OnOff>) {
+        self.tbl_header = v;
+    }
+
+    /// Set the row alignment, or `None` to clear.
+    pub fn set_jc(&mut self, v: Option<ST_JcTable>) {
+        self.jc = v;
+    }
+
+    /// Set the hidden flag, or `None` to clear.
+    pub fn set_hidden(&mut self, v: Option<ST_OnOff>) {
+        self.hidden = v;
+    }
+}
+
+impl TableRowProperties {
+    fn append(p: &TableRowProperties, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        // `w_CT_TrPrBase` is a choice group; emit members in canonical
+        // declaration order.
+        if let Some(v) = p.div_id {
+            let mut e = doc
+                .create_element("w:divId", Some(ns.into()))
+                .expect("w:divId");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:divId val");
+            el.append_child(e).expect("append w:divId");
+        }
+        if let Some(v) = p.grid_before {
+            let mut e = doc
+                .create_element("w:gridBefore", Some(ns.into()))
+                .expect("w:gridBefore");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:gridBefore val");
+            el.append_child(e).expect("append w:gridBefore");
+        }
+        if let Some(v) = p.grid_after {
+            let mut e = doc
+                .create_element("w:gridAfter", Some(ns.into()))
+                .expect("w:gridAfter");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:gridAfter val");
+            el.append_child(e).expect("append w:gridAfter");
+        }
+        if let Some(v) = &p.w_before {
+            append_tbl_width_el(doc, "w:wBefore", v, el, ns);
+        }
+        if let Some(v) = &p.w_after {
+            append_tbl_width_el(doc, "w:wAfter", v, el, ns);
+        }
+        if let Some(v) = p.cant_split {
+            append_onoff_el(doc, "w:cantSplit", &v, el, ns);
+        }
+        if let Some(v) = &p.tr_height {
+            let mut e = doc
+                .create_element("w:trHeight", Some(ns.into()))
+                .expect("w:trHeight");
+            if let Some(val) = &v.val {
+                e.set_attribute("w:val", Some(ns), Some(val.format()))
+                    .expect("w:trHeight val");
+            }
+            if let Some(rule) = v.h_rule {
+                e.set_attribute("w:hRule", Some(ns), Some(rule.format()))
+                    .expect("w:trHeight hRule");
+            }
+            el.append_child(e).expect("append w:trHeight");
+        }
+        if let Some(v) = p.tbl_header {
+            append_onoff_el(doc, "w:tblHeader", &v, el, ns);
+        }
+        if let Some(v) = p.jc {
+            let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:jc val");
+            el.append_child(e).expect("append w:jc");
+        }
+        if let Some(v) = p.hidden {
+            append_onoff_el(doc, "w:hidden", &v, el, ns);
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "trPr" {
+            return Err(unsupported(format!(
+                "expected w:trPr but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut div_id = None;
+        let mut grid_before = None;
+        let mut grid_after = None;
+        let mut w_before = None;
+        let mut w_after = None;
+        let mut cant_split = None;
+        let mut tr_height = None;
+        let mut tbl_header = None;
+        let mut jc = None;
+        let mut hidden = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:trPr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "divId" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divId requires w:val"))?;
+                    div_id = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "gridBefore" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:gridBefore requires w:val"))?;
+                    grid_before = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "gridAfter" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:gridAfter requires w:val"))?;
+                    grid_after = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "wBefore" => {
+                    let (w, t) = tbl_width_build(&child, expected_ns)?;
+                    w_before = Some(TblWidth { w, t_type: t });
+                    cursor = child.next_element_sibling();
+                }
+                "wAfter" => {
+                    let (w, t) = tbl_width_build(&child, expected_ns)?;
+                    w_after = Some(TblWidth { w, t_type: t });
+                    cursor = child.next_element_sibling();
+                }
+                "cantSplit" => {
+                    cant_split = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "trHeight" => {
+                    let val = tbl_width_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TwipsMeasure::parse(&v))
+                        .transpose()?;
+                    let h_rule = tbl_width_attr(&child, expected_ns, "hRule")
+                        .map(|v| ST_HeightRule::parse(&v))
+                        .transpose()?;
+                    tr_height = Some(RowHeight { val, h_rule });
+                    cursor = child.next_element_sibling();
+                }
+                "tblHeader" => {
+                    tbl_header = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "jc" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:jc requires w:val"))?;
+                    jc = Some(ST_JcTable::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "hidden" => {
+                    hidden = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Other members of `w_CT_TrPrBase` (e.g. `cnfStyle`,
+                // `tblCellSpacing`), together with `ins`, `del`, and
+                // `trPrChange`: accepted but not modelled.
+                _ => {
+                    cursor = child.next_element_sibling();
+                }
+            }
+        }
+        Ok(Self {
+            div_id,
+            grid_before,
+            grid_after,
+            w_before,
+            w_after,
+            cant_split,
+            tr_height,
+            tbl_header,
+            jc,
+            hidden,
+        })
+    }
+}
+
 /// A row in a table (`w:tr` element).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableRow {
+    /// Properties of the row (`w:trPr`), if set.
+    properties: Option<TableRowProperties>,
     cells: Vec<TableCell>,
 }
 
@@ -1813,7 +2184,23 @@ impl TableRow {
     pub fn of_cells(cells: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             cells: cells.into_iter().map(TableCell::text).collect(),
+            ..Self::default()
         }
+    }
+
+    /// The row properties (`w:trPr`), if set.
+    pub fn properties(&self) -> Option<&TableRowProperties> {
+        self.properties.as_ref()
+    }
+
+    /// The row properties, as a mutable reference, or `None` if not set.
+    pub fn properties_mut(&mut self) -> Option<&mut TableRowProperties> {
+        self.properties.as_mut()
+    }
+
+    /// Set the row properties, or `None` to clear.
+    pub fn set_properties(&mut self, p: Option<TableRowProperties>) {
+        self.properties = p;
     }
 
     /// The cells in the row.
@@ -2342,6 +2729,13 @@ impl TableRow {
         ns: &str,
         prefix: &str,
     ) {
+        if let Some(props) = &r.properties {
+            let mut tr_pr = doc
+                .create_element("w:trPr", Some(ns.into()))
+                .expect("w:trPr");
+            TableRowProperties::append(props, &mut tr_pr, doc, ns);
+            el.append_child(tr_pr).expect("append w:trPr");
+        }
         for cell in &r.cells {
             let mut cell_el = doc.create_element("w:tc", Some(ns.into())).expect("w:tc");
             TableCell::append(cell, &mut cell_el, doc, ns, prefix);
@@ -2357,6 +2751,7 @@ impl TableRow {
             )));
         }
         let mut cells = Vec::new();
+        let mut properties = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -2368,8 +2763,16 @@ impl TableRow {
                 )));
             }
             match local.as_ref() {
+                "trPr" => {
+                    if properties.is_some() {
+                        return Err(unsupported("w:tr may contain at most one w:trPr"));
+                    }
+                    let next = child.next_element_sibling();
+                    properties = Some(TableRowProperties::build(&child, expected_ns)?);
+                    cursor = next;
+                }
                 // Not modelled: skip.
-                "trPr" | "tblPrEx" => {
+                "tblPrEx" => {
                     cursor = child.next_element_sibling();
                 }
                 "tc" => {
@@ -2384,7 +2787,7 @@ impl TableRow {
                 }
             }
         }
-        Ok(Self { cells })
+        Ok(Self { properties, cells })
     }
 }
 
@@ -3724,6 +4127,106 @@ mod tests {
         assert_eq!(grid_cols.len(), 2);
         assert_eq!(grid_cols[0].w().map(|v| v.format()), Some("2880"));
         assert_eq!(grid_cols[1].w(), None);
+    }
+
+    #[test]
+    fn row_properties_round_trip_strict() {
+        use crate::ooxml::{
+            ST_HeightRule, ST_JcTable, ST_MeasurementOrPercent, ST_OnOff, ST_TblWidthType,
+        };
+        let mut props = TableRowProperties::new();
+        props.set_div_id(Some(7));
+        props.set_grid_before(Some(1));
+        props.set_grid_after(Some(2));
+        props.set_w_before(Some(TblWidth {
+            w: Some(ST_MeasurementOrPercent::new("5cm")),
+            t_type: Some(ST_TblWidthType::Nil),
+        }));
+        props.set_w_after(Some(TblWidth {
+            w: Some(ST_MeasurementOrPercent::new("50%")),
+            t_type: Some(ST_TblWidthType::Pct),
+        }));
+        props.set_cant_split(Some(ST_OnOff::from(true)));
+        props.set_tr_height(Some(RowHeight::twips(240, ST_HeightRule::AtLeast)));
+        props.set_tbl_header(Some(ST_OnOff::from(true)));
+        props.set_jc(Some(ST_JcTable::End));
+        props.set_hidden(Some(ST_OnOff::from(false)));
+
+        let mut row = TableRow::new();
+        row.set_properties(Some(props));
+        row.push_cell(TableCell::text("cell"));
+
+        let mut table = Table::new();
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:trPr"), "trPr missing: {xml}");
+        for el in [
+            "w:divId",
+            "w:gridBefore",
+            "w:gridAfter",
+            "w:wBefore",
+            "w:wAfter",
+            "w:cantSplit",
+            "w:trHeight",
+            "w:tblHeader",
+            "w:hidden",
+        ] {
+            assert!(xml.contains(el), "{el} missing: {xml}");
+        }
+        assert!(xml.contains("w:hRule"), "hRule missing: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("row props round-trip")
+        });
+        let row = &doc2.body().blocks()[0].as_table().expect("table").rows()[0];
+        let p = row.properties().expect("row properties");
+        assert_eq!(p.div_id(), Some(7));
+        assert_eq!(p.grid_before(), Some(1));
+        assert_eq!(p.grid_after(), Some(2));
+        assert_eq!(
+            p.w_before().expect("wBefore").w().map(|v| v.format()),
+            Some("5cm")
+        );
+        assert_eq!(
+            p.w_after().expect("wAfter").t_type(),
+            Some(ST_TblWidthType::Pct)
+        );
+        assert_eq!(p.cant_split(), Some(ST_OnOff::from(true)));
+        let h = p.tr_height().expect("trHeight");
+        assert_eq!(h.val().map(|v| v.format()), Some("240"));
+        assert_eq!(h.h_rule(), Some(ST_HeightRule::AtLeast));
+        assert_eq!(p.tbl_header(), Some(ST_OnOff::from(true)));
+        assert_eq!(p.jc(), Some(ST_JcTable::End));
+        assert_eq!(p.hidden(), Some(ST_OnOff::from(false)));
+    }
+
+    #[test]
+    fn row_without_properties_is_omitted() {
+        let mut row = TableRow::new();
+        row.push_cell(TableCell::text("cell"));
+
+        let mut table = Table::new();
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(
+            !xml.contains("w:trPr"),
+            "empty trPr must not be emitted: {xml}"
+        );
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("plain row round-trip")
+        });
+        let row = &doc2.body().blocks()[0].as_table().expect("table").rows()[0];
+        assert!(row.properties().is_none());
+        assert_eq!(row.cells().len(), 1);
     }
 
     #[test]

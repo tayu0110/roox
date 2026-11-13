@@ -648,6 +648,51 @@ impl From<ST_VerticalJc> for String {
     }
 }
 
+/// Rule interpreting a table-row height (ECMA-376 18.18.53 ST_HeightRule).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_HeightRule {
+    /// `auto` — the row grows to fit its contents (the default rule).
+    Auto,
+    /// `exact` — the row is exactly the given height.
+    Exact,
+    /// `atLeast` — the row is at least the given height and may grow.
+    AtLeast,
+}
+
+impl ST_HeightRule {
+    /// Parse an `ST_HeightRule` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_HeightRule::*;
+        Ok(match s.trim() {
+            "auto" => Auto,
+            "exact" => Exact,
+            "atLeast" => AtLeast,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Exact => "exact",
+            Self::AtLeast => "atLeast",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_HeightRule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_HeightRule> for String {
+    fn from(v: ST_HeightRule) -> Self {
+        v.format().to_string()
+    }
+}
+
 /// Paragraph alignment (ECMA-376 18.18.40 ST_Jc, a.k.a. `ST_JC`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_Jc {
@@ -1644,6 +1689,27 @@ mod tests {
             assert_eq!(got.format(), v);
         }
         assert!(ST_LineSpacingRule::parse("big").is_err());
+    }
+
+    #[test]
+    fn height_rule() {
+        for (v, expect) in [
+            ("auto", ST_HeightRule::Auto),
+            ("exact", ST_HeightRule::Exact),
+            ("atLeast", ST_HeightRule::AtLeast),
+        ] {
+            let got = ST_HeightRule::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+            assert_eq!(String::from(got), v);
+        }
+        assert!(ST_HeightRule::parse("fixed").is_err());
+        assert!(ST_HeightRule::parse("ATLEAST").is_err());
+        assert!(ST_HeightRule::parse("").is_err());
+        assert_eq!(
+            format!("{}", ST_HeightRule::parse("atLeast").unwrap()),
+            "atLeast"
+        );
     }
 
     #[test]
