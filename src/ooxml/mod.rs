@@ -33,8 +33,8 @@ pub use shared_types::{
     ST_Lang, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_Panose,
     ST_Percentage, ST_PositiveFixedPercentage, ST_PositivePercentage, ST_PositiveUniversalMeasure,
     ST_Shd, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType,
-    ST_TblWidthType, ST_TwipsMeasure, ST_Underline, ST_UniversalMeasure, ST_UnsignedDecimalNumber,
-    ST_VerticalAlignRun, ST_VerticalJc, ST_XAlign, ST_XmlName, ST_YAlign,
+    ST_TblWidthType, ST_TextDirection, ST_TwipsMeasure, ST_Underline, ST_UniversalMeasure,
+    ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc, ST_XAlign, ST_XmlName, ST_YAlign,
 };
 
 /// Content-part default namespaces for each conformance class, as specified by

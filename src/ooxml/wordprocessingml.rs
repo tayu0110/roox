@@ -59,7 +59,8 @@ use crate::ooxml::shared_types::{
     ST_Border, ST_DecimalNumber, ST_HeightRule, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc,
     ST_JcTable, ST_Lang, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_Shd,
     ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType,
-    ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
+    ST_TextDirection, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun,
+    ST_VerticalJc,
 };
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
@@ -1649,6 +1650,110 @@ impl TableBorders {
     }
 }
 
+/// Cell margins — shared by a cell (`w:tcMar`, `w_CT_TcMar`) and by the table
+/// as a whole (`w:tblCellMar`, `w_CT_TblCellMar`).
+///
+/// Both `w_CT_TcMar` and `w_CT_TblCellMar` are the same shape (a sequence of
+/// up to four optional `w_CT_TblWidth` elements: `top`, `start`, `bottom`,
+/// `end`), so a single type serves both uses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CellMargins {
+    /// `w:top`.
+    top: Option<TblWidth>,
+    /// `w:start`.
+    start: Option<TblWidth>,
+    /// `w:bottom`.
+    bottom: Option<TblWidth>,
+    /// `w:end`.
+    end: Option<TblWidth>,
+}
+
+impl CellMargins {
+    /// Create an empty set of cell margins.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A symmetric margin of the given width on every side.
+    pub fn all(v: TblWidth) -> Self {
+        Self {
+            top: Some(v.clone()),
+            start: Some(v.clone()),
+            bottom: Some(v.clone()),
+            end: Some(v),
+        }
+    }
+
+    /// `w:top`, if set.
+    pub fn top(&self) -> Option<&TblWidth> {
+        self.top.as_ref()
+    }
+    /// `w:start`, if set.
+    pub fn start(&self) -> Option<&TblWidth> {
+        self.start.as_ref()
+    }
+    /// `w:bottom`, if set.
+    pub fn bottom(&self) -> Option<&TblWidth> {
+        self.bottom.as_ref()
+    }
+    /// `w:end`, if set.
+    pub fn end(&self) -> Option<&TblWidth> {
+        self.end.as_ref()
+    }
+
+    /// Set `w:top`, or `None` to clear.
+    pub fn set_top(&mut self, v: Option<TblWidth>) {
+        self.top = v;
+    }
+    /// Set `w:start`, or `None` to clear.
+    pub fn set_start(&mut self, v: Option<TblWidth>) {
+        self.start = v;
+    }
+    /// Set `w:bottom`, or `None` to clear.
+    pub fn set_bottom(&mut self, v: Option<TblWidth>) {
+        self.bottom = v;
+    }
+    /// Set `w:end`, or `None` to clear.
+    pub fn set_end(&mut self, v: Option<TblWidth>) {
+        self.end = v;
+    }
+}
+
+impl CellMargins {
+    fn append(m: &CellMargins, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        // `w_CT_TcMar` / `w_CT_TblCellMar`: emit in declaration order.
+        let sides: [(&str, Option<&TblWidth>); 4] = [
+            ("top", m.top.as_ref()),
+            ("start", m.start.as_ref()),
+            ("bottom", m.bottom.as_ref()),
+            ("end", m.end.as_ref()),
+        ];
+        for (name, v) in sides {
+            if let Some(w) = v {
+                append_tbl_width_el(doc, &format!("w:{name}"), w, el, ns);
+            }
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        // Accept both `tcMar` (a `w:tc` child) and `tblCellMar` (a
+        // `w:tblPr` child); they are structurally identical.
+        let local = el.local_name();
+        if local.as_ref() != "tcMar" && local.as_ref() != "tblCellMar" {
+            return Err(unsupported(format!(
+                "expected w:tcMar or w:tblCellMar but got <{}>",
+                local.as_ref()
+            )));
+        }
+        Ok(Self {
+            top: read_width_child(el, expected_ns, "top").transpose()?,
+            start: read_width_child(el, expected_ns, "start").transpose()?,
+            bottom: read_width_child(el, expected_ns, "bottom").transpose()?,
+            end: read_width_child(el, expected_ns, "end").transpose()?,
+        })
+    }
+}
+
 /// Table properties (a subset of `w_CT_TblPr`, i.e. a subset of
 /// `w_CT_TblPrBase`).
 ///
@@ -1658,7 +1763,7 @@ impl TableBorders {
 /// were set.
 ///
 /// Fields that are part of `w_CT_TblPrBase` but not yet modelled (e.g.
-/// `tblpPr`, `tblOverlap`, `tblCellSpacing`, `tblCellMar`, `tblLook`, ...)
+/// `tblpPr`, `tblOverlap`, `tblCellSpacing`, `tblLook`, ...)
 /// are accepted (and skipped) when parsing so that valid documents continue
 /// to parse.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1677,6 +1782,8 @@ pub struct TableProperties {
     tbl_borders: Option<TableBorders>,
     /// `shd` — table shading.
     shd: Option<Shading>,
+    /// `tblCellMar` — the default cell margins for all cells in the table.
+    tbl_cell_mar: Option<CellMargins>,
 }
 
 impl Border {
@@ -1920,6 +2027,16 @@ impl TableProperties {
     pub fn set_shd(&mut self, v: Option<Shading>) {
         self.shd = v;
     }
+
+    /// The default cell margins (`w:tblCellMar`), if set.
+    pub fn tbl_cell_mar(&self) -> Option<&CellMargins> {
+        self.tbl_cell_mar.as_ref()
+    }
+
+    /// Set the default cell margins, or `None` to clear.
+    pub fn set_tbl_cell_mar(&mut self, v: Option<CellMargins>) {
+        self.tbl_cell_mar = v;
+    }
 }
 
 impl TableGrid {
@@ -1999,6 +2116,27 @@ fn read_border_child(
     None
 }
 
+/// Find a named child element (in the expected namespace) of `el` and build a
+/// `TblWidth` from it. Returns `None` if the child is absent.
+fn read_width_child(
+    el: &XmlElement,
+    expected_ns: &str,
+    name: &str,
+) -> Option<Result<TblWidth, OOXMLPartError>> {
+    let mut cursor = el.first_element_child();
+    while let Some(child) = cursor {
+        if child.local_name().as_ref() == name
+            && child.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return Some(
+                tbl_width_build(&child, expected_ns).map(|(w, t)| TblWidth { w, t_type: t }),
+            );
+        }
+        cursor = child.next_element_sibling();
+    }
+    None
+}
+
 fn tbl_width_attr(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
     el.attributes()
         .find(|a| {
@@ -2057,6 +2195,7 @@ impl TableProperties {
         let mut tbl_layout = None;
         let mut tbl_borders = None;
         let mut shd = None;
+        let mut tbl_cell_mar = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -2104,10 +2243,14 @@ impl TableProperties {
                     tbl_layout = Some(ST_TblLayoutType::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
+                "tblCellMar" => {
+                    tbl_cell_mar = Some(CellMargins::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 // Other members of `w_CT_TblPrBase` (e.g. `tblpPr`,
                 // `tblOverlap`, `bidiVisual`, `tblStyleRowBandSize`,
-                // `tblStyleColBandSize`, `tblCellSpacing`, `tblCellMar`,
-                // `tblLook`, `tblCaption`, `tblDescription`) and
+                // `tblStyleColBandSize`, `tblCellSpacing`, `tblLook`,
+                // `tblCaption`, `tblDescription`) and
                 // `tblPrChange`: accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
@@ -2122,6 +2265,7 @@ impl TableProperties {
             tbl_layout,
             tbl_borders,
             shd,
+            tbl_cell_mar,
         })
     }
 
@@ -2167,6 +2311,13 @@ impl TableProperties {
                 .expect("w:tblLayout type");
             el.append_child(e).expect("append w:tblLayout");
         }
+        if let Some(v) = &p.tbl_cell_mar {
+            let mut e = doc
+                .create_element("w:tblCellMar", Some(ns.into()))
+                .expect("w:tblCellMar");
+            CellMargins::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tblCellMar");
+        }
     }
 }
 
@@ -2174,9 +2325,8 @@ impl TableProperties {
 /// `w_CT_TcPrBase`).
 ///
 /// Fields that are part of `w_CT_TcPrBase` but not yet modelled (e.g.
-/// `cnfStyle`, `tcMar`, `textDirection`, `tcFitText`, `hideMark`, `headers`)
-/// are accepted (and skipped) when parsing so that valid documents continue
-/// to parse.
+/// `cnfStyle`, `headers`) are accepted (and skipped) when parsing so that valid
+/// documents continue to parse.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableCellProperties {
     /// `tcW` — the cell width.
@@ -2191,10 +2341,17 @@ pub struct TableCellProperties {
     shd: Option<Shading>,
     /// `noWrap` — prevent the cell contents from wrapping.
     no_wrap: Option<ST_OnOff>,
+    /// `tcMar` — the cell's margins (overriding the table's `tblCellMar`).
+    tc_mar: Option<CellMargins>,
+    /// `textDirection` — the text direction of the cell contents.
+    text_direction: Option<ST_TextDirection>,
+    /// `tcFitText` — fit the cell contents to the cell width.
+    tc_fit_text: Option<ST_OnOff>,
     /// `vAlign` — the vertical alignment of the cell contents.
     v_align: Option<ST_VerticalJc>,
+    /// `hideMark` — hide the end-of-paragraph marker.
+    hide_mark: Option<ST_OnOff>,
 }
-
 impl TableCellProperties {
     /// Create an empty cell-properties set.
     pub fn new() -> Self {
@@ -2231,9 +2388,30 @@ impl TableCellProperties {
         self.no_wrap
     }
 
+    /// The cell's margins (`w:tcMar`), if set.
+    pub fn tc_mar(&self) -> Option<&CellMargins> {
+        self.tc_mar.as_ref()
+    }
+
+    /// The text direction of the cell contents (`w:textDirection`), if set.
+    pub fn text_direction(&self) -> Option<ST_TextDirection> {
+        self.text_direction
+    }
+
+    /// Whether the cell contents should fit the cell width (`w:tcFitText`),
+    /// if set.
+    pub fn tc_fit_text(&self) -> Option<ST_OnOff> {
+        self.tc_fit_text
+    }
+
     /// The vertical alignment of the cell contents (`w:vAlign`), if set.
     pub fn v_align(&self) -> Option<ST_VerticalJc> {
         self.v_align
+    }
+
+    /// Whether the end-of-paragraph marker is hidden (`w:hideMark`), if set.
+    pub fn hide_mark(&self) -> Option<ST_OnOff> {
+        self.hide_mark
     }
 
     /// Set the cell width, or `None` to clear.
@@ -2267,9 +2445,29 @@ impl TableCellProperties {
         self.no_wrap = v;
     }
 
+    /// Set the cell's margins, or `None` to clear.
+    pub fn set_tc_mar(&mut self, v: Option<CellMargins>) {
+        self.tc_mar = v;
+    }
+
+    /// Set the text direction of the cell contents, or `None` to clear.
+    pub fn set_text_direction(&mut self, v: Option<ST_TextDirection>) {
+        self.text_direction = v;
+    }
+
+    /// Set the fit-text flag, or `None` to clear.
+    pub fn set_tc_fit_text(&mut self, v: Option<ST_OnOff>) {
+        self.tc_fit_text = v;
+    }
+
     /// Set the vertical alignment of the cell contents, or `None` to clear.
     pub fn set_v_align(&mut self, v: Option<ST_VerticalJc>) {
         self.v_align = v;
+    }
+
+    /// Set the hide-mark flag, or `None` to clear.
+    pub fn set_hide_mark(&mut self, v: Option<ST_OnOff>) {
+        self.hide_mark = v;
     }
 }
 
@@ -2287,7 +2485,11 @@ impl TableCellProperties {
         let mut tc_borders = None;
         let mut shd = None;
         let mut no_wrap = None;
+        let mut tc_mar = None;
+        let mut text_direction = None;
+        let mut tc_fit_text = None;
         let mut v_align = None;
+        let mut hide_mark = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -2328,16 +2530,33 @@ impl TableCellProperties {
                     no_wrap = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "tcMar" => {
+                    tc_mar = Some(CellMargins::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "textDirection" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textDirection requires w:val"))?;
+                    text_direction = Some(ST_TextDirection::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tcFitText" => {
+                    tc_fit_text = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "vAlign" => {
                     let v = tbl_width_attr(&child, expected_ns, "val")
                         .ok_or_else(|| unsupported("w:vAlign requires w:val"))?;
                     v_align = Some(ST_VerticalJc::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
-                // Other members of `w_CT_TcPrBase` (e.g. `cnfStyle`,
-                // `tcMar`, `textDirection`, `tcFitText`, `hideMark`,
-                // `headers`), `w_EG_CellMarkupElements`, and `tcPrChange`:
-                // accepted but not modelled.
+                "hideMark" => {
+                    hide_mark = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Other members of `w_CT_TcPrBase` (e.g. `cnfStyle`, `headers`),
+                // `w_EG_CellMarkupElements`, and `tcPrChange`: accepted but not
+                // modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -2350,7 +2569,11 @@ impl TableCellProperties {
             tc_borders,
             shd,
             no_wrap,
+            tc_mar,
+            text_direction,
+            tc_fit_text,
             v_align,
+            hide_mark,
         })
     }
 
@@ -2400,6 +2623,29 @@ impl TableCellProperties {
                 .expect("w:noWrap val");
             el.append_child(e).expect("append w:noWrap");
         }
+        if let Some(v) = &p.tc_mar {
+            let mut e = doc
+                .create_element("w:tcMar", Some(ns.into()))
+                .expect("w:tcMar");
+            CellMargins::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tcMar");
+        }
+        if let Some(v) = p.text_direction {
+            let mut e = doc
+                .create_element("w:textDirection", Some(ns.into()))
+                .expect("w:textDirection");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:textDirection val");
+            el.append_child(e).expect("append w:textDirection");
+        }
+        if let Some(v) = p.tc_fit_text {
+            let mut e = doc
+                .create_element("w:tcFitText", Some(ns.into()))
+                .expect("w:tcFitText");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:tcFitText val");
+            el.append_child(e).expect("append w:tcFitText");
+        }
         if let Some(v) = p.v_align {
             let mut e = doc
                 .create_element("w:vAlign", Some(ns.into()))
@@ -2407,6 +2653,14 @@ impl TableCellProperties {
             e.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:vAlign val");
             el.append_child(e).expect("append w:vAlign");
+        }
+        if let Some(v) = p.hide_mark {
+            let mut e = doc
+                .create_element("w:hideMark", Some(ns.into()))
+                .expect("w:hideMark");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:hideMark val");
+            el.append_child(e).expect("append w:hideMark");
         }
     }
 }
@@ -5181,5 +5435,80 @@ mod tests {
             .is_ok()
         });
         assert!(trans_bare, "transitional should accept bare integer w:w");
+    }
+
+    #[test]
+    fn cell_margins_text_direction_round_trip_strict() {
+        use crate::ooxml::{ST_OnOff, ST_TextDirection, ST_VerticalJc};
+        let mut cp = TableCellProperties::new();
+        cp.set_tc_mar(Some(CellMargins::all(TblWidth::pct(25))));
+        cp.set_text_direction(Some(ST_TextDirection::LeftToRightVertical));
+        cp.set_tc_fit_text(Some(ST_OnOff::parse("1").unwrap()));
+        cp.set_v_align(Some(ST_VerticalJc::Bottom));
+        cp.set_hide_mark(Some(ST_OnOff::parse("1").unwrap()));
+
+        let mut cell = TableCell::text("x");
+        cell.set_properties(Some(cp));
+        let mut row = TableRow::new();
+        row.push_cell(cell);
+        let mut table = Table::new();
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:tcMar"), "tcMar missing: {xml}");
+        assert!(
+            xml.contains("w:textDirection"),
+            "textDirection missing: {xml}"
+        );
+        assert!(xml.contains("w:tcFitText"), "tcFitText missing: {xml}");
+        assert!(xml.contains("w:hideMark"), "hideMark missing: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("cell margins/direction round-trip")
+        });
+        let cell = &doc2.body().blocks()[0].as_table().expect("table").rows()[0].cells()[0];
+        let c = cell.properties().expect("cell props");
+        let mar = c.tc_mar().expect("tcMar");
+        assert_eq!(mar.top().expect("top").w().map(|v| v.format()), Some("25%"));
+        assert_eq!(
+            c.text_direction(),
+            Some(ST_TextDirection::LeftToRightVertical)
+        );
+        assert_eq!(c.tc_fit_text().map(|v| v.as_bool()), Some(true));
+        assert_eq!(c.v_align(), Some(ST_VerticalJc::Bottom));
+        assert_eq!(c.hide_mark().map(|v| v.as_bool()), Some(true));
+    }
+
+    #[test]
+    fn table_cell_mar_round_trip_strict() {
+        let mut props = TableProperties::new();
+        props.set_tbl_cell_mar(Some(CellMargins::all(TblWidth::pct(50))));
+
+        let cell = TableCell::text("cell");
+        let mut row = TableRow::new();
+        row.push_cell(cell);
+        let mut table = Table::new();
+        table.set_properties(Some(props));
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:tblCellMar"), "tblCellMar missing: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("tblCellMar round-trip")
+        });
+        let tbl = doc2.body().blocks()[0].as_table().expect("table");
+        let p = tbl.properties().expect("table props");
+        let mar = p.tbl_cell_mar().expect("tblCellMar");
+        for side in [mar.top(), mar.start(), mar.bottom(), mar.end()] {
+            assert_eq!(side.expect("side").w().map(|v| v.format()), Some("50%"));
+        }
     }
 }

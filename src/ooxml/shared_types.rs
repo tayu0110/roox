@@ -658,6 +658,66 @@ impl From<ST_Merge> for String {
     }
 }
 
+/// Text direction of a paragraph or table cell (ECMA-376 18.18.154 ST_TextDirection).
+///
+/// The vertical variants (`tbV`, `rlV`, `lrV`) rotate the text and are
+/// typically used for vertical tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TextDirection {
+    /// `tb` — top to bottom (the default, upright text).
+    TopBottom,
+    /// `rl` — right to left, top to bottom.
+    RightToLeft,
+    /// `lr` — left to right, top to bottom.
+    LeftToRight,
+    /// `tbV` — top to bottom, vertical text.
+    TopBottomVertical,
+    /// `rlV` — right to left, vertical text.
+    RightToLeftVertical,
+    /// `lrV` — left to right, vertical text.
+    LeftToRightVertical,
+}
+
+impl ST_TextDirection {
+    /// Parse an `ST_TextDirection` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TextDirection::*;
+        Ok(match s.trim() {
+            "tb" => TopBottom,
+            "rl" => RightToLeft,
+            "lr" => LeftToRight,
+            "tbV" => TopBottomVertical,
+            "rlV" => RightToLeftVertical,
+            "lrV" => LeftToRightVertical,
+            other => return err!(other),
+        })
+    }
+
+    /// Canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::TopBottom => "tb",
+            Self::RightToLeft => "rl",
+            Self::LeftToRight => "lr",
+            Self::TopBottomVertical => "tbV",
+            Self::RightToLeftVertical => "rlV",
+            Self::LeftToRightVertical => "lrV",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TextDirection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TextDirection> for String {
+    fn from(v: ST_TextDirection) -> Self {
+        v.format().to_string()
+    }
+}
+
 /// Vertical cell alignment (ECMA-376 18.18.181 ST_VerticalJc).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_VerticalJc {
@@ -1712,6 +1772,24 @@ mod tests {
         }
         assert!(ST_VerticalJc::parse("left").is_err());
         assert!(ST_VerticalJc::parse("").is_err());
+    }
+
+    #[test]
+    fn text_direction() {
+        for (v, expect) in [
+            ("tb", ST_TextDirection::TopBottom),
+            ("rl", ST_TextDirection::RightToLeft),
+            ("lr", ST_TextDirection::LeftToRight),
+            ("tbV", ST_TextDirection::TopBottomVertical),
+            ("rlV", ST_TextDirection::RightToLeftVertical),
+            ("lrV", ST_TextDirection::LeftToRightVertical),
+        ] {
+            let got = ST_TextDirection::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_TextDirection::parse("vertical").is_err());
+        assert!(ST_TextDirection::parse("").is_err());
     }
 
     #[test]
