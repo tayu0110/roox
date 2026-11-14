@@ -56,10 +56,10 @@ use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
-    ST_DecimalNumber, ST_HeightRule, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc, ST_JcTable,
-    ST_Lang, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_SignedHpsMeasure,
-    ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TwipsMeasure,
-    ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
+    ST_Border, ST_DecimalNumber, ST_HeightRule, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc,
+    ST_JcTable, ST_Lang, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_Shd,
+    ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType,
+    ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
 };
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
@@ -1282,6 +1282,373 @@ impl TableGrid {
     }
 }
 
+/// A single side of a table or cell border (`w_CT_Border`).
+///
+/// `w:val` is the (required) border style; the remaining attributes are
+/// optional. Theme colour attributes (`w:themeColor`, `w:themeTint`,
+/// `w:themeShade`) and `w:frame` are not yet modelled and are accepted (and
+/// dropped) when parsing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Border {
+    /// `w:val` — the border style.
+    val: Option<ST_Border>,
+    /// `w:color` — the border colour (default `auto`).
+    color: Option<ST_HexColor>,
+    /// `w:sz` — the border thickness, in eighth of a point.
+    sz: Option<ST_UnsignedDecimalNumber>,
+    /// `w:space` — the space between border and content, in points.
+    space: Option<ST_UnsignedDecimalNumber>,
+    /// `w:shadow` — whether to draw a drop shadow.
+    shadow: Option<ST_OnOff>,
+}
+
+impl Border {
+    /// Create an empty border (no `w:val`); not usually valid on its own.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A border with the given style (and no other attributes).
+    pub fn of_style(style: ST_Border) -> Self {
+        Self {
+            val: Some(style),
+            ..Self::default()
+        }
+    }
+
+    /// A `single`-style border.
+    pub fn single() -> Self {
+        Self::of_style(ST_Border::new("single"))
+    }
+
+    /// A `thick`-style border.
+    pub fn thick() -> Self {
+        Self::of_style(ST_Border::new("thick"))
+    }
+
+    /// A `double`-style border.
+    pub fn double() -> Self {
+        Self::of_style(ST_Border::new("double"))
+    }
+
+    /// A `dashed`-style border.
+    pub fn dashed() -> Self {
+        Self::of_style(ST_Border::new("dashed"))
+    }
+
+    /// The border style, if set.
+    pub fn val(&self) -> Option<&ST_Border> {
+        self.val.as_ref()
+    }
+
+    /// The border colour, if set.
+    pub fn color(&self) -> Option<&ST_HexColor> {
+        self.color.as_ref()
+    }
+
+    /// The thickness in eighth of a point, if set.
+    pub fn sz(&self) -> Option<u64> {
+        self.sz.map(|v| v.as_u64())
+    }
+
+    /// The space in points, if set.
+    pub fn space(&self) -> Option<u64> {
+        self.space.map(|v| v.as_u64())
+    }
+
+    /// Whether to draw a drop shadow, if set.
+    pub fn shadow(&self) -> Option<ST_OnOff> {
+        self.shadow
+    }
+
+    /// Set the border style, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.val = v.map(Into::into);
+    }
+
+    /// Set the border colour, or `None` to clear.
+    pub fn set_color(&mut self, v: Option<impl Into<ST_HexColor>>) {
+        self.color = v.map(Into::into);
+    }
+
+    /// Set the thickness, or `None` to clear.
+    pub fn set_sz(&mut self, v: Option<u64>) {
+        self.sz = v.map(ST_UnsignedDecimalNumber::from);
+    }
+
+    /// Set the space, or `None` to clear.
+    pub fn set_space(&mut self, v: Option<u64>) {
+        self.space = v.map(ST_UnsignedDecimalNumber::from);
+    }
+
+    /// Set the shadow flag, or `None` to clear.
+    pub fn set_shadow(&mut self, v: Option<ST_OnOff>) {
+        self.shadow = v;
+    }
+}
+
+/// A shading specification (`w_CT_Shd`).
+///
+/// `w:val` is the (required) shading style (`clear`, `solid`, ...). The
+/// colour attributes `w:color` and `w:fill` are optional; the theme-related
+/// attributes are accepted (and dropped) when parsing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shading {
+    /// `w:val` — the shading style.
+    val: Option<ST_Shd>,
+    /// `w:color` — the pattern/background colour.
+    color: Option<ST_HexColor>,
+    /// `w:fill` — the pattern foreground colour.
+    fill: Option<ST_HexColor>,
+}
+
+impl Shading {
+    /// Create a default shading (only `w:val:``clear`).
+    pub fn new() -> Self {
+        Self {
+            val: Some(ST_Shd::new("clear")),
+            ..Self::default()
+        }
+    }
+
+    /// A solid shading of the given fill colour.
+    pub fn solid(color: impl Into<ST_HexColor>) -> Self {
+        Self {
+            val: Some(ST_Shd::new("solid")),
+            color: Some(color.into()),
+            ..Self::default()
+        }
+    }
+
+    /// The shading style, if set.
+    pub fn val(&self) -> Option<&ST_Shd> {
+        self.val.as_ref()
+    }
+
+    /// The background colour, if set.
+    pub fn color(&self) -> Option<&ST_HexColor> {
+        self.color.as_ref()
+    }
+
+    /// The foreground/fill colour, if set.
+    pub fn fill(&self) -> Option<&ST_HexColor> {
+        self.fill.as_ref()
+    }
+
+    /// Set the shading style, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<impl Into<ST_Shd>>) {
+        self.val = v.map(Into::into);
+    }
+
+    /// Set the background colour, or `None` to clear.
+    pub fn set_color(&mut self, v: Option<impl Into<ST_HexColor>>) {
+        self.color = v.map(Into::into);
+    }
+
+    /// Set the foreground/fill colour, or `None` to clear.
+    pub fn set_fill(&mut self, v: Option<impl Into<ST_HexColor>>) {
+        self.fill = v.map(Into::into);
+    }
+}
+
+/// Cell borders (`w_CT_TcBorders`), i.e. the per-side borders of a table
+/// cell. All sides are optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TcBorders {
+    /// `w:top`.
+    top: Option<Border>,
+    /// `w:start`.
+    start: Option<Border>,
+    /// `w:bottom`.
+    bottom: Option<Border>,
+    /// `w:end`.
+    end: Option<Border>,
+    /// `w:insideH`.
+    inside_h: Option<Border>,
+    /// `w:insideV`.
+    inside_v: Option<Border>,
+    /// `w:tl2br`.
+    tl2br: Option<Border>,
+    /// `w:tr2bl`.
+    tr2bl: Option<Border>,
+}
+
+impl TcBorders {
+    /// Create an empty set of cell borders.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A symmetric solid border on every side of the same style.
+    pub fn all(style: ST_Border) -> Self {
+        let b = Border::of_style(style);
+        Self {
+            top: Some(b.clone()),
+            start: Some(b.clone()),
+            bottom: Some(b.clone()),
+            end: Some(b.clone()),
+            inside_h: Some(b.clone()),
+            inside_v: Some(b.clone()),
+            tl2br: Some(b.clone()),
+            tr2bl: Some(b),
+        }
+    }
+
+    /// `w:top`, if set.
+    pub fn top(&self) -> Option<&Border> {
+        self.top.as_ref()
+    }
+    /// `w:start`, if set.
+    pub fn start(&self) -> Option<&Border> {
+        self.start.as_ref()
+    }
+    /// `w:bottom`, if set.
+    pub fn bottom(&self) -> Option<&Border> {
+        self.bottom.as_ref()
+    }
+    /// `w:end`, if set.
+    pub fn end(&self) -> Option<&Border> {
+        self.end.as_ref()
+    }
+    /// `w:insideH`, if set.
+    pub fn inside_h(&self) -> Option<&Border> {
+        self.inside_h.as_ref()
+    }
+    /// `w:insideV`, if set.
+    pub fn inside_v(&self) -> Option<&Border> {
+        self.inside_v.as_ref()
+    }
+    /// `w:tl2br`, if set.
+    pub fn tl2br(&self) -> Option<&Border> {
+        self.tl2br.as_ref()
+    }
+    /// `w:tr2bl`, if set.
+    pub fn tr2bl(&self) -> Option<&Border> {
+        self.tr2bl.as_ref()
+    }
+
+    /// Set `w:top`, or `None` to clear.
+    pub fn set_top(&mut self, v: Option<Border>) {
+        self.top = v;
+    }
+    /// Set `w:start`, or `None` to clear.
+    pub fn set_start(&mut self, v: Option<Border>) {
+        self.start = v;
+    }
+    /// Set `w:bottom`, or `None` to clear.
+    pub fn set_bottom(&mut self, v: Option<Border>) {
+        self.bottom = v;
+    }
+    /// Set `w:end`, or `None` to clear.
+    pub fn set_end(&mut self, v: Option<Border>) {
+        self.end = v;
+    }
+    /// Set `w:insideH`, or `None` to clear.
+    pub fn set_inside_h(&mut self, v: Option<Border>) {
+        self.inside_h = v;
+    }
+    /// Set `w:insideV`, or `None` to clear.
+    pub fn set_inside_v(&mut self, v: Option<Border>) {
+        self.inside_v = v;
+    }
+    /// Set `w:tl2br`, or `None` to clear.
+    pub fn set_tl2br(&mut self, v: Option<Border>) {
+        self.tl2br = v;
+    }
+    /// Set `w:tr2bl`, or `None` to clear.
+    pub fn set_tr2bl(&mut self, v: Option<Border>) {
+        self.tr2bl = v;
+    }
+}
+
+/// Table borders (`w_CT_TblBorders`), i.e. the per-side borders of a table.
+/// All sides are optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableBorders {
+    /// `w:top`.
+    top: Option<Border>,
+    /// `w:start`.
+    start: Option<Border>,
+    /// `w:bottom`.
+    bottom: Option<Border>,
+    /// `w:end`.
+    end: Option<Border>,
+    /// `w:insideH`.
+    inside_h: Option<Border>,
+    /// `w:insideV`.
+    inside_v: Option<Border>,
+}
+
+impl TableBorders {
+    /// Create an empty set of table borders.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A symmetric solid border on every outer and inner side of the same style.
+    pub fn all(style: ST_Border) -> Self {
+        let b = Border::of_style(style);
+        Self {
+            top: Some(b.clone()),
+            start: Some(b.clone()),
+            bottom: Some(b.clone()),
+            end: Some(b.clone()),
+            inside_h: Some(b.clone()),
+            inside_v: Some(b),
+        }
+    }
+
+    /// `w:top`, if set.
+    pub fn top(&self) -> Option<&Border> {
+        self.top.as_ref()
+    }
+    /// `w:start`, if set.
+    pub fn start(&self) -> Option<&Border> {
+        self.start.as_ref()
+    }
+    /// `w:bottom`, if set.
+    pub fn bottom(&self) -> Option<&Border> {
+        self.bottom.as_ref()
+    }
+    /// `w:end`, if set.
+    pub fn end(&self) -> Option<&Border> {
+        self.end.as_ref()
+    }
+    /// `w:insideH`, if set.
+    pub fn inside_h(&self) -> Option<&Border> {
+        self.inside_h.as_ref()
+    }
+    /// `w:insideV`, if set.
+    pub fn inside_v(&self) -> Option<&Border> {
+        self.inside_v.as_ref()
+    }
+
+    /// Set `w:top`, or `None` to clear.
+    pub fn set_top(&mut self, v: Option<Border>) {
+        self.top = v;
+    }
+    /// Set `w:start`, or `None` to clear.
+    pub fn set_start(&mut self, v: Option<Border>) {
+        self.start = v;
+    }
+    /// Set `w:bottom`, or `None` to clear.
+    pub fn set_bottom(&mut self, v: Option<Border>) {
+        self.bottom = v;
+    }
+    /// Set `w:end`, or `None` to clear.
+    pub fn set_end(&mut self, v: Option<Border>) {
+        self.end = v;
+    }
+    /// Set `w:insideH`, or `None` to clear.
+    pub fn set_inside_h(&mut self, v: Option<Border>) {
+        self.inside_h = v;
+    }
+    /// Set `w:insideV`, or `None` to clear.
+    pub fn set_inside_v(&mut self, v: Option<Border>) {
+        self.inside_v = v;
+    }
+}
+
 /// Table properties (a subset of `w_CT_TblPr`, i.e. a subset of
 /// `w_CT_TblPrBase`).
 ///
@@ -1291,7 +1658,7 @@ impl TableGrid {
 /// were set.
 ///
 /// Fields that are part of `w_CT_TblPrBase` but not yet modelled (e.g.
-/// `tblpPr`, `tblOverlap`, `tblCellSpacing`, `tblBorders`, `tblLook`, ...)
+/// `tblpPr`, `tblOverlap`, `tblCellSpacing`, `tblCellMar`, `tblLook`, ...)
 /// are accepted (and skipped) when parsing so that valid documents continue
 /// to parse.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1306,6 +1673,176 @@ pub struct TableProperties {
     tbl_ind: Option<TblWidth>,
     /// `tblLayout` — the table layout (fixed or autofit).
     tbl_layout: Option<ST_TblLayoutType>,
+    /// `tblBorders` — the table borders.
+    tbl_borders: Option<TableBorders>,
+    /// `shd` — table shading.
+    shd: Option<Shading>,
+}
+
+impl Border {
+    fn append(b: &Border, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &b.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = &b.color {
+            el.set_attribute("w:color", Some(ns), Some(v.format()))
+                .expect("w:color");
+        }
+        if let Some(v) = b.sz {
+            el.set_attribute("w:sz", Some(ns), Some(&v.to_string()))
+                .expect("w:sz");
+        }
+        if let Some(v) = b.space {
+            el.set_attribute("w:space", Some(ns), Some(&v.to_string()))
+                .expect("w:space");
+        }
+        if let Some(v) = b.shadow {
+            el.set_attribute("w:shadow", Some(ns), Some(v.format()))
+                .expect("w:shadow");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = tbl_width_attr(el, expected_ns, "val")
+            .map(|v| ST_Border::parse(&v))
+            .transpose()?;
+        let color = tbl_width_attr(el, expected_ns, "color")
+            .map(|v| ST_HexColor::parse(&v))
+            .transpose()?;
+        let sz = tbl_width_attr(el, expected_ns, "sz")
+            .map(|v| ST_UnsignedDecimalNumber::parse(&v))
+            .transpose()?;
+        let space = tbl_width_attr(el, expected_ns, "space")
+            .map(|v| ST_UnsignedDecimalNumber::parse(&v))
+            .transpose()?;
+        let shadow = tbl_width_attr(el, expected_ns, "shadow")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            val,
+            color,
+            sz,
+            space,
+            shadow,
+        })
+    }
+}
+
+impl Shading {
+    fn append(s: &Shading, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &s.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = &s.color {
+            el.set_attribute("w:color", Some(ns), Some(v.format()))
+                .expect("w:color");
+        }
+        if let Some(v) = &s.fill {
+            el.set_attribute("w:fill", Some(ns), Some(v.format()))
+                .expect("w:fill");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = tbl_width_attr(el, expected_ns, "val")
+            .map(|v| ST_Shd::parse(&v))
+            .transpose()?;
+        let color = tbl_width_attr(el, expected_ns, "color")
+            .map(|v| ST_HexColor::parse(&v))
+            .transpose()?;
+        let fill = tbl_width_attr(el, expected_ns, "fill")
+            .map(|v| ST_HexColor::parse(&v))
+            .transpose()?;
+        Ok(Self { val, color, fill })
+    }
+}
+
+impl TcBorders {
+    fn append(b: &TcBorders, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        // `w_CT_TcBorders`: emit in declaration order.
+        let sides: [(&str, Option<&Border>); 8] = [
+            ("top", b.top.as_ref()),
+            ("start", b.start.as_ref()),
+            ("bottom", b.bottom.as_ref()),
+            ("end", b.end.as_ref()),
+            ("insideH", b.inside_h.as_ref()),
+            ("insideV", b.inside_v.as_ref()),
+            ("tl2br", b.tl2br.as_ref()),
+            ("tr2bl", b.tr2bl.as_ref()),
+        ];
+        for (name, v) in sides {
+            if let Some(border) = v {
+                let qname = format!("w:{}", name);
+                let mut e = doc
+                    .create_element(qname.as_str(), Some(ns.into()))
+                    .expect("w:tcBorders child");
+                Border::append(border, &mut e, ns);
+                el.append_child(e).expect("append child");
+            }
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "tcBorders" {
+            return Err(unsupported(format!(
+                "expected w:tcBorders but got <{}>",
+                el.local_name()
+            )));
+        }
+        Ok(Self {
+            top: read_border_child(el, expected_ns, "top").transpose()?,
+            start: read_border_child(el, expected_ns, "start").transpose()?,
+            bottom: read_border_child(el, expected_ns, "bottom").transpose()?,
+            end: read_border_child(el, expected_ns, "end").transpose()?,
+            inside_h: read_border_child(el, expected_ns, "insideH").transpose()?,
+            inside_v: read_border_child(el, expected_ns, "insideV").transpose()?,
+            tl2br: read_border_child(el, expected_ns, "tl2br").transpose()?,
+            tr2bl: read_border_child(el, expected_ns, "tr2bl").transpose()?,
+        })
+    }
+}
+
+impl TableBorders {
+    fn append(b: &TableBorders, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        // `w_CT_TblBorders`: emit in declaration order.
+        let sides: [(&str, Option<&Border>); 6] = [
+            ("top", b.top.as_ref()),
+            ("start", b.start.as_ref()),
+            ("bottom", b.bottom.as_ref()),
+            ("end", b.end.as_ref()),
+            ("insideH", b.inside_h.as_ref()),
+            ("insideV", b.inside_v.as_ref()),
+        ];
+        for (name, v) in sides {
+            if let Some(border) = v {
+                let qname = format!("w:{}", name);
+                let mut e = doc
+                    .create_element(qname.as_str(), Some(ns.into()))
+                    .expect("w:tblBorders child");
+                Border::append(border, &mut e, ns);
+                el.append_child(e).expect("append child");
+            }
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "tblBorders" {
+            return Err(unsupported(format!(
+                "expected w:tblBorders but got <{}>",
+                el.local_name()
+            )));
+        }
+        Ok(Self {
+            top: read_border_child(el, expected_ns, "top").transpose()?,
+            start: read_border_child(el, expected_ns, "start").transpose()?,
+            bottom: read_border_child(el, expected_ns, "bottom").transpose()?,
+            end: read_border_child(el, expected_ns, "end").transpose()?,
+            inside_h: read_border_child(el, expected_ns, "insideH").transpose()?,
+            inside_v: read_border_child(el, expected_ns, "insideV").transpose()?,
+        })
+    }
 }
 
 impl TableProperties {
@@ -1362,6 +1899,26 @@ impl TableProperties {
     /// Set the table layout, or `None` to clear.
     pub fn set_tbl_layout(&mut self, v: Option<ST_TblLayoutType>) {
         self.tbl_layout = v;
+    }
+
+    /// The table borders (`w:tblBorders`), if set.
+    pub fn tbl_borders(&self) -> Option<&TableBorders> {
+        self.tbl_borders.as_ref()
+    }
+
+    /// Set the table borders, or `None` to clear.
+    pub fn set_tbl_borders(&mut self, v: Option<TableBorders>) {
+        self.tbl_borders = v;
+    }
+
+    /// Table shading (`w:shd`), if set.
+    pub fn shd(&self) -> Option<&Shading> {
+        self.shd.as_ref()
+    }
+
+    /// Set table shading, or `None` to clear.
+    pub fn set_shd(&mut self, v: Option<Shading>) {
+        self.shd = v;
     }
 }
 
@@ -1423,6 +1980,25 @@ impl TableGrid {
 
 /// Read an optional (by local name) attribute of an element that
 /// `w_CT_TblWidth`-style elements carry (`w:w`, `w:type`).
+/// Find a named child element of `el` (in the expected namespace) and build a
+/// `Border` from it. Returns `None` if the child is absent.
+fn read_border_child(
+    el: &XmlElement,
+    expected_ns: &str,
+    name: &str,
+) -> Option<Result<Border, OOXMLPartError>> {
+    let mut cursor = el.first_element_child();
+    while let Some(child) = cursor {
+        if child.local_name().as_ref() == name
+            && child.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return Some(Border::build(&child, expected_ns));
+        }
+        cursor = child.next_element_sibling();
+    }
+    None
+}
+
 fn tbl_width_attr(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
     el.attributes()
         .find(|a| {
@@ -1479,6 +2055,8 @@ impl TableProperties {
         let mut jc = None;
         let mut tbl_ind = None;
         let mut tbl_layout = None;
+        let mut tbl_borders = None;
+        let mut shd = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -1512,6 +2090,14 @@ impl TableProperties {
                     tbl_ind = Some(TblWidth { w, t_type: t });
                     cursor = child.next_element_sibling();
                 }
+                "tblBorders" => {
+                    tbl_borders = Some(TableBorders::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "shd" => {
+                    shd = Some(Shading::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "tblLayout" => {
                     let v = tbl_width_attr(&child, expected_ns, "type")
                         .ok_or_else(|| unsupported("w:tblLayout requires w:type"))?;
@@ -1520,10 +2106,9 @@ impl TableProperties {
                 }
                 // Other members of `w_CT_TblPrBase` (e.g. `tblpPr`,
                 // `tblOverlap`, `bidiVisual`, `tblStyleRowBandSize`,
-                // `tblStyleColBandSize`, `tblCellSpacing`, `tblBorders`,
-                // `shd`, `tblCellMar`, `tblLook`, `tblCaption`,
-                // `tblDescription`) and `tblPrChange`: accepted but not
-                // modelled.
+                // `tblStyleColBandSize`, `tblCellSpacing`, `tblCellMar`,
+                // `tblLook`, `tblCaption`, `tblDescription`) and
+                // `tblPrChange`: accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -1535,6 +2120,8 @@ impl TableProperties {
             jc,
             tbl_ind,
             tbl_layout,
+            tbl_borders,
+            shd,
         })
     }
 
@@ -1560,6 +2147,18 @@ impl TableProperties {
         if let Some(v) = &p.tbl_ind {
             append_tbl_width_el(doc, "w:tblInd", v, el, ns);
         }
+        if let Some(v) = &p.tbl_borders {
+            let mut e = doc
+                .create_element("w:tblBorders", Some(ns.into()))
+                .expect("w:tblBorders");
+            TableBorders::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tblBorders");
+        }
+        if let Some(v) = &p.shd {
+            let mut e = doc.create_element("w:shd", Some(ns.into())).expect("w:shd");
+            Shading::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:shd");
+        }
         if let Some(v) = p.tbl_layout {
             let mut e = doc
                 .create_element("w:tblLayout", Some(ns.into()))
@@ -1575,8 +2174,9 @@ impl TableProperties {
 /// `w_CT_TcPrBase`).
 ///
 /// Fields that are part of `w_CT_TcPrBase` but not yet modelled (e.g.
-/// `cnfStyle`, `tcBorders`, `shd`, `tcMar`, `hideMark`, ...) are accepted
-/// (and skipped) when parsing so that valid documents continue to parse.
+/// `cnfStyle`, `tcMar`, `textDirection`, `tcFitText`, `hideMark`, `headers`)
+/// are accepted (and skipped) when parsing so that valid documents continue
+/// to parse.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableCellProperties {
     /// `tcW` — the cell width.
@@ -1585,6 +2185,12 @@ pub struct TableCellProperties {
     grid_span: Option<ST_UnsignedDecimalNumber>,
     /// `vMerge` — the vertical merge rule of the cell.
     v_merge: Option<ST_Merge>,
+    /// `tcBorders` — the cell borders.
+    tc_borders: Option<TcBorders>,
+    /// `shd` — the cell shading.
+    shd: Option<Shading>,
+    /// `noWrap` — prevent the cell contents from wrapping.
+    no_wrap: Option<ST_OnOff>,
     /// `vAlign` — the vertical alignment of the cell contents.
     v_align: Option<ST_VerticalJc>,
 }
@@ -1610,6 +2216,21 @@ impl TableCellProperties {
         self.v_merge
     }
 
+    /// The cell borders (`w:tcBorders`), if set.
+    pub fn tc_borders(&self) -> Option<&TcBorders> {
+        self.tc_borders.as_ref()
+    }
+
+    /// The cell shading (`w:shd`), if set.
+    pub fn shd(&self) -> Option<&Shading> {
+        self.shd.as_ref()
+    }
+
+    /// Whether the cell contents should not wrap (`w:noWrap`), if set.
+    pub fn no_wrap(&self) -> Option<ST_OnOff> {
+        self.no_wrap
+    }
+
     /// The vertical alignment of the cell contents (`w:vAlign`), if set.
     pub fn v_align(&self) -> Option<ST_VerticalJc> {
         self.v_align
@@ -1631,6 +2252,21 @@ impl TableCellProperties {
         self.v_merge = v;
     }
 
+    /// Set the cell borders, or `None` to clear.
+    pub fn set_tc_borders(&mut self, v: Option<TcBorders>) {
+        self.tc_borders = v;
+    }
+
+    /// Set the cell shading, or `None` to clear.
+    pub fn set_shd(&mut self, v: Option<Shading>) {
+        self.shd = v;
+    }
+
+    /// Set the no-wrap flag, or `None` to clear.
+    pub fn set_no_wrap(&mut self, v: Option<ST_OnOff>) {
+        self.no_wrap = v;
+    }
+
     /// Set the vertical alignment of the cell contents, or `None` to clear.
     pub fn set_v_align(&mut self, v: Option<ST_VerticalJc>) {
         self.v_align = v;
@@ -1648,6 +2284,9 @@ impl TableCellProperties {
         let mut tc_w = None;
         let mut grid_span = None;
         let mut v_merge = None;
+        let mut tc_borders = None;
+        let mut shd = None;
+        let mut no_wrap = None;
         let mut v_align = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
@@ -1677,6 +2316,18 @@ impl TableCellProperties {
                     v_merge = Some(ST_Merge::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
+                "tcBorders" => {
+                    tc_borders = Some(TcBorders::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "shd" => {
+                    shd = Some(Shading::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noWrap" => {
+                    no_wrap = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "vAlign" => {
                     let v = tbl_width_attr(&child, expected_ns, "val")
                         .ok_or_else(|| unsupported("w:vAlign requires w:val"))?;
@@ -1684,9 +2335,9 @@ impl TableCellProperties {
                     cursor = child.next_element_sibling();
                 }
                 // Other members of `w_CT_TcPrBase` (e.g. `cnfStyle`,
-                // `tcBorders`, `shd`, `noWrap`, `tcMar`, `textDirection`,
-                // `tcFitText`, `hideMark`, `headers`), `w_EG_CellMarkupElements`,
-                // and `tcPrChange`: accepted but not modelled.
+                // `tcMar`, `textDirection`, `tcFitText`, `hideMark`,
+                // `headers`), `w_EG_CellMarkupElements`, and `tcPrChange`:
+                // accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -1696,6 +2347,9 @@ impl TableCellProperties {
             tc_w,
             grid_span,
             v_merge,
+            tc_borders,
+            shd,
+            no_wrap,
             v_align,
         })
     }
@@ -1725,6 +2379,26 @@ impl TableCellProperties {
             e.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:vMerge val");
             el.append_child(e).expect("append w:vMerge");
+        }
+        if let Some(v) = &p.tc_borders {
+            let mut e = doc
+                .create_element("w:tcBorders", Some(ns.into()))
+                .expect("w:tcBorders");
+            TcBorders::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tcBorders");
+        }
+        if let Some(v) = &p.shd {
+            let mut e = doc.create_element("w:shd", Some(ns.into())).expect("w:shd");
+            Shading::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:shd");
+        }
+        if let Some(v) = p.no_wrap {
+            let mut e = doc
+                .create_element("w:noWrap", Some(ns.into()))
+                .expect("w:noWrap");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:noWrap val");
+            el.append_child(e).expect("append w:noWrap");
         }
         if let Some(v) = p.v_align {
             let mut e = doc
@@ -4270,6 +4944,103 @@ mod tests {
         assert_eq!(p.grid_span(), Some(2));
         assert_eq!(p.v_merge(), Some(ST_Merge::Restart));
         assert_eq!(p.v_align(), Some(ST_VerticalJc::Bottom));
+    }
+
+    #[test]
+    fn cell_borders_shading_round_trip_strict() {
+        use crate::ooxml::{ST_Border, ST_HexColor, ST_OnOff, ST_Shd};
+        let mut cell_props = TableCellProperties::new();
+        cell_props.set_tc_borders(Some(TcBorders::all(ST_Border::new("single"))));
+        let mut shd = Shading::new();
+        shd.set_val(Some(ST_Shd::new("clear")));
+        shd.set_color(Some(ST_HexColor::parse("FFFFFF").unwrap()));
+        cell_props.set_shd(Some(shd));
+        cell_props.set_no_wrap(Some(ST_OnOff::from(true)));
+
+        let mut cell = TableCell::text("cell");
+        cell.set_properties(Some(cell_props));
+        let mut row = TableRow::new();
+        row.push_cell(cell);
+        let mut table = Table::new();
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:tcBorders"), "tcBorders missing: {xml}");
+        assert!(xml.contains("w:top "), "top missing: {xml}");
+        assert!(xml.contains("w:insideH"), "insideH missing: {xml}");
+        assert!(xml.contains("w:tl2br"), "tl2br missing: {xml}");
+        assert!(xml.contains("w:shd"), "shd missing: {xml}");
+        assert!(xml.contains("w:noWrap"), "noWrap missing: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("cell borders/shd round-trip")
+        });
+        let tbl = doc2.body().blocks()[0].as_table().expect("table");
+        let cell = &tbl.rows()[0].cells()[0];
+        let p = cell.properties().expect("cell properties");
+        let b = p.tc_borders().expect("tcBorders");
+        assert_eq!(
+            b.top().expect("top").val().map(|v| v.format()),
+            Some("single")
+        );
+        assert_eq!(
+            b.inside_h().expect("insideH").val().map(|v| v.format()),
+            Some("single")
+        );
+        assert!(b.tr2bl().is_some());
+        let sh = p.shd().expect("shd");
+        assert_eq!(sh.val().map(|v| v.format()), Some("clear"));
+        assert_eq!(sh.color().map(|c| c.format()), Some("FFFFFF"));
+        assert_eq!(p.no_wrap(), Some(ST_OnOff::from(true)));
+    }
+
+    #[test]
+    fn table_borders_shd_round_trip_strict() {
+        use crate::ooxml::{ST_Border, ST_HexColor, ST_Shd};
+        let mut props = TableProperties::new();
+        props.set_tbl_borders(Some(TableBorders::all(ST_Border::new("thick"))));
+        let mut shd = Shading::new();
+        shd.set_val(Some(ST_Shd::new("solid")));
+        shd.set_fill(Some(ST_HexColor::parse("ADD8E6").unwrap()));
+        props.set_shd(Some(shd));
+
+        let cell = TableCell::text("cell");
+        let mut row = TableRow::new();
+        row.push_cell(cell);
+        let mut table = Table::new();
+        table.set_properties(Some(props));
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:tblBorders"), "tblBorders missing: {xml}");
+        assert!(xml.contains("w:insideH"), "insideH missing: {xml}");
+        assert!(xml.contains("w:shd"), "shd missing: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("table borders/shd round-trip")
+        });
+        let tbl = doc2.body().blocks()[0].as_table().expect("table");
+        let p = tbl.properties().expect("table props");
+        let b = p.tbl_borders().expect("tblBorders");
+        assert_eq!(
+            b.top().expect("top").val().map(|v| v.format()),
+            Some("thick")
+        );
+        assert_eq!(
+            b.inside_v().expect("insideV").val().map(|v| v.format()),
+            Some("thick")
+        );
+        let sh = p.shd().expect("shd");
+        assert_eq!(sh.val().map(|v| v.format()), Some("solid"));
+        assert_eq!(sh.fill().map(|c| c.format()), Some("ADD8E6"));
     }
 
     #[test]

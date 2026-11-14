@@ -286,6 +286,65 @@ impl From<ST_HexColorRGB> for ST_HexColor {
 }
 
 literal_type!(
+    /// A border style name (ECMA-376 18.18.13 ST_Border).
+    ///
+    /// The specification defines a long, extensible set of named styles such as
+    /// `none`, `single`, `dashed`, `thick`, and many decorative "picture"
+    /// borders (`hearts`, `snowflakes`, ...). Like other open/extended sets, the
+    /// value is stored verbatim so that serialization returns the exact literal
+    /// that was parsed; the boundary (RELAX NG / XSD validation) enforces the
+    /// conformance set. The crate exposes the most common presets as helpers on
+    /// the `Border` type (e.g. `Border::single()`, `Border::thick()`).
+    ST_Border
+);
+
+impl ST_Border {
+    /// Create an `ST_Border` from a literal (e.g. `"single"`, `"dashed"`).
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into().into())
+    }
+
+    /// Parse an `ST_Border` value. Any non-empty name is accepted; the
+    /// conformance set is enforced at the validation boundary.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s.is_empty() {
+            err!(s)
+        } else {
+            Ok(Self(s.into()))
+        }
+    }
+}
+
+literal_type!(
+    /// A shading style name (ECMA-376 18.18.128 ST_Shd).
+    ///
+    /// The specification defines a set of named shading styles such as `nil`,
+    /// `clear`, `solid`, the stripe/cross patterns, and the `pct5`…`pct95`
+    /// opacity steps. As with [`ST_Border`], the value is stored verbatim and
+    /// the validation boundary enforces the conformance set.
+    ST_Shd
+);
+
+impl ST_Shd {
+    /// Create an `ST_Shd` from a literal (e.g. `"clear"`, `"solid"`).
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into().into())
+    }
+
+    /// Parse an `ST_Shd` value. Any non-empty name is accepted; the
+    /// conformance set is enforced at the validation boundary.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s.is_empty() {
+            err!(s)
+        } else {
+            Ok(Self(s.into()))
+        }
+    }
+}
+
+literal_type!(
     /// A positive measure (a non-negative decimal, or a universal measure with
     /// an explicit unit such as `3cm` or `10.5pt`).
     ///
@@ -1795,5 +1854,18 @@ mod tests {
         check!(ST_Lang, "en-US", true);
         check!(ST_Lang, "ja-JP", true);
         check!(ST_Lang, "", false);
+        check!(ST_Border, "none", true);
+        check!(ST_Border, "single", true);
+        check!(ST_Border, "dashed", true);
+        check!(ST_Border, "thick", true);
+        check!(ST_Border, "hearts", true);
+        check!(ST_Border, "", false);
+        check!(ST_Shd, "clear", true);
+        check!(ST_Shd, "solid", true);
+        check!(ST_Shd, "diagStripe", true);
+        check!(ST_Shd, "pct50", true);
+        check!(ST_Shd, "", false);
+        assert_eq!(ST_Border::new("single").format(), "single");
+        assert_eq!(ST_Shd::new("solid").format(), "solid");
     }
 }
