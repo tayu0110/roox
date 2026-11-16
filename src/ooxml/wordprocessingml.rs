@@ -1754,6 +1754,276 @@ impl CellMargins {
     }
 }
 
+/// Cell-style conflict flags (`w_CT_Cnf`, used by `w:cnfStyle`).
+///
+/// Each flag is an on/off attribute (all optional). In addition to the single
+/// row/column/band flags there are four corner flags (e.g.
+/// `firstRowFirstColumn`) that describe the overlap of two bands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CnfStyle {
+    /// `w:firstRow`.
+    first_row: Option<ST_OnOff>,
+    /// `w:lastRow`.
+    last_row: Option<ST_OnOff>,
+    /// `w:firstColumn`.
+    first_column: Option<ST_OnOff>,
+    /// `w:lastColumn`.
+    last_column: Option<ST_OnOff>,
+    /// `w:oddVBand`.
+    odd_v_band: Option<ST_OnOff>,
+    /// `w:evenVBand`.
+    even_v_band: Option<ST_OnOff>,
+    /// `w:oddHBand`.
+    odd_h_band: Option<ST_OnOff>,
+    /// `w:evenHBand`.
+    even_h_band: Option<ST_OnOff>,
+    /// `w:firstRowFirstColumn`.
+    first_row_first_column: Option<ST_OnOff>,
+    /// `w:firstRowLastColumn`.
+    first_row_last_column: Option<ST_OnOff>,
+    /// `w:lastRowFirstColumn`.
+    last_row_first_column: Option<ST_OnOff>,
+    /// `w:lastRowLastColumn`.
+    last_row_last_column: Option<ST_OnOff>,
+}
+
+impl CnfStyle {
+    /// Create an empty set of conflict flags.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `w:firstRow`, if set.
+    pub fn first_row(&self) -> Option<ST_OnOff> {
+        self.first_row
+    }
+    /// `w:lastRow`, if set.
+    pub fn last_row(&self) -> Option<ST_OnOff> {
+        self.last_row
+    }
+    /// `w:firstColumn`, if set.
+    pub fn first_column(&self) -> Option<ST_OnOff> {
+        self.first_column
+    }
+    /// `w:lastColumn`, if set.
+    pub fn last_column(&self) -> Option<ST_OnOff> {
+        self.last_column
+    }
+    /// `w:oddVBand`, if set.
+    pub fn odd_v_band(&self) -> Option<ST_OnOff> {
+        self.odd_v_band
+    }
+    /// `w:evenVBand`, if set.
+    pub fn even_v_band(&self) -> Option<ST_OnOff> {
+        self.even_v_band
+    }
+    /// `w:oddHBand`, if set.
+    pub fn odd_h_band(&self) -> Option<ST_OnOff> {
+        self.odd_h_band
+    }
+    /// `w:evenHBand`, if set.
+    pub fn even_h_band(&self) -> Option<ST_OnOff> {
+        self.even_h_band
+    }
+    /// `w:firstRowFirstColumn`, if set.
+    pub fn first_row_first_column(&self) -> Option<ST_OnOff> {
+        self.first_row_first_column
+    }
+    /// `w:firstRowLastColumn`, if set.
+    pub fn first_row_last_column(&self) -> Option<ST_OnOff> {
+        self.first_row_last_column
+    }
+    /// `w:lastRowFirstColumn`, if set.
+    pub fn last_row_first_column(&self) -> Option<ST_OnOff> {
+        self.last_row_first_column
+    }
+    /// `w:lastRowLastColumn`, if set.
+    pub fn last_row_last_column(&self) -> Option<ST_OnOff> {
+        self.last_row_last_column
+    }
+
+    /// Set `w:firstRow`, or `None` to clear.
+    pub fn set_first_row(&mut self, v: Option<ST_OnOff>) {
+        self.first_row = v;
+    }
+    /// Set `w:lastRow`, or `None` to clear.
+    pub fn set_last_row(&mut self, v: Option<ST_OnOff>) {
+        self.last_row = v;
+    }
+    /// Set `w:firstColumn`, or `None` to clear.
+    pub fn set_first_column(&mut self, v: Option<ST_OnOff>) {
+        self.first_column = v;
+    }
+    /// Set `w:lastColumn`, or `None` to clear.
+    pub fn set_last_column(&mut self, v: Option<ST_OnOff>) {
+        self.last_column = v;
+    }
+    /// Set `w:oddVBand`, or `None` to clear.
+    pub fn set_odd_v_band(&mut self, v: Option<ST_OnOff>) {
+        self.odd_v_band = v;
+    }
+    /// Set `w:evenVBand`, or `None` to clear.
+    pub fn set_even_v_band(&mut self, v: Option<ST_OnOff>) {
+        self.even_v_band = v;
+    }
+    /// Set `w:oddHBand`, or `None` to clear.
+    pub fn set_odd_h_band(&mut self, v: Option<ST_OnOff>) {
+        self.odd_h_band = v;
+    }
+    /// Set `w:evenHBand`, or `None` to clear.
+    pub fn set_even_h_band(&mut self, v: Option<ST_OnOff>) {
+        self.even_h_band = v;
+    }
+    /// Set `w:firstRowFirstColumn`, or `None` to clear.
+    pub fn set_first_row_first_column(&mut self, v: Option<ST_OnOff>) {
+        self.first_row_first_column = v;
+    }
+    /// Set `w:firstRowLastColumn`, or `None` to clear.
+    pub fn set_first_row_last_column(&mut self, v: Option<ST_OnOff>) {
+        self.first_row_last_column = v;
+    }
+    /// Set `w:lastRowFirstColumn`, or `None` to clear.
+    pub fn set_last_row_first_column(&mut self, v: Option<ST_OnOff>) {
+        self.last_row_first_column = v;
+    }
+    /// Set `w:lastRowLastColumn`, or `None` to clear.
+    pub fn set_last_row_last_column(&mut self, v: Option<ST_OnOff>) {
+        self.last_row_last_column = v;
+    }
+}
+
+impl CnfStyle {
+    fn append(c: &CnfStyle, el: &mut XmlElement, ns: &str) {
+        // `w_CT_Cnf`: attribute-only, so set on the `w:cnfStyle` element itself.
+        let on: [(&str, Option<ST_OnOff>); 12] = [
+            ("firstRow", c.first_row),
+            ("lastRow", c.last_row),
+            ("firstColumn", c.first_column),
+            ("lastColumn", c.last_column),
+            ("oddVBand", c.odd_v_band),
+            ("evenVBand", c.even_v_band),
+            ("oddHBand", c.odd_h_band),
+            ("evenHBand", c.even_h_band),
+            ("firstRowFirstColumn", c.first_row_first_column),
+            ("firstRowLastColumn", c.first_row_last_column),
+            ("lastRowFirstColumn", c.last_row_first_column),
+            ("lastRowLastColumn", c.last_row_last_column),
+        ];
+        for (name, v) in on {
+            if let Some(flag) = v {
+                el.set_attribute(&format!("w:{name}"), Some(ns), Some(flag.format()))
+                    .expect("w:cnfStyle attribute");
+            }
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "cnfStyle" {
+            return Err(unsupported(format!(
+                "expected w:cnfStyle but got <{}>",
+                el.local_name()
+            )));
+        }
+        fn attr(el: &XmlElement, ns: &str, name: &str) -> Option<ST_OnOff> {
+            el.attributes()
+                .find(|a| {
+                    a.local_name().as_ref() == name && a.namespace_name().as_deref() == Some(ns)
+                })
+                .and_then(|a| ST_OnOff::parse(&a.value()).ok())
+        }
+        Ok(Self {
+            first_row: attr(el, expected_ns, "firstRow"),
+            last_row: attr(el, expected_ns, "lastRow"),
+            first_column: attr(el, expected_ns, "firstColumn"),
+            last_column: attr(el, expected_ns, "lastColumn"),
+            odd_v_band: attr(el, expected_ns, "oddVBand"),
+            even_v_band: attr(el, expected_ns, "evenVBand"),
+            odd_h_band: attr(el, expected_ns, "oddHBand"),
+            even_h_band: attr(el, expected_ns, "evenHBand"),
+            first_row_first_column: attr(el, expected_ns, "firstRowFirstColumn"),
+            first_row_last_column: attr(el, expected_ns, "firstRowLastColumn"),
+            last_row_first_column: attr(el, expected_ns, "lastRowFirstColumn"),
+            last_row_last_column: attr(el, expected_ns, "lastRowLastColumn"),
+        })
+    }
+}
+
+/// Cell headers (`w_CT_Headers`), the list of named header bands that identify
+/// a cell (`w:headers` -> `w:header+`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Headers {
+    /// The header names, in declaration order (each `w:header`).
+    headers: Vec<ST_String>,
+}
+
+impl Headers {
+    /// Create an empty list of headers.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The header names, in declaration order.
+    pub fn headers(&self) -> &[ST_String] {
+        &self.headers
+    }
+
+    /// The header names, as a mutable slice.
+    pub fn headers_mut(&mut self) -> &mut Vec<ST_String> {
+        &mut self.headers
+    }
+
+    /// Append a header name.
+    pub fn push(&mut self, name: impl Into<Box<str>>) {
+        self.headers.push(ST_String::new(name));
+    }
+}
+
+impl Headers {
+    fn append(h: &Headers, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for name in &h.headers {
+            let mut e = doc
+                .create_element("w:header", Some(ns.into()))
+                .expect("w:header");
+            e.set_attribute("w:val", Some(ns), Some(name.format()))
+                .expect("w:header val");
+            el.append_child(e).expect("append w:header");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "headers" {
+            return Err(unsupported(format!(
+                "expected w:headers but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut headers = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:headers>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "header" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:header requires w:val"))?;
+                    headers.push(ST_String::new(v));
+                    cursor = child.next_element_sibling();
+                }
+                _ => {
+                    cursor = child.next_element_sibling();
+                }
+            }
+        }
+        Ok(Self { headers })
+    }
+}
+
 /// Table properties (a subset of `w_CT_TblPr`, i.e. a subset of
 /// `w_CT_TblPrBase`).
 ///
@@ -1763,8 +2033,9 @@ impl CellMargins {
 /// were set.
 ///
 /// Fields that are part of `w_CT_TblPrBase` but not yet modelled (e.g.
-/// `tblpPr`, `tblOverlap`, `tblCellSpacing`, `tblLook`, ...)
-/// are accepted (and skipped) when parsing so that valid documents continue
+/// `tblpPr`, `tblOverlap`, `bidiVisual`, `tblStyleRowBandSize`,
+/// `tblStyleColBandSize`, `tblLook`, `tblCaption`, `tblDescription`) are
+/// accepted (and skipped) when parsing so that valid documents continue
 /// to parse.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableProperties {
@@ -1774,6 +2045,8 @@ pub struct TableProperties {
     tbl_w: Option<TblWidth>,
     /// `jc` — the table alignment (justify).
     jc: Option<ST_JcTable>,
+    /// `tblCellSpacing` — the spacing between cells.
+    tbl_cell_spacing: Option<TblWidth>,
     /// `tblInd` — the table indent.
     tbl_ind: Option<TblWidth>,
     /// `tblLayout` — the table layout (fixed or autofit).
@@ -1973,6 +2246,11 @@ impl TableProperties {
         self.jc
     }
 
+    /// The spacing between cells (`w:tblCellSpacing`), if set.
+    pub fn tbl_cell_spacing(&self) -> Option<&TblWidth> {
+        self.tbl_cell_spacing.as_ref()
+    }
+
     /// The table indent (`w:tblInd`), if set.
     pub fn tbl_ind(&self) -> Option<&TblWidth> {
         self.tbl_ind.as_ref()
@@ -1996,6 +2274,11 @@ impl TableProperties {
     /// Set the table alignment, or `None` to clear.
     pub fn set_jc(&mut self, v: Option<ST_JcTable>) {
         self.jc = v;
+    }
+
+    /// Set the cell spacing, or `None` to clear.
+    pub fn set_tbl_cell_spacing(&mut self, v: Option<TblWidth>) {
+        self.tbl_cell_spacing = v;
     }
 
     /// Set the table indent, or `None` to clear.
@@ -2191,6 +2474,7 @@ impl TableProperties {
         let mut tbl_style = None;
         let mut tbl_w = None;
         let mut jc = None;
+        let mut tbl_cell_spacing = None;
         let mut tbl_ind = None;
         let mut tbl_layout = None;
         let mut tbl_borders = None;
@@ -2224,6 +2508,11 @@ impl TableProperties {
                     jc = Some(ST_JcTable::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
+                "tblCellSpacing" => {
+                    let (w, t) = tbl_width_build(&child, expected_ns)?;
+                    tbl_cell_spacing = Some(TblWidth { w, t_type: t });
+                    cursor = child.next_element_sibling();
+                }
                 "tblInd" => {
                     let (w, t) = tbl_width_build(&child, expected_ns)?;
                     tbl_ind = Some(TblWidth { w, t_type: t });
@@ -2249,7 +2538,7 @@ impl TableProperties {
                 }
                 // Other members of `w_CT_TblPrBase` (e.g. `tblpPr`,
                 // `tblOverlap`, `bidiVisual`, `tblStyleRowBandSize`,
-                // `tblStyleColBandSize`, `tblCellSpacing`, `tblLook`,
+                // `tblStyleColBandSize`, `tblLook`,
                 // `tblCaption`, `tblDescription`) and
                 // `tblPrChange`: accepted but not modelled.
                 _ => {
@@ -2261,6 +2550,7 @@ impl TableProperties {
             tbl_style,
             tbl_w,
             jc,
+            tbl_cell_spacing,
             tbl_ind,
             tbl_layout,
             tbl_borders,
@@ -2287,6 +2577,9 @@ impl TableProperties {
             e.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:jc val");
             el.append_child(e).expect("append w:jc");
+        }
+        if let Some(v) = &p.tbl_cell_spacing {
+            append_tbl_width_el(doc, "w:tblCellSpacing", v, el, ns);
         }
         if let Some(v) = &p.tbl_ind {
             append_tbl_width_el(doc, "w:tblInd", v, el, ns);
@@ -2324,11 +2617,13 @@ impl TableProperties {
 /// Cell properties (a subset of `w_CT_TcPr`, i.e. a subset of
 /// `w_CT_TcPrBase`).
 ///
-/// Fields that are part of `w_CT_TcPrBase` but not yet modelled (e.g.
-/// `cnfStyle`, `headers`) are accepted (and skipped) when parsing so that valid
+/// All members of `w_CT_TcPrBase` are modelled. `w_EG_CellMarkupElements` and
+/// `tcPrChange` are accepted (and skipped) when parsing so that valid
 /// documents continue to parse.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableCellProperties {
+    /// `cnfStyle` — style-conflict flags for this cell.
+    cnf_style: Option<CnfStyle>,
     /// `tcW` — the cell width.
     tc_w: Option<TblWidth>,
     /// `gridSpan` — the number of grid columns this cell spans.
@@ -2351,6 +2646,8 @@ pub struct TableCellProperties {
     v_align: Option<ST_VerticalJc>,
     /// `hideMark` — hide the end-of-paragraph marker.
     hide_mark: Option<ST_OnOff>,
+    /// `headers` — the list of named header bands that identify this cell.
+    headers: Option<Headers>,
 }
 impl TableCellProperties {
     /// Create an empty cell-properties set.
@@ -2358,11 +2655,15 @@ impl TableCellProperties {
         Self::default()
     }
 
+    /// The cell-style conflict flags (`w:cnfStyle`), if set.
+    pub fn cnf_style(&self) -> Option<&CnfStyle> {
+        self.cnf_style.as_ref()
+    }
+
     /// The cell width (`w:tcW`), if set.
     pub fn tc_w(&self) -> Option<&TblWidth> {
         self.tc_w.as_ref()
     }
-
     /// The number of grid columns this cell spans (`w:gridSpan`), if set.
     pub fn grid_span(&self) -> Option<u64> {
         self.grid_span.map(|v| v.as_u64())
@@ -2412,6 +2713,16 @@ impl TableCellProperties {
     /// Whether the end-of-paragraph marker is hidden (`w:hideMark`), if set.
     pub fn hide_mark(&self) -> Option<ST_OnOff> {
         self.hide_mark
+    }
+
+    /// The cell's header-band names (`w:headers`), if set.
+    pub fn headers(&self) -> Option<&Headers> {
+        self.headers.as_ref()
+    }
+
+    /// Set the cell-style conflict flags, or `None` to clear.
+    pub fn set_cnf_style(&mut self, v: Option<CnfStyle>) {
+        self.cnf_style = v;
     }
 
     /// Set the cell width, or `None` to clear.
@@ -2469,6 +2780,11 @@ impl TableCellProperties {
     pub fn set_hide_mark(&mut self, v: Option<ST_OnOff>) {
         self.hide_mark = v;
     }
+
+    /// Set the cell's header-band names, or `None` to clear.
+    pub fn set_headers(&mut self, v: Option<Headers>) {
+        self.headers = v;
+    }
 }
 
 impl TableCellProperties {
@@ -2479,6 +2795,7 @@ impl TableCellProperties {
                 el.local_name()
             )));
         }
+        let mut cnf_style = None;
         let mut tc_w = None;
         let mut grid_span = None;
         let mut v_merge = None;
@@ -2490,6 +2807,7 @@ impl TableCellProperties {
         let mut tc_fit_text = None;
         let mut v_align = None;
         let mut hide_mark = None;
+        let mut headers = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -2501,6 +2819,10 @@ impl TableCellProperties {
                 )));
             }
             match local.as_ref() {
+                "cnfStyle" => {
+                    cnf_style = Some(CnfStyle::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "tcW" => {
                     let (w, t) = tbl_width_build(&child, expected_ns)?;
                     tc_w = Some(TblWidth { w, t_type: t });
@@ -2554,7 +2876,10 @@ impl TableCellProperties {
                     hide_mark = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // Other members of `w_CT_TcPrBase` (e.g. `cnfStyle`, `headers`),
+                "headers" => {
+                    headers = Some(Headers::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 // `w_EG_CellMarkupElements`, and `tcPrChange`: accepted but not
                 // modelled.
                 _ => {
@@ -2563,6 +2888,7 @@ impl TableCellProperties {
             }
         }
         Ok(Self {
+            cnf_style,
             tc_w,
             grid_span,
             v_merge,
@@ -2574,6 +2900,7 @@ impl TableCellProperties {
             tc_fit_text,
             v_align,
             hide_mark,
+            headers,
         })
     }
 
@@ -2584,6 +2911,13 @@ impl TableCellProperties {
         ns: &str,
     ) {
         // `w_CT_TcPrBase` is a sequence; emit in declaration order.
+        if let Some(v) = &p.cnf_style {
+            let mut e = doc
+                .create_element("w:cnfStyle", Some(ns.into()))
+                .expect("w:cnfStyle");
+            CnfStyle::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:cnfStyle");
+        }
         if let Some(v) = &p.tc_w {
             append_tbl_width_el(doc, "w:tcW", v, el, ns);
         }
@@ -2661,6 +2995,13 @@ impl TableCellProperties {
             e.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:hideMark val");
             el.append_child(e).expect("append w:hideMark");
+        }
+        if let Some(v) = &p.headers {
+            let mut e = doc
+                .create_element("w:headers", Some(ns.into()))
+                .expect("w:headers");
+            Headers::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:headers");
         }
     }
 }
@@ -2787,12 +3128,13 @@ impl RowHeight {
 /// from the schema so that output is deterministic regardless of the order
 /// properties were set.
 ///
-/// Fields that are part of `w_CT_TrPrBase` but not yet modelled (e.g.
-/// `cnfStyle`, `tblCellSpacing`), together with `ins`, `del`, and
-/// `trPrChange`, are accepted (and skipped) when parsing so that valid
-/// documents continue to parse.
+/// All members of `w_CT_TrPrBase` are modelled. `ins`, `del`, and `trPrChange`
+/// are accepted (and skipped) when parsing so that valid documents continue to
+/// parse.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableRowProperties {
+    /// `cnfStyle` — style-conflict flags for this row.
+    cnf_style: Option<CnfStyle>,
     /// `divId` — the division number.
     div_id: Option<ST_DecimalNumber>,
     /// `gridBefore` — the number of empty grid columns before the row.
@@ -2809,6 +3151,8 @@ pub struct TableRowProperties {
     tr_height: Option<RowHeight>,
     /// `tblHeader` — treat the row as a header, repeated on each page.
     tbl_header: Option<ST_OnOff>,
+    /// `tblCellSpacing` — the spacing between cells for this row.
+    tbl_cell_spacing: Option<TblWidth>,
     /// `jc` — the row alignment (justify).
     jc: Option<ST_JcTable>,
     /// `hidden` — hide the row.
@@ -2821,11 +3165,15 @@ impl TableRowProperties {
         Self::default()
     }
 
+    /// The style-conflict flags (`w:cnfStyle`), if set.
+    pub fn cnf_style(&self) -> Option<&CnfStyle> {
+        self.cnf_style.as_ref()
+    }
+
     /// The division number (`w:divId`), if set.
     pub fn div_id(&self) -> Option<i64> {
         self.div_id.map(|v| v.as_i64())
     }
-
     /// The number of empty grid columns before the row (`w:gridBefore`), if set.
     pub fn grid_before(&self) -> Option<i64> {
         self.grid_before.map(|v| v.as_i64())
@@ -2861,6 +3209,11 @@ impl TableRowProperties {
         self.tbl_header
     }
 
+    /// The cell spacing for this row (`w:tblCellSpacing`), if set.
+    pub fn tbl_cell_spacing(&self) -> Option<&TblWidth> {
+        self.tbl_cell_spacing.as_ref()
+    }
+
     /// The row alignment (`w:jc`), if set.
     pub fn jc(&self) -> Option<ST_JcTable> {
         self.jc
@@ -2869,6 +3222,11 @@ impl TableRowProperties {
     /// Whether the row is hidden (`w:hidden`), if set.
     pub fn hidden(&self) -> Option<ST_OnOff> {
         self.hidden
+    }
+
+    /// Set the style-conflict flags, or `None` to clear.
+    pub fn set_cnf_style(&mut self, v: Option<CnfStyle>) {
+        self.cnf_style = v;
     }
 
     /// Set the division number, or `None` to clear.
@@ -2911,6 +3269,11 @@ impl TableRowProperties {
         self.tbl_header = v;
     }
 
+    /// Set the cell spacing for this row, or `None` to clear.
+    pub fn set_tbl_cell_spacing(&mut self, v: Option<TblWidth>) {
+        self.tbl_cell_spacing = v;
+    }
+
     /// Set the row alignment, or `None` to clear.
     pub fn set_jc(&mut self, v: Option<ST_JcTable>) {
         self.jc = v;
@@ -2926,6 +3289,13 @@ impl TableRowProperties {
     fn append(p: &TableRowProperties, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
         // `w_CT_TrPrBase` is a choice group; emit members in canonical
         // declaration order.
+        if let Some(v) = &p.cnf_style {
+            let mut e = doc
+                .create_element("w:cnfStyle", Some(ns.into()))
+                .expect("w:cnfStyle");
+            CnfStyle::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:cnfStyle");
+        }
         if let Some(v) = p.div_id {
             let mut e = doc
                 .create_element("w:divId", Some(ns.into()))
@@ -2973,8 +3343,11 @@ impl TableRowProperties {
             }
             el.append_child(e).expect("append w:trHeight");
         }
-        if let Some(v) = p.tbl_header {
-            append_onoff_el(doc, "w:tblHeader", &v, el, ns);
+        if let Some(v) = &p.tbl_header {
+            append_onoff_el(doc, "w:tblHeader", v, el, ns);
+        }
+        if let Some(v) = &p.tbl_cell_spacing {
+            append_tbl_width_el(doc, "w:tblCellSpacing", v, el, ns);
         }
         if let Some(v) = p.jc {
             let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
@@ -2994,6 +3367,7 @@ impl TableRowProperties {
                 el.local_name()
             )));
         }
+        let mut cnf_style = None;
         let mut div_id = None;
         let mut grid_before = None;
         let mut grid_after = None;
@@ -3002,6 +3376,7 @@ impl TableRowProperties {
         let mut cant_split = None;
         let mut tr_height = None;
         let mut tbl_header = None;
+        let mut tbl_cell_spacing = None;
         let mut jc = None;
         let mut hidden = None;
         let mut cursor = el.first_element_child();
@@ -3015,6 +3390,10 @@ impl TableRowProperties {
                 )));
             }
             match local.as_ref() {
+                "cnfStyle" => {
+                    cnf_style = Some(CnfStyle::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "divId" => {
                     let v = tbl_width_attr(&child, expected_ns, "val")
                         .ok_or_else(|| unsupported("w:divId requires w:val"))?;
@@ -3061,6 +3440,11 @@ impl TableRowProperties {
                     tbl_header = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "tblCellSpacing" => {
+                    let (w, t) = tbl_width_build(&child, expected_ns)?;
+                    tbl_cell_spacing = Some(TblWidth { w, t_type: t });
+                    cursor = child.next_element_sibling();
+                }
                 "jc" => {
                     let v = tbl_width_attr(&child, expected_ns, "val")
                         .ok_or_else(|| unsupported("w:jc requires w:val"))?;
@@ -3071,15 +3455,14 @@ impl TableRowProperties {
                     hidden = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // Other members of `w_CT_TrPrBase` (e.g. `cnfStyle`,
-                // `tblCellSpacing`), together with `ins`, `del`, and
-                // `trPrChange`: accepted but not modelled.
+                // `ins`, `del`, and `trPrChange`: accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
             }
         }
         Ok(Self {
+            cnf_style,
             div_id,
             grid_before,
             grid_after,
@@ -3088,6 +3471,7 @@ impl TableRowProperties {
             cant_split,
             tr_height,
             tbl_header,
+            tbl_cell_spacing,
             jc,
             hidden,
         })
@@ -5510,5 +5894,91 @@ mod tests {
         for side in [mar.top(), mar.start(), mar.bottom(), mar.end()] {
             assert_eq!(side.expect("side").w().map(|v| v.format()), Some("50%"));
         }
+    }
+
+    #[test]
+    fn cell_cnf_style_and_headers_round_trip_strict() {
+        use crate::ooxml::ST_OnOff;
+        let mut cnf = CnfStyle::new();
+        cnf.set_first_row(Some(ST_OnOff::parse("1").unwrap()));
+        cnf.set_first_column(Some(ST_OnOff::parse("1").unwrap()));
+        cnf.set_first_row_first_column(Some(ST_OnOff::parse("1").unwrap()));
+
+        let mut h = Headers::new();
+        h.push("hdr1");
+        h.push("hdr2");
+
+        let mut cp = TableCellProperties::new();
+        cp.set_cnf_style(Some(cnf));
+        cp.set_headers(Some(h));
+
+        let mut cell = TableCell::text("x");
+        cell.set_properties(Some(cp));
+        let mut row = TableRow::new();
+        row.push_cell(cell);
+        let mut table = Table::new();
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(xml.contains("w:cnfStyle"), "cnfStyle missing: {xml}");
+        assert!(xml.contains("w:firstRow"), "firstRow missing: {xml}");
+        assert!(xml.contains("w:headers"), "headers missing: {xml}");
+        assert!(xml.contains("w:header"), "header missing: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("cnfStyle/headers round-trip")
+        });
+        let cell = &doc2.body().blocks()[0].as_table().expect("table").rows()[0].cells()[0];
+        let c = cell.properties().expect("cell props");
+        let cnf = c.cnf_style().expect("cnfStyle");
+        assert_eq!(cnf.first_row().map(|v| v.as_bool()), Some(true));
+        assert_eq!(cnf.first_column().map(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            cnf.first_row_first_column().map(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(cnf.last_row(), None);
+        let h = c.headers().expect("headers");
+        let vals: Vec<&str> = h.headers().iter().map(|s| s.format()).collect();
+        assert_eq!(vals, vec!["hdr1", "hdr2"]);
+    }
+
+    #[test]
+    fn tbl_cell_spacing_round_trip_strict() {
+        let mut props = TableProperties::new();
+        props.set_tbl_cell_spacing(Some(TblWidth::pct(25)));
+
+        let cell = TableCell::text("cell");
+        let mut row = TableRow::new();
+        row.push_cell(cell);
+        let mut table = Table::new();
+        table.set_properties(Some(props));
+        table.push_row(row);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_block(Block::Table(table));
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("w:tblCellSpacing"),
+            "tblCellSpacing missing: {xml}"
+        );
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("tblCellSpacing round-trip")
+        });
+        let tbl = doc2.body().blocks()[0].as_table().expect("table");
+        let p = tbl.properties().expect("table props");
+        assert_eq!(
+            p.tbl_cell_spacing()
+                .expect("spacing")
+                .w()
+                .map(|v| v.format()),
+            Some("25%")
+        );
     }
 }
