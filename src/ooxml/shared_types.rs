@@ -767,6 +767,474 @@ impl From<ST_VerticalJc> for String {
     }
 }
 
+/// Header or footer reference type (ECMA-376 18.18.42 ST_HdrFtr).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_HdrFtr {
+    /// `even` — even pages.
+    Even,
+    /// `default` — the default header/footer.
+    Default_,
+    /// `first` — the first page.
+    First,
+}
+
+impl ST_HdrFtr {
+    /// Parse an `ST_HdrFtr` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_HdrFtr::*;
+        Ok(match s.trim() {
+            "even" => Even,
+            "default" => Default_,
+            "first" => First,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Even => "even",
+            Self::Default_ => "default",
+            Self::First => "first",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_HdrFtr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_HdrFtr> for String {
+    fn from(v: ST_HdrFtr) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The type of section break (ECMA-376 18.18.136 ST_SectionMark).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_SectionMark {
+    /// `nextPage` — start the section on the next page (default).
+    NextPage,
+    /// `nextColumn` — start the section on the next column.
+    NextColumn,
+    /// `continuous` — continue the section on the next line.
+    Continuous,
+    /// `evenPage` — start the section on the next even page.
+    EvenPage,
+    /// `oddPage` — start the section on the next odd page.
+    OddPage,
+}
+
+impl ST_SectionMark {
+    /// Parse an `ST_SectionMark` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_SectionMark::*;
+        Ok(match s.trim() {
+            "nextPage" => NextPage,
+            "nextColumn" => NextColumn,
+            "continuous" => Continuous,
+            "evenPage" => EvenPage,
+            "oddPage" => OddPage,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::NextPage => "nextPage",
+            Self::NextColumn => "nextColumn",
+            Self::Continuous => "continuous",
+            Self::EvenPage => "evenPage",
+            Self::OddPage => "oddPage",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_SectionMark {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_SectionMark> for String {
+    fn from(v: ST_SectionMark) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Page orientation (ECMA-376 18.18.102 ST_PageOrientation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_PageOrientation {
+    /// `portrait`.
+    Portrait,
+    /// `landscape`.
+    Landscape,
+}
+
+impl ST_PageOrientation {
+    /// Parse an `ST_PageOrientation` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_PageOrientation::*;
+        Ok(match s.trim() {
+            "portrait" => Portrait,
+            "landscape" => Landscape,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Portrait => "portrait",
+            Self::Landscape => "landscape",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_PageOrientation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_PageOrientation> for String {
+    fn from(v: ST_PageOrientation) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Document content grid type (ECMA-376 18.18.32 ST_DocGrid).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_DocGrid {
+    /// `default` — no snap-to-grid.
+    Default_,
+    /// `lines` — snap paragraph lines to the grid.
+    Lines,
+    /// `linesAndChars` — snap lines and characters to the grid.
+    LinesAndChars,
+    /// `snapToChars` — snap the first line of text to the grid.
+    SnapToChars,
+}
+
+impl ST_DocGrid {
+    /// Parse an `ST_DocGrid` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_DocGrid::*;
+        Ok(match s.trim() {
+            "default" => Default_,
+            "lines" => Lines,
+            "linesAndChars" => LinesAndChars,
+            "snapToChars" => SnapToChars,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Default_ => "default",
+            Self::Lines => "lines",
+            Self::LinesAndChars => "linesAndChars",
+            Self::SnapToChars => "snapToChars",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_DocGrid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_DocGrid> for String {
+    fn from(v: ST_DocGrid) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Where line numbering restarts (ECMA-376 18.18.65 ST_LineNumberRestart).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_LineNumberRestart {
+    /// `newPage` — restart on every new page (default).
+    NewPage,
+    /// `newSection` — restart on every new section.
+    NewSection,
+    /// `continuous` — line numbering is continuous throughout the document.
+    Continuous,
+}
+
+impl ST_LineNumberRestart {
+    /// Parse an `ST_LineNumberRestart` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_LineNumberRestart::*;
+        Ok(match s.trim() {
+            "newPage" => NewPage,
+            "newSection" => NewSection,
+            "continuous" => Continuous,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::NewPage => "newPage",
+            Self::NewSection => "newSection",
+            Self::Continuous => "continuous",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_LineNumberRestart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_LineNumberRestart> for String {
+    fn from(v: ST_LineNumberRestart) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Number format for page numbers (ECMA-376 18.18.101 ST_NumberFormat).
+///
+/// The specification defines an open (extensible) set of 40 well-known formats
+/// plus an application-defined `custom` value. Because the set is open, the
+/// value is stored verbatim so that serialization returns the exact literal
+/// that was parsed; the boundary (RELAX NG / XSD validation) enforces the set.
+/// The most common presets are exposed as associated constants.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ST_NumberFormat(Box<str>);
+
+impl ST_NumberFormat {
+    /// `decimal` (e.g. `1`, `2`, ...), the default number format.
+    pub const DECIMAL: &'static str = "decimal";
+    /// `upperRoman` (e.g. `I`, `II`, ...).
+    pub const UPPER_ROMAN: &'static str = "upperRoman";
+    /// `lowerRoman` (e.g. `i`, `ii`, ...).
+    pub const LOWER_ROMAN: &'static str = "lowerRoman";
+    /// `upperLetter` (e.g. `A`, `B`, ...).
+    pub const UPPER_LETTER: &'static str = "upperLetter";
+    /// `lowerLetter` (e.g. `a`, `b`, ...).
+    pub const LOWER_LETTER: &'static str = "lowerLetter";
+    /// `ordinalText` (e.g. `first`, `second`, ...).
+    pub const ORDINAL_TEXT: &'static str = "ordinalText";
+    /// `cardinalText` (e.g. `one`, `two`, ...).
+    pub const CARDINAL_TEXT: &'static str = "cardinalText";
+
+    /// Create an `ST_NumberFormat` value.
+    pub fn new(s: impl Into<Box<str>>) -> Self {
+        Self(s.into())
+    }
+
+    /// The literal form of this value.
+    pub fn format(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for ST_NumberFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<ST_NumberFormat> for String {
+    fn from(v: ST_NumberFormat) -> Self {
+        v.0.into_string()
+    }
+}
+
+impl From<&str> for ST_NumberFormat {
+    fn from(v: &str) -> Self {
+        Self(v.into())
+    }
+}
+
+/// Chapter separator (ECMA-376 18.18.23 ST_ChapterSep).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_ChapterSep {
+    /// `hyphen` — a hyphen-minus (`-`), the default separator.
+    Hyphen,
+    /// `period` — a full stop (`.`).
+    Period,
+    /// `colon` — a colon (`:`).
+    Colon,
+    /// `emDash` — an em dash (`—`).
+    EmDash,
+    /// `enDash` — an en dash (`–`).
+    EnDash,
+}
+
+impl ST_ChapterSep {
+    /// Parse an `ST_ChapterSep` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_ChapterSep::*;
+        Ok(match s.trim() {
+            "hyphen" => Hyphen,
+            "period" => Period,
+            "colon" => Colon,
+            "emDash" => EmDash,
+            "enDash" => EnDash,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Hyphen => "hyphen",
+            Self::Period => "period",
+            Self::Colon => "colon",
+            Self::EmDash => "emDash",
+            Self::EnDash => "enDash",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_ChapterSep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_ChapterSep> for String {
+    fn from(v: ST_ChapterSep) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Page-border z-order (ECMA-376 18.18.105 ST_PageBorderZOrder).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_PageBorderZOrder {
+    /// `front` — the border is drawn in front of the text (default).
+    Front,
+    /// `back` — the border is drawn behind the text.
+    Back,
+}
+
+impl ST_PageBorderZOrder {
+    /// Parse an `ST_PageBorderZOrder` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_PageBorderZOrder::*;
+        Ok(match s.trim() {
+            "front" => Front,
+            "back" => Back,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Front => "front",
+            Self::Back => "back",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_PageBorderZOrder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_PageBorderZOrder> for String {
+    fn from(v: ST_PageBorderZOrder) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Pages on which a page border is drawn (ECMA-376 18.18.104 ST_PageBorderDisplay).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_PageBorderDisplay {
+    /// `allPages` — all pages of the section (default).
+    AllPages,
+    /// `firstPage` — only the first page of the section.
+    FirstPage,
+    /// `notFirstPage` — all pages except the first page of the section.
+    NotFirstPage,
+}
+
+impl ST_PageBorderDisplay {
+    /// Parse an `ST_PageBorderDisplay` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_PageBorderDisplay::*;
+        Ok(match s.trim() {
+            "allPages" => AllPages,
+            "firstPage" => FirstPage,
+            "notFirstPage" => NotFirstPage,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::AllPages => "allPages",
+            Self::FirstPage => "firstPage",
+            Self::NotFirstPage => "notFirstPage",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_PageBorderDisplay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_PageBorderDisplay> for String {
+    fn from(v: ST_PageBorderDisplay) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Reference frame for a page border (ECMA-376 18.18.106 ST_PageBorderOffset).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_PageBorderOffset {
+    /// `page` — measured from the edge of the page.
+    Page,
+    /// `text` — measured from the edge of the text (default).
+    Text,
+}
+
+impl ST_PageBorderOffset {
+    /// Parse an `ST_PageBorderOffset` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_PageBorderOffset::*;
+        Ok(match s.trim() {
+            "page" => Page,
+            "text" => Text,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Page => "page",
+            Self::Text => "text",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_PageBorderOffset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_PageBorderOffset> for String {
+    fn from(v: ST_PageBorderOffset) -> Self {
+        v.format().to_string()
+    }
+}
+
 /// Rule interpreting a table-row height (ECMA-376 18.18.53 ST_HeightRule).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_HeightRule {
@@ -1945,5 +2413,139 @@ mod tests {
         check!(ST_Shd, "", false);
         assert_eq!(ST_Border::new("single").format(), "single");
         assert_eq!(ST_Shd::new("solid").format(), "solid");
+    }
+
+    #[test]
+    fn page_orientation() {
+        check!(ST_PageOrientation, "portrait", true);
+        check!(ST_PageOrientation, "landscape", true);
+        check!(ST_PageOrientation, "Portrait", false);
+        check!(ST_PageOrientation, "wide", false);
+        check!(ST_PageOrientation, "", false);
+    }
+
+    #[test]
+    fn section_mark() {
+        for (v, expect) in [
+            ("nextPage", ST_SectionMark::NextPage),
+            ("nextColumn", ST_SectionMark::NextColumn),
+            ("continuous", ST_SectionMark::Continuous),
+            ("evenPage", ST_SectionMark::EvenPage),
+            ("oddPage", ST_SectionMark::OddPage),
+        ] {
+            let got = ST_SectionMark::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_SectionMark::parse("nextPageX").is_err());
+        assert!(ST_SectionMark::parse("").is_err());
+    }
+
+    #[test]
+    fn doc_grid() {
+        for (v, expect) in [
+            ("default", ST_DocGrid::Default_),
+            ("lines", ST_DocGrid::Lines),
+            ("linesAndChars", ST_DocGrid::LinesAndChars),
+            ("snapToChars", ST_DocGrid::SnapToChars),
+        ] {
+            let got = ST_DocGrid::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_DocGrid::parse("gridless").is_err());
+        assert!(ST_DocGrid::parse("").is_err());
+    }
+
+    #[test]
+    fn line_number_restart() {
+        for (v, expect) in [
+            ("newPage", ST_LineNumberRestart::NewPage),
+            ("newSection", ST_LineNumberRestart::NewSection),
+            ("continuous", ST_LineNumberRestart::Continuous),
+        ] {
+            let got = ST_LineNumberRestart::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_LineNumberRestart::parse("newChapter").is_err());
+        assert!(ST_LineNumberRestart::parse("").is_err());
+    }
+
+    #[test]
+    fn chapter_sep() {
+        for (v, expect) in [
+            ("hyphen", ST_ChapterSep::Hyphen),
+            ("period", ST_ChapterSep::Period),
+            ("colon", ST_ChapterSep::Colon),
+            ("emDash", ST_ChapterSep::EmDash),
+            ("enDash", ST_ChapterSep::EnDash),
+        ] {
+            let got = ST_ChapterSep::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_ChapterSep::parse("dash").is_err());
+        assert!(ST_ChapterSep::parse("").is_err());
+    }
+
+    #[test]
+    fn page_border_zorder_display_offset() {
+        for (v, expect) in [
+            ("front", ST_PageBorderZOrder::Front),
+            ("back", ST_PageBorderZOrder::Back),
+        ] {
+            let got = ST_PageBorderZOrder::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_PageBorderZOrder::parse("center").is_err());
+
+        for (v, expect) in [
+            ("allPages", ST_PageBorderDisplay::AllPages),
+            ("firstPage", ST_PageBorderDisplay::FirstPage),
+            ("notFirstPage", ST_PageBorderDisplay::NotFirstPage),
+        ] {
+            let got = ST_PageBorderDisplay::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_PageBorderDisplay::parse("everyPage").is_err());
+
+        for (v, expect) in [
+            ("page", ST_PageBorderOffset::Page),
+            ("text", ST_PageBorderOffset::Text),
+        ] {
+            let got = ST_PageBorderOffset::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_PageBorderOffset::parse("margin").is_err());
+    }
+
+    #[test]
+    fn hdr_ftr() {
+        for (v, expect) in [
+            ("even", ST_HdrFtr::Even),
+            ("default", ST_HdrFtr::Default_),
+            ("first", ST_HdrFtr::First),
+        ] {
+            let got = ST_HdrFtr::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_HdrFtr::parse("both").is_err());
+    }
+
+    #[test]
+    fn number_format() {
+        // `ST_NumberFormat` is a verbatim string (open set), so any non-empty
+        // string round-trips.
+        let fmt = ST_NumberFormat::new("upperRoman");
+        assert_eq!(fmt.format(), "upperRoman");
+        let via_new = ST_NumberFormat::new(ST_NumberFormat::UPPER_ROMAN);
+        assert_eq!(via_new.format(), "upperRoman");
+        assert_eq!(fmt, via_new);
+        assert_eq!(String::from(ST_NumberFormat::new("decimal")), "decimal");
     }
 }

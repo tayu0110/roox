@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! w:document            -> Document
-//!   w:body              -> Body            (Vec<Block>)
+//!   w:body              -> Body            (Vec<Block>, Option<SectionProperties>)
 //!     w:p*              -> Block::Paragraph(Paragraph)
 //!        w:pPr?         -> Option<ParagraphProperties>
 //!                                (pStyle, keepNext, keepLines,
@@ -34,6 +34,12 @@
 //!           w:tcPr?      -> Option<TableCellProperties>
 //!                                 (tcW, gridSpan, vMerge, vAlign)
 //!           w:p/w:tbl+   -> Vec<Block>
+//!     w:sectPr?         -> Option<SectionProperties>   (footnotePr, endnotePr,
+//!                                                       type, pgSz, pgMar, paperSrc,
+//!                                                       pgBorders, lnNumType,
+//!                                                       pgNumType, cols, formProt,
+//!                                                       vAlign, noEndnote, titlePg,
+//!                                                       docGrid)
 //! ```
 //!
 //! Both conformance classes are supported. The conformance is carried on the
@@ -56,11 +62,13 @@ use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
-    ST_Border, ST_DecimalNumber, ST_HeightRule, ST_HexColor, ST_Highlight, ST_HpsMeasure, ST_Jc,
-    ST_JcTable, ST_Lang, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_OnOff, ST_Shd,
-    ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType,
-    ST_TextDirection, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun,
-    ST_VerticalJc,
+    ST_Border, ST_ChapterSep, ST_DecimalNumber, ST_DocGrid, ST_HeightRule, ST_HexColor,
+    ST_Highlight, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LineNumberRestart,
+    ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat, ST_OnOff,
+    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
+    ST_SectionMark, ST_Shd, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String,
+    ST_TblLayoutType, ST_TblWidthType, ST_TextDirection, ST_TwipsMeasure, ST_Underline,
+    ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
 };
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
@@ -2024,6 +2032,1613 @@ impl Headers {
     }
 }
 
+// -- Section properties types ------------------------------------------------
+//
+// The section-properties types below model `w_CT_SectPrBase` and its
+// sub-elements. They share the naming and access conventions used by the rest
+// of the WordprocessingML types: each field is an `Option`, the getter method
+// is named after the field (with underscores replaced by the type name), and
+// the builder/appender methods are `build` and `append`.
+
+/// Page size (`w_CT_PageSz`): `w:pgSz` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageSize {
+    /// `w:w` — the width of the page.
+    w: Option<ST_TwipsMeasure>,
+    /// `w:h` — the height of the page.
+    h: Option<ST_TwipsMeasure>,
+    /// `w:orient` — the orientation of the page.
+    orient: Option<ST_PageOrientation>,
+    /// `w:code` — the paper code.
+    code: Option<ST_DecimalNumber>,
+}
+
+impl PageSize {
+    /// Create a `PageSize`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The width, if set.
+    pub fn w(&self) -> Option<&ST_TwipsMeasure> {
+        self.w.as_ref()
+    }
+
+    /// The height, if set.
+    pub fn h(&self) -> Option<&ST_TwipsMeasure> {
+        self.h.as_ref()
+    }
+
+    /// The orientation, if set.
+    pub fn orient(&self) -> Option<ST_PageOrientation> {
+        self.orient
+    }
+
+    /// The paper code, if set.
+    pub fn code(&self) -> Option<ST_DecimalNumber> {
+        self.code
+    }
+
+    /// Set the width.
+    pub fn set_w(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.w = v.map(Into::into);
+    }
+
+    /// Set the height.
+    pub fn set_h(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.h = v.map(Into::into);
+    }
+
+    /// Set the orientation.
+    pub fn set_orient(&mut self, v: Option<ST_PageOrientation>) {
+        self.orient = v;
+    }
+
+    /// Set the paper code.
+    pub fn set_code(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.code = v.map(Into::into);
+    }
+}
+
+impl PageSize {
+    fn append(s: &PageSize, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &s.w {
+            el.set_attribute("w:w", Some(ns), Some(v.format()))
+                .expect("w:w");
+        }
+        if let Some(v) = &s.h {
+            el.set_attribute("w:h", Some(ns), Some(v.format()))
+                .expect("w:h");
+        }
+        if let Some(v) = s.orient {
+            el.set_attribute("w:orient", Some(ns), Some(v.format()))
+                .expect("w:orient");
+        }
+        if let Some(v) = s.code {
+            let val = v.to_string();
+            el.set_attribute("w:code", Some(ns), Some(&val))
+                .expect("w:code");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let w = tbl_width_attr(el, expected_ns, "w")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let h = tbl_width_attr(el, expected_ns, "h")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let orient = tbl_width_attr(el, expected_ns, "orient")
+            .map(|v| ST_PageOrientation::parse(&v))
+            .transpose()?;
+        let code = tbl_width_attr(el, expected_ns, "code")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        Ok(Self { w, h, orient, code })
+    }
+}
+
+/// Page margins (`w_CT_PageMar`): `w:pgMar` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageMargins {
+    /// `w:top` — the top margin.
+    top: Option<ST_SignedTwipsMeasure>,
+    /// `w:right` — the right margin.
+    right: Option<ST_TwipsMeasure>,
+    /// `w:bottom` — the bottom margin.
+    bottom: Option<ST_SignedTwipsMeasure>,
+    /// `w:left` — the left margin.
+    left: Option<ST_TwipsMeasure>,
+    /// `w:header` — the header distance from the page edge.
+    header: Option<ST_TwipsMeasure>,
+    /// `w:footer` — the footer distance from the page edge.
+    footer: Option<ST_TwipsMeasure>,
+    /// `w:gutter` — the gutter.
+    gutter: Option<ST_TwipsMeasure>,
+}
+
+impl PageMargins {
+    /// Create a `PageMargins`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The top margin, if set.
+    pub fn top(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.top.as_ref()
+    }
+
+    /// The right margin, if set.
+    pub fn right(&self) -> Option<&ST_TwipsMeasure> {
+        self.right.as_ref()
+    }
+
+    /// The bottom margin, if set.
+    pub fn bottom(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.bottom.as_ref()
+    }
+
+    /// The left margin, if set.
+    pub fn left(&self) -> Option<&ST_TwipsMeasure> {
+        self.left.as_ref()
+    }
+
+    /// The header distance, if set.
+    pub fn header(&self) -> Option<&ST_TwipsMeasure> {
+        self.header.as_ref()
+    }
+
+    /// The footer distance, if set.
+    pub fn footer(&self) -> Option<&ST_TwipsMeasure> {
+        self.footer.as_ref()
+    }
+
+    /// The gutter, if set.
+    pub fn gutter(&self) -> Option<&ST_TwipsMeasure> {
+        self.gutter.as_ref()
+    }
+
+    /// Set the top margin.
+    pub fn set_top(&mut self, v: Option<impl Into<ST_SignedTwipsMeasure>>) {
+        self.top = v.map(Into::into);
+    }
+
+    /// Set the right margin.
+    pub fn set_right(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.right = v.map(Into::into);
+    }
+
+    /// Set the bottom margin.
+    pub fn set_bottom(&mut self, v: Option<impl Into<ST_SignedTwipsMeasure>>) {
+        self.bottom = v.map(Into::into);
+    }
+
+    /// Set the left margin.
+    pub fn set_left(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.left = v.map(Into::into);
+    }
+
+    /// Set the header distance.
+    pub fn set_header(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.header = v.map(Into::into);
+    }
+
+    /// Set the footer distance.
+    pub fn set_footer(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.footer = v.map(Into::into);
+    }
+
+    /// Set the gutter.
+    pub fn set_gutter(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.gutter = v.map(Into::into);
+    }
+}
+
+impl PageMargins {
+    fn append(s: &PageMargins, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &s.top {
+            el.set_attribute("w:top", Some(ns), Some(v.format()))
+                .expect("w:top");
+        }
+        if let Some(v) = &s.right {
+            el.set_attribute("w:right", Some(ns), Some(v.format()))
+                .expect("w:right");
+        }
+        if let Some(v) = &s.bottom {
+            el.set_attribute("w:bottom", Some(ns), Some(v.format()))
+                .expect("w:bottom");
+        }
+        if let Some(v) = &s.left {
+            el.set_attribute("w:left", Some(ns), Some(v.format()))
+                .expect("w:left");
+        }
+        if let Some(v) = &s.header {
+            el.set_attribute("w:header", Some(ns), Some(v.format()))
+                .expect("w:header");
+        }
+        if let Some(v) = &s.footer {
+            el.set_attribute("w:footer", Some(ns), Some(v.format()))
+                .expect("w:footer");
+        }
+        if let Some(v) = &s.gutter {
+            el.set_attribute("w:gutter", Some(ns), Some(v.format()))
+                .expect("w:gutter");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let top = tbl_width_attr(el, expected_ns, "top")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        let right = tbl_width_attr(el, expected_ns, "right")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let bottom = tbl_width_attr(el, expected_ns, "bottom")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        let left = tbl_width_attr(el, expected_ns, "left")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let header = tbl_width_attr(el, expected_ns, "header")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let footer = tbl_width_attr(el, expected_ns, "footer")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let gutter = tbl_width_attr(el, expected_ns, "gutter")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            top,
+            right,
+            bottom,
+            left,
+            header,
+            footer,
+            gutter,
+        })
+    }
+}
+
+/// Paper source (`w_CT_PaperSource`): `w:paperSrc` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PaperSource {
+    /// `w:first` — the paper source for the first page.
+    first: Option<ST_DecimalNumber>,
+    /// `w:other` — the paper source for the other pages.
+    other: Option<ST_DecimalNumber>,
+}
+
+impl PaperSource {
+    /// Create a `PaperSource`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The paper source for the first page, if set.
+    pub fn first(&self) -> Option<ST_DecimalNumber> {
+        self.first
+    }
+
+    /// The paper source for the other pages, if set.
+    pub fn other(&self) -> Option<ST_DecimalNumber> {
+        self.other
+    }
+
+    /// Set the paper source for the first page.
+    pub fn set_first(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.first = v.map(Into::into);
+    }
+
+    /// Set the paper source for the other pages.
+    pub fn set_other(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.other = v.map(Into::into);
+    }
+}
+
+impl PaperSource {
+    fn append(s: &PaperSource, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = s.first {
+            let val = v.to_string();
+            el.set_attribute("w:first", Some(ns), Some(&val))
+                .expect("w:first");
+        }
+        if let Some(v) = s.other {
+            let val = v.to_string();
+            el.set_attribute("w:other", Some(ns), Some(&val))
+                .expect("w:other");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let first = tbl_width_attr(el, expected_ns, "first")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let other = tbl_width_attr(el, expected_ns, "other")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        Ok(Self { first, other })
+    }
+}
+
+/// Page borders (`w_CT_PageBorders`): `w:pgBorders` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageBorders {
+    /// `w:zOrder` — the z-order of the page border.
+    z_order: Option<ST_PageBorderZOrder>,
+    /// `w:display` — the pages on which the border is drawn.
+    display: Option<ST_PageBorderDisplay>,
+    /// `w:offsetFrom` — the reference frame for the border.
+    offset_from: Option<ST_PageBorderOffset>,
+    /// `w:top` — the top edge border.
+    top: Option<Border>,
+    /// `w:left` — the left edge border.
+    left: Option<Border>,
+    /// `w:bottom` — the bottom edge border.
+    bottom: Option<Border>,
+    /// `w:right` — the right edge border.
+    right: Option<Border>,
+}
+
+impl PageBorders {
+    /// Create a `PageBorders`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The z-order, if set.
+    pub fn z_order(&self) -> Option<ST_PageBorderZOrder> {
+        self.z_order
+    }
+
+    /// The display setting, if set.
+    pub fn display(&self) -> Option<ST_PageBorderDisplay> {
+        self.display
+    }
+
+    /// The offset reference frame, if set.
+    pub fn offset_from(&self) -> Option<ST_PageBorderOffset> {
+        self.offset_from
+    }
+
+    /// The top border, if set.
+    pub fn top(&self) -> Option<&Border> {
+        self.top.as_ref()
+    }
+
+    /// The left border, if set.
+    pub fn left(&self) -> Option<&Border> {
+        self.left.as_ref()
+    }
+
+    /// The bottom border, if set.
+    pub fn bottom(&self) -> Option<&Border> {
+        self.bottom.as_ref()
+    }
+
+    /// The right border, if set.
+    pub fn right(&self) -> Option<&Border> {
+        self.right.as_ref()
+    }
+
+    /// Set the z-order.
+    pub fn set_z_order(&mut self, v: Option<ST_PageBorderZOrder>) {
+        self.z_order = v;
+    }
+
+    /// Set the display setting.
+    pub fn set_display(&mut self, v: Option<ST_PageBorderDisplay>) {
+        self.display = v;
+    }
+
+    /// Set the offset reference frame.
+    pub fn set_offset_from(&mut self, v: Option<ST_PageBorderOffset>) {
+        self.offset_from = v;
+    }
+
+    /// Set the top border.
+    pub fn set_top(&mut self, v: Option<Border>) {
+        self.top = v;
+    }
+
+    /// Set the left border.
+    pub fn set_left(&mut self, v: Option<Border>) {
+        self.left = v;
+    }
+
+    /// Set the bottom border.
+    pub fn set_bottom(&mut self, v: Option<Border>) {
+        self.bottom = v;
+    }
+
+    /// Set the right border.
+    pub fn set_right(&mut self, v: Option<Border>) {
+        self.right = v;
+    }
+}
+
+impl PageBorders {
+    fn append(b: &PageBorders, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = b.z_order {
+            el.set_attribute("w:zOrder", Some(ns), Some(v.format()))
+                .expect("w:zOrder");
+        }
+        if let Some(v) = b.display {
+            el.set_attribute("w:display", Some(ns), Some(v.format()))
+                .expect("w:display");
+        }
+        if let Some(v) = b.offset_from {
+            el.set_attribute("w:offsetFrom", Some(ns), Some(v.format()))
+                .expect("w:offsetFrom");
+        }
+        let sides: [(&str, Option<&Border>); 4] = [
+            ("top", b.top.as_ref()),
+            ("left", b.left.as_ref()),
+            ("bottom", b.bottom.as_ref()),
+            ("right", b.right.as_ref()),
+        ];
+        for (name, v) in sides {
+            if let Some(border) = v {
+                let mut e = doc
+                    .create_element(format!("w:{name}"), Some(ns.into()))
+                    .expect("page border child");
+                Border::append(border, &mut e, ns);
+                el.append_child(e).expect("append child");
+            }
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let z_order = tbl_width_attr(el, expected_ns, "zOrder")
+            .map(|v| ST_PageBorderZOrder::parse(&v))
+            .transpose()?;
+        let display = tbl_width_attr(el, expected_ns, "display")
+            .map(|v| ST_PageBorderDisplay::parse(&v))
+            .transpose()?;
+        let offset_from = tbl_width_attr(el, expected_ns, "offsetFrom")
+            .map(|v| ST_PageBorderOffset::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            z_order,
+            display,
+            offset_from,
+            top: read_border_child(el, expected_ns, "top").transpose()?,
+            left: read_border_child(el, expected_ns, "left").transpose()?,
+            bottom: read_border_child(el, expected_ns, "bottom").transpose()?,
+            right: read_border_child(el, expected_ns, "right").transpose()?,
+        })
+    }
+}
+
+/// A single column definition within `w:cols` (`w_CT_Column`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Column {
+    /// `w:w` — the column width.
+    w: Option<ST_TwipsMeasure>,
+    /// `w:space` — the spacing to the next column.
+    space: Option<ST_TwipsMeasure>,
+}
+
+impl Column {
+    /// Create a column with the given width.
+    pub fn with_width(w: impl Into<ST_TwipsMeasure>) -> Self {
+        Self {
+            w: Some(w.into()),
+            space: None,
+        }
+    }
+
+    /// The column width, if set.
+    pub fn w(&self) -> Option<&ST_TwipsMeasure> {
+        self.w.as_ref()
+    }
+
+    /// The spacing to the next column, if set.
+    pub fn space(&self) -> Option<&ST_TwipsMeasure> {
+        self.space.as_ref()
+    }
+
+    /// Set the column width.
+    pub fn set_w(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.w = v.map(Into::into);
+    }
+
+    /// Set the spacing to the next column.
+    pub fn set_space(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.space = v.map(Into::into);
+    }
+}
+
+impl Column {
+    fn append(c: &Column, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &c.w {
+            el.set_attribute("w:w", Some(ns), Some(v.format()))
+                .expect("w:w");
+        }
+        if let Some(v) = &c.space {
+            el.set_attribute("w:space", Some(ns), Some(v.format()))
+                .expect("w:space");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let w = tbl_width_attr(el, expected_ns, "w")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let space = tbl_width_attr(el, expected_ns, "space")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        Ok(Self { w, space })
+    }
+}
+
+/// Columns (`w_CT_Columns`): `w:cols` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Columns {
+    /// `w:equalWidth` — true when all columns have the same width.
+    equal_width: Option<ST_OnOff>,
+    /// `w:space` — the spacing between columns (default 720 twips).
+    space: Option<ST_TwipsMeasure>,
+    /// `w:num` — the approximate number of columns (default 1).
+    num: Option<ST_DecimalNumber>,
+    /// `w:sep` — true when the columns are separated by a line.
+    sep: Option<ST_OnOff>,
+    /// `w:col` — the individual column definitions, in order.
+    cols: Vec<Column>,
+}
+
+impl Columns {
+    /// Create a `Columns`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The equalWidth flag, if set.
+    pub fn equal_width(&self) -> Option<ST_OnOff> {
+        self.equal_width
+    }
+
+    /// The column spacing, if set.
+    pub fn space(&self) -> Option<&ST_TwipsMeasure> {
+        self.space.as_ref()
+    }
+
+    /// The approximate number of columns, if set.
+    pub fn num(&self) -> Option<ST_DecimalNumber> {
+        self.num
+    }
+
+    /// The sep flag, if set.
+    pub fn sep(&self) -> Option<ST_OnOff> {
+        self.sep
+    }
+
+    /// The column definitions, in order.
+    pub fn cols(&self) -> &[Column] {
+        &self.cols
+    }
+
+    /// The column definitions, as a mutable slice.
+    pub fn cols_mut(&mut self) -> &mut Vec<Column> {
+        &mut self.cols
+    }
+
+    /// Append a column definition.
+    pub fn push_col(&mut self, c: Column) {
+        self.cols.push(c);
+    }
+
+    /// Set the equalWidth flag.
+    pub fn set_equal_width(&mut self, v: Option<ST_OnOff>) {
+        self.equal_width = v;
+    }
+
+    /// Set the column spacing.
+    pub fn set_space(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.space = v.map(Into::into);
+    }
+
+    /// Set the approximate number of columns.
+    pub fn set_num(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.num = v.map(Into::into);
+    }
+
+    /// Set the sep flag.
+    pub fn set_sep(&mut self, v: Option<ST_OnOff>) {
+        self.sep = v;
+    }
+}
+
+impl Columns {
+    fn append(c: &Columns, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = c.equal_width {
+            el.set_attribute("w:equalWidth", Some(ns), Some(v.format()))
+                .expect("w:equalWidth");
+        }
+        if let Some(v) = &c.space {
+            el.set_attribute("w:space", Some(ns), Some(v.format()))
+                .expect("w:space");
+        }
+        if let Some(v) = c.num {
+            let val = v.to_string();
+            el.set_attribute("w:num", Some(ns), Some(&val))
+                .expect("w:num");
+        }
+        if let Some(v) = c.sep {
+            el.set_attribute("w:sep", Some(ns), Some(v.format()))
+                .expect("w:sep");
+        }
+        for col in &c.cols {
+            let mut e = doc.create_element("w:col", Some(ns.into())).expect("w:col");
+            Column::append(col, &mut e, ns);
+            el.append_child(e).expect("append w:col");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let equal_width = tbl_width_attr(el, expected_ns, "equalWidth")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let space = tbl_width_attr(el, expected_ns, "space")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let num = tbl_width_attr(el, expected_ns, "num")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let sep = tbl_width_attr(el, expected_ns, "sep")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let mut cols = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:cols>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "col" => {
+                    cols.push(Column::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "col element <{other}> is not supported"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            equal_width,
+            space,
+            num,
+            sep,
+            cols,
+        })
+    }
+}
+
+/// Line-numbering properties (`w_CT_LineNumber`): `w:lnNumType` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LineNumberType {
+    /// `w:countBy` — number of lines between line numbers.
+    count_by: Option<ST_DecimalNumber>,
+    /// `w:start` — the starting line number.
+    start: Option<ST_DecimalNumber>,
+    /// `w:distance` — the distance from the line of text (twips).
+    distance: Option<ST_TwipsMeasure>,
+    /// `w:restart` — when line numbering restarts.
+    restart: Option<ST_LineNumberRestart>,
+}
+
+impl LineNumberType {
+    /// Create a `LineNumberType`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The number of lines between line numbers, if set.
+    pub fn count_by(&self) -> Option<ST_DecimalNumber> {
+        self.count_by
+    }
+
+    /// The starting line number, if set.
+    pub fn start(&self) -> Option<ST_DecimalNumber> {
+        self.start
+    }
+
+    /// The distance from the line of text, if set.
+    pub fn distance(&self) -> Option<&ST_TwipsMeasure> {
+        self.distance.as_ref()
+    }
+
+    /// The restart rule, if set.
+    pub fn restart(&self) -> Option<ST_LineNumberRestart> {
+        self.restart
+    }
+
+    /// Set the number of lines between line numbers.
+    pub fn set_count_by(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.count_by = v.map(Into::into);
+    }
+
+    /// Set the starting line number.
+    pub fn set_start(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.start = v.map(Into::into);
+    }
+
+    /// Set the distance from the line of text.
+    pub fn set_distance(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.distance = v.map(Into::into);
+    }
+
+    /// Set the restart rule.
+    pub fn set_restart(&mut self, v: Option<ST_LineNumberRestart>) {
+        self.restart = v;
+    }
+}
+
+impl LineNumberType {
+    fn append(s: &LineNumberType, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = s.count_by {
+            let val = v.to_string();
+            el.set_attribute("w:countBy", Some(ns), Some(&val))
+                .expect("w:countBy");
+        }
+        if let Some(v) = s.start {
+            let val = v.to_string();
+            el.set_attribute("w:start", Some(ns), Some(&val))
+                .expect("w:start");
+        }
+        if let Some(v) = &s.distance {
+            el.set_attribute("w:distance", Some(ns), Some(v.format()))
+                .expect("w:distance");
+        }
+        if let Some(v) = s.restart {
+            el.set_attribute("w:restart", Some(ns), Some(v.format()))
+                .expect("w:restart");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let count_by = tbl_width_attr(el, expected_ns, "countBy")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let start = tbl_width_attr(el, expected_ns, "start")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let distance = tbl_width_attr(el, expected_ns, "distance")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let restart = tbl_width_attr(el, expected_ns, "restart")
+            .map(|v| ST_LineNumberRestart::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            count_by,
+            start,
+            distance,
+            restart,
+        })
+    }
+}
+
+/// Page-numbering properties (`w_CT_PageNumber`): `w:pgNumType` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageNumberType {
+    /// `w:fmt` — the number format.
+    fmt: Option<ST_NumberFormat>,
+    /// `w:start` — the starting page number.
+    start: Option<ST_DecimalNumber>,
+    /// `w:chapStyle` — the chapter number style.
+    chap_style: Option<ST_DecimalNumber>,
+    /// `w:chapSep` — the chapter separator.
+    chap_sep: Option<ST_ChapterSep>,
+}
+
+impl PageNumberType {
+    /// Create a `PageNumberType`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The number format, if set.
+    pub fn fmt(&self) -> Option<&ST_NumberFormat> {
+        self.fmt.as_ref()
+    }
+
+    /// The starting page number, if set.
+    pub fn start(&self) -> Option<ST_DecimalNumber> {
+        self.start
+    }
+
+    /// The chapter number style, if set.
+    pub fn chap_style(&self) -> Option<ST_DecimalNumber> {
+        self.chap_style
+    }
+
+    /// The chapter separator, if set.
+    pub fn chap_sep(&self) -> Option<ST_ChapterSep> {
+        self.chap_sep
+    }
+
+    /// Set the number format.
+    pub fn set_fmt(&mut self, v: Option<impl Into<ST_NumberFormat>>) {
+        self.fmt = v.map(Into::into);
+    }
+
+    /// Set the starting page number.
+    pub fn set_start(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.start = v.map(Into::into);
+    }
+
+    /// Set the chapter number style.
+    pub fn set_chap_style(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.chap_style = v.map(Into::into);
+    }
+
+    /// Set the chapter separator.
+    pub fn set_chap_sep(&mut self, v: Option<ST_ChapterSep>) {
+        self.chap_sep = v;
+    }
+}
+
+impl PageNumberType {
+    fn append(s: &PageNumberType, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &s.fmt {
+            el.set_attribute("w:fmt", Some(ns), Some(v.format()))
+                .expect("w:fmt");
+        }
+        if let Some(v) = s.start {
+            let val = v.to_string();
+            el.set_attribute("w:start", Some(ns), Some(&val))
+                .expect("w:start");
+        }
+        if let Some(v) = s.chap_style {
+            let val = v.to_string();
+            el.set_attribute("w:chapStyle", Some(ns), Some(&val))
+                .expect("w:chapStyle");
+        }
+        if let Some(v) = s.chap_sep {
+            el.set_attribute("w:chapSep", Some(ns), Some(v.format()))
+                .expect("w:chapSep");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let fmt = tbl_width_attr(el, expected_ns, "fmt").map(ST_NumberFormat::new);
+        let start = tbl_width_attr(el, expected_ns, "start")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let chap_style = tbl_width_attr(el, expected_ns, "chapStyle")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let chap_sep = tbl_width_attr(el, expected_ns, "chapSep")
+            .map(|v| ST_ChapterSep::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            fmt,
+            start,
+            chap_style,
+            chap_sep,
+        })
+    }
+}
+
+/// Document content grid (`w_CT_DocGrid`): `w:docGrid` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocGrid {
+    /// `w:type` — the content grid type.
+    grid_type: Option<ST_DocGrid>,
+    /// `w:linePitch` — the line pitch (twips).
+    line_pitch: Option<ST_DecimalNumber>,
+    /// `w:charSpace` — the character space (twips).
+    char_space: Option<ST_DecimalNumber>,
+}
+
+impl DocGrid {
+    /// Create a `DocGrid`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The content grid type, if set.
+    pub fn grid_type(&self) -> Option<ST_DocGrid> {
+        self.grid_type
+    }
+
+    /// The line pitch, if set.
+    pub fn line_pitch(&self) -> Option<ST_DecimalNumber> {
+        self.line_pitch
+    }
+
+    /// The character space, if set.
+    pub fn char_space(&self) -> Option<ST_DecimalNumber> {
+        self.char_space
+    }
+
+    /// Set the content grid type.
+    pub fn set_grid_type(&mut self, v: Option<ST_DocGrid>) {
+        self.grid_type = v;
+    }
+
+    /// Set the line pitch.
+    pub fn set_line_pitch(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.line_pitch = v.map(Into::into);
+    }
+
+    /// Set the character space.
+    pub fn set_char_space(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.char_space = v.map(Into::into);
+    }
+}
+
+impl DocGrid {
+    fn append(s: &DocGrid, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = s.grid_type {
+            el.set_attribute("w:type", Some(ns), Some(v.format()))
+                .expect("w:type");
+        }
+        if let Some(v) = s.line_pitch {
+            let val = v.to_string();
+            el.set_attribute("w:linePitch", Some(ns), Some(&val))
+                .expect("w:linePitch");
+        }
+        if let Some(v) = s.char_space {
+            let val = v.to_string();
+            el.set_attribute("w:charSpace", Some(ns), Some(&val))
+                .expect("w:charSpace");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let grid_type = tbl_width_attr(el, expected_ns, "type")
+            .map(|v| ST_DocGrid::parse(&v))
+            .transpose()?;
+        let line_pitch = tbl_width_attr(el, expected_ns, "linePitch")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let char_space = tbl_width_attr(el, expected_ns, "charSpace")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            grid_type,
+            line_pitch,
+            char_space,
+        })
+    }
+}
+
+/// Footnote number position within the paragraph
+/// (`w_CT_FtnEdnPos`, used by `w_CT_FtnProps.pos` and `w_CT_EdnProps.pos`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FtnEdnPos {
+    /// `bottom` — the footnote/endnote number appears at the bottom of the
+    /// page (the default).
+    Bottom,
+    /// `side` — it appears in the margin alongside the text.
+    Side,
+}
+
+impl FtnEdnPos {
+    /// Parse a footnote/endnote position value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use FtnEdnPos::*;
+        Ok(match s.trim() {
+            "bottom" => Bottom,
+            "side" => Side,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Bottom => "bottom",
+            Self::Side => "side",
+        }
+    }
+}
+
+/// Footnote or endnote properties (`w_CT_FtnProps` / `w_CT_EdnProps`):
+/// `w:footnotePr` / `w:endnotePr` element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FtnEdnProps {
+    /// `w:pos` — the position of the footnote/endnote numbers.
+    pos: Option<FtnEdnPos>,
+    /// `w:numFmt` — the number format.
+    num_fmt: Option<ST_NumberFormat>,
+    /// `w:numStart` — the starting number for the section.
+    num_start: Option<ST_DecimalNumber>,
+    /// `w:numRestart` — when the numbering restarts.
+    num_restart: Option<ST_LineNumberRestart>,
+}
+
+impl FtnEdnProps {
+    /// Create a `FtnEdnProps`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The position of the footnote/endnote numbers, if set.
+    pub fn pos(&self) -> Option<FtnEdnPos> {
+        self.pos
+    }
+
+    /// The number format, if set.
+    pub fn num_fmt(&self) -> Option<&ST_NumberFormat> {
+        self.num_fmt.as_ref()
+    }
+
+    /// The starting number, if set.
+    pub fn num_start(&self) -> Option<ST_DecimalNumber> {
+        self.num_start
+    }
+
+    /// When the numbering restarts, if set.
+    pub fn num_restart(&self) -> Option<ST_LineNumberRestart> {
+        self.num_restart
+    }
+
+    /// Set the position of the numbers.
+    pub fn set_pos(&mut self, v: Option<FtnEdnPos>) {
+        self.pos = v;
+    }
+
+    /// Set the number format.
+    pub fn set_num_fmt(&mut self, v: Option<impl Into<ST_NumberFormat>>) {
+        self.num_fmt = v.map(Into::into);
+    }
+
+    /// Set the starting number.
+    pub fn set_num_start(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.num_start = v.map(Into::into);
+    }
+
+    /// Set when the numbering restarts.
+    pub fn set_num_restart(&mut self, v: Option<ST_LineNumberRestart>) {
+        self.num_restart = v;
+    }
+}
+
+impl FtnEdnProps {
+    fn append(p: &FtnEdnProps, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = p.pos {
+            let mut e = doc.create_element("w:pos", Some(ns.into())).expect("w:pos");
+            e.set_attribute("w:val", Some(ns), Some(v.as_str()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:pos");
+        }
+        if let Some(v) = &p.num_fmt {
+            let mut e = doc
+                .create_element("w:numFmt", Some(ns.into()))
+                .expect("w:numFmt");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:numFmt");
+        }
+        if let Some(v) = p.num_start {
+            let val = v.to_string();
+            let mut e = doc
+                .create_element("w:numStart", Some(ns.into()))
+                .expect("w:numStart");
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:val");
+            el.append_child(e).expect("append w:numStart");
+        }
+        if let Some(v) = p.num_restart {
+            let mut e = doc
+                .create_element("w:numRestart", Some(ns.into()))
+                .expect("w:numRestart");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:numRestart");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut pos = None;
+        let mut num_fmt = None;
+        let mut num_start = None;
+        let mut num_restart = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:footnotePr>/<w:endnotePr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "pos" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:pos requires w:val"))?;
+                    pos = Some(FtnEdnPos::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numFmt" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:numFmt requires w:val"))?;
+                    num_fmt = Some(ST_NumberFormat::new(v));
+                    cursor = child.next_element_sibling();
+                }
+                "numStart" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:numStart requires w:val"))?;
+                    num_start = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numRestart" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:numRestart requires w:val"))?;
+                    num_restart = Some(ST_LineNumberRestart::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                _ => {
+                    cursor = child.next_element_sibling();
+                }
+            }
+        }
+        Ok(Self {
+            pos,
+            num_fmt,
+            num_start,
+            num_restart,
+        })
+    }
+}
+
+/// Section properties (`w_CT_SectPr`): `w:sectPr` element.
+///
+/// The schema orders the members as: `w_EG_HdrFtrReferences*`, then
+/// `w_EG_SectPrContents?`, then `w:sectPrChange?`. Only the content group is
+/// modelled; `w:sectPrChange`, `w:headerReference`/`w:footerReference`,
+/// `w:textDirection` (inside the section, not a cell), and `w:bidi` are not
+/// modelled (accepted and skipped when parsing).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SectionProperties {
+    /// `w:footnotePr` — the footnote properties for the section.
+    footnote_pr: Option<FtnEdnProps>,
+    /// `w:endnotePr` — the endnote properties for the section.
+    endnote_pr: Option<FtnEdnProps>,
+    /// `w:type` — the type of section break.
+    sect_type: Option<ST_SectionMark>,
+    /// `w:pgSz` — the page size.
+    pg_sz: Option<PageSize>,
+    /// `w:pgMar` — the page margins.
+    pg_mar: Option<PageMargins>,
+    /// `w:paperSrc` — the paper source.
+    paper_src: Option<PaperSource>,
+    /// `w:pgBorders` — the page borders.
+    pg_borders: Option<PageBorders>,
+    /// `w:lnNumType` — the line-numbering properties.
+    ln_num_type: Option<LineNumberType>,
+    /// `w:pgNumType` — the page-numbering properties.
+    pg_num_type: Option<PageNumberType>,
+    /// `w:cols` — the column definitions.
+    cols: Option<Columns>,
+    /// `w:formProt` — true when the form is protected.
+    form_prot: Option<ST_OnOff>,
+    /// `w:vAlign` — the vertical alignment of the section.
+    v_align: Option<ST_VerticalJc>,
+    /// `w:noEndnote` — true when the section has no endnote.
+    no_endnote: Option<ST_OnOff>,
+    /// `w:titlePg` — true when the first page has a title-page header/footer.
+    title_pg: Option<ST_OnOff>,
+    /// `w:docGrid` — the content grid properties.
+    doc_grid: Option<DocGrid>,
+}
+
+impl SectionProperties {
+    /// Create a `SectionProperties`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The footnote properties, if set.
+    pub fn footnote_pr(&self) -> Option<&FtnEdnProps> {
+        self.footnote_pr.as_ref()
+    }
+
+    /// The endnote properties, if set.
+    pub fn endnote_pr(&self) -> Option<&FtnEdnProps> {
+        self.endnote_pr.as_ref()
+    }
+
+    /// The type of section break, if set.
+    pub fn sect_type(&self) -> Option<ST_SectionMark> {
+        self.sect_type
+    }
+
+    /// The page size, if set.
+    pub fn pg_sz(&self) -> Option<&PageSize> {
+        self.pg_sz.as_ref()
+    }
+
+    /// The page margins, if set.
+    pub fn pg_mar(&self) -> Option<&PageMargins> {
+        self.pg_mar.as_ref()
+    }
+
+    /// The paper source, if set.
+    pub fn paper_src(&self) -> Option<&PaperSource> {
+        self.paper_src.as_ref()
+    }
+
+    /// The page borders, if set.
+    pub fn pg_borders(&self) -> Option<&PageBorders> {
+        self.pg_borders.as_ref()
+    }
+
+    /// The line-numbering properties, if set.
+    pub fn ln_num_type(&self) -> Option<&LineNumberType> {
+        self.ln_num_type.as_ref()
+    }
+
+    /// The page-numbering properties, if set.
+    pub fn pg_num_type(&self) -> Option<&PageNumberType> {
+        self.pg_num_type.as_ref()
+    }
+
+    /// The column definitions, if set.
+    pub fn cols(&self) -> Option<&Columns> {
+        self.cols.as_ref()
+    }
+
+    /// The formProt flag, if set.
+    pub fn form_prot(&self) -> Option<ST_OnOff> {
+        self.form_prot
+    }
+
+    /// The vertical alignment, if set.
+    pub fn v_align(&self) -> Option<ST_VerticalJc> {
+        self.v_align
+    }
+
+    /// The noEndnote flag, if set.
+    pub fn no_endnote(&self) -> Option<ST_OnOff> {
+        self.no_endnote
+    }
+
+    /// The titlePg flag, if set.
+    pub fn title_pg(&self) -> Option<ST_OnOff> {
+        self.title_pg
+    }
+
+    /// The content grid properties, if set.
+    pub fn doc_grid(&self) -> Option<&DocGrid> {
+        self.doc_grid.as_ref()
+    }
+
+    /// Set the footnote properties.
+    pub fn set_footnote_pr(&mut self, v: Option<FtnEdnProps>) {
+        self.footnote_pr = v;
+    }
+
+    /// Set the endnote properties.
+    pub fn set_endnote_pr(&mut self, v: Option<FtnEdnProps>) {
+        self.endnote_pr = v;
+    }
+
+    /// Set the type of section break.
+    pub fn set_sect_type(&mut self, v: Option<ST_SectionMark>) {
+        self.sect_type = v;
+    }
+
+    /// Set the page size.
+    pub fn set_pg_sz(&mut self, v: Option<PageSize>) {
+        self.pg_sz = v;
+    }
+
+    /// Set the page margins.
+    pub fn set_pg_mar(&mut self, v: Option<PageMargins>) {
+        self.pg_mar = v;
+    }
+
+    /// Set the paper source.
+    pub fn set_paper_src(&mut self, v: Option<PaperSource>) {
+        self.paper_src = v;
+    }
+
+    /// Set the page borders.
+    pub fn set_pg_borders(&mut self, v: Option<PageBorders>) {
+        self.pg_borders = v;
+    }
+
+    /// Set the line-numbering properties.
+    pub fn set_ln_num_type(&mut self, v: Option<LineNumberType>) {
+        self.ln_num_type = v;
+    }
+
+    /// Set the page-numbering properties.
+    pub fn set_pg_num_type(&mut self, v: Option<PageNumberType>) {
+        self.pg_num_type = v;
+    }
+
+    /// Set the column definitions.
+    pub fn set_cols(&mut self, v: Option<Columns>) {
+        self.cols = v;
+    }
+
+    /// Set the formProt flag.
+    pub fn set_form_prot(&mut self, v: Option<ST_OnOff>) {
+        self.form_prot = v;
+    }
+
+    /// Set the vertical alignment.
+    pub fn set_v_align(&mut self, v: Option<ST_VerticalJc>) {
+        self.v_align = v;
+    }
+
+    /// Set the noEndnote flag.
+    pub fn set_no_endnote(&mut self, v: Option<ST_OnOff>) {
+        self.no_endnote = v;
+    }
+
+    /// Set the titlePg flag.
+    pub fn set_title_pg(&mut self, v: Option<ST_OnOff>) {
+        self.title_pg = v;
+    }
+
+    /// Set the content grid properties.
+    pub fn set_doc_grid(&mut self, v: Option<DocGrid>) {
+        self.doc_grid = v;
+    }
+}
+
+impl SectionProperties {
+    /// Serialize the section properties into an already-created `w:sectPr`
+    /// element (in the given namespace).
+    fn append(s: &SectionProperties, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        // Order: w_EG_SectPrContents, in declaration order.
+        if let Some(v) = &s.footnote_pr {
+            let mut e = doc
+                .create_element("w:footnotePr", Some(ns.into()))
+                .expect("w:footnotePr");
+            FtnEdnProps::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:footnotePr");
+        }
+        if let Some(v) = &s.endnote_pr {
+            let mut e = doc
+                .create_element("w:endnotePr", Some(ns.into()))
+                .expect("w:endnotePr");
+            FtnEdnProps::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:endnotePr");
+        }
+        if let Some(v) = s.sect_type {
+            let mut e = doc
+                .create_element("w:type", Some(ns.into()))
+                .expect("w:type");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:type");
+        }
+        if let Some(v) = &s.pg_sz {
+            let mut e = doc
+                .create_element("w:pgSz", Some(ns.into()))
+                .expect("w:pgSz");
+            PageSize::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:pgSz");
+        }
+        if let Some(v) = &s.pg_mar {
+            let mut e = doc
+                .create_element("w:pgMar", Some(ns.into()))
+                .expect("w:pgMar");
+            PageMargins::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:pgMar");
+        }
+        if let Some(v) = &s.paper_src {
+            let mut e = doc
+                .create_element("w:paperSrc", Some(ns.into()))
+                .expect("w:paperSrc");
+            PaperSource::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:paperSrc");
+        }
+        if let Some(v) = &s.pg_borders {
+            let mut e = doc
+                .create_element("w:pgBorders", Some(ns.into()))
+                .expect("w:pgBorders");
+            PageBorders::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:pgBorders");
+        }
+        if let Some(v) = &s.ln_num_type {
+            let mut e = doc
+                .create_element("w:lnNumType", Some(ns.into()))
+                .expect("w:lnNumType");
+            LineNumberType::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:lnNumType");
+        }
+        if let Some(v) = &s.pg_num_type {
+            let mut e = doc
+                .create_element("w:pgNumType", Some(ns.into()))
+                .expect("w:pgNumType");
+            PageNumberType::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:pgNumType");
+        }
+        if let Some(v) = &s.cols {
+            let mut e = doc
+                .create_element("w:cols", Some(ns.into()))
+                .expect("w:cols");
+            Columns::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:cols");
+        }
+        if let Some(v) = s.form_prot {
+            let mut e = doc
+                .create_element("w:formProt", Some(ns.into()))
+                .expect("w:formProt");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:formProt");
+        }
+        if let Some(v) = s.v_align {
+            let mut e = doc
+                .create_element("w:vAlign", Some(ns.into()))
+                .expect("w:vAlign");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:vAlign");
+        }
+        if let Some(v) = s.no_endnote {
+            let mut e = doc
+                .create_element("w:noEndnote", Some(ns.into()))
+                .expect("w:noEndnote");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:noEndnote");
+        }
+        if let Some(v) = s.title_pg {
+            let mut e = doc
+                .create_element("w:titlePg", Some(ns.into()))
+                .expect("w:titlePg");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:titlePg");
+        }
+        if let Some(v) = &s.doc_grid {
+            let mut e = doc
+                .create_element("w:docGrid", Some(ns.into()))
+                .expect("w:docGrid");
+            DocGrid::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:docGrid");
+        }
+    }
+
+    /// Parse `w:sectPr` (or `w:sectPr`-compatible content). Unrecognised
+    /// children are skipped (e.g. `w:headerReference`, `w:footerReference`,
+    /// `w:sectPrChange`, `w:textDirection`).
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut footnote_pr = None;
+        let mut endnote_pr = None;
+        let mut sect_type = None;
+        let mut pg_sz = None;
+        let mut pg_mar = None;
+        let mut paper_src = None;
+        let mut pg_borders = None;
+        let mut ln_num_type = None;
+        let mut pg_num_type = None;
+        let mut cols = None;
+        let mut form_prot = None;
+        let mut v_align = None;
+        let mut no_endnote = None;
+        let mut title_pg = None;
+        let mut doc_grid = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:sectPr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "footnotePr" => {
+                    footnote_pr = Some(FtnEdnProps::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "endnotePr" => {
+                    endnote_pr = Some(FtnEdnProps::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "type" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SectionMark::parse(&v))
+                        .transpose()?;
+                    // val is optional: leave sect_type alone when not present.
+                    if let Some(v) = v {
+                        sect_type = Some(v);
+                    }
+                    cursor = child.next_element_sibling();
+                }
+                "pgSz" => {
+                    pg_sz = Some(PageSize::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pgMar" => {
+                    pg_mar = Some(PageMargins::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "paperSrc" => {
+                    paper_src = Some(PaperSource::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pgBorders" => {
+                    pg_borders = Some(PageBorders::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lnNumType" => {
+                    ln_num_type = Some(LineNumberType::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pgNumType" => {
+                    pg_num_type = Some(PageNumberType::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cols" => {
+                    cols = Some(Columns::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "formProt" => {
+                    form_prot = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "vAlign" => {
+                    let v = tbl_width_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:vAlign requires w:val"))?;
+                    v_align = Some(ST_VerticalJc::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noEndnote" => {
+                    no_endnote = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "titlePg" => {
+                    title_pg = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "docGrid" => {
+                    doc_grid = Some(DocGrid::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Accepted and skipped: not modelled (headerReference,
+                // footerReference, sectPrChange, textDirection, bidi,
+                // rtlGutter).
+                "headerReference" | "footerReference" | "sectPrChange" | "textDirection"
+                | "bidi" | "rtlGutter" | "printerSettings" => {
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "section-property <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            footnote_pr,
+            endnote_pr,
+            sect_type,
+            pg_sz,
+            pg_mar,
+            paper_src,
+            pg_borders,
+            ln_num_type,
+            pg_num_type,
+            cols,
+            form_prot,
+            v_align,
+            no_endnote,
+            title_pg,
+            doc_grid,
+        })
+    }
+}
+
 /// Table properties (a subset of `w_CT_TblPr`, i.e. a subset of
 /// `w_CT_TblPrBase`).
 ///
@@ -3702,6 +5317,7 @@ fn build_blocks(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Body {
     blocks: Vec<Block>,
+    section: Option<SectionProperties>,
 }
 
 impl Body {
@@ -3714,6 +5330,7 @@ impl Body {
     pub fn text(s: impl Into<String>) -> Self {
         Self {
             blocks: vec![Block::Paragraph(Paragraph::text(s))],
+            section: None,
         }
     }
 
@@ -3753,6 +5370,22 @@ impl Body {
     /// The tables in the body, in order (paragraphs are skipped).
     pub fn tables(&self) -> Vec<&Table> {
         self.blocks.iter().filter_map(|b| b.as_table()).collect()
+    }
+
+    /// The section properties of the body (a document has at most one section,
+    /// held here), if present.
+    pub fn section(&self) -> Option<&SectionProperties> {
+        self.section.as_ref()
+    }
+
+    /// The section properties of the body, if present, mutable.
+    pub fn section_mut(&mut self) -> Option<&mut SectionProperties> {
+        self.section.as_mut()
+    }
+
+    /// Set the section properties of the body.
+    pub fn set_section(&mut self, s: Option<SectionProperties>) {
+        self.section = s;
     }
 }
 
@@ -3900,10 +5533,19 @@ impl Document {
 
 impl Body {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
-        // `sectPr` is a valid (and common) child of `w:body`; it is not
-        // modelled, so it is accepted and skipped.
         let blocks = build_blocks(el, expected_ns, &["sectPr"])?;
-        Ok(Self { blocks })
+        // `w:sectPr` is a single optional trailing child of `w:body`.
+        let mut section = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            if child.local_name().as_ref() == "sectPr"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                section = Some(SectionProperties::build(&child, expected_ns)?);
+            }
+            cursor = child.next_element_sibling();
+        }
+        Ok(Self { blocks, section })
     }
 
     fn append(
@@ -3917,6 +5559,13 @@ impl Body {
             let mut child = create_block_element(b, doc, ns);
             append_block(b, &mut child, doc, ns, prefix);
             el.append_child(child).expect("append block");
+        }
+        if let Some(section) = &body.section {
+            let mut sect_pr = doc
+                .create_element("w:sectPr", Some(ns.into()))
+                .expect("w:sectPr");
+            SectionProperties::append(section, &mut sect_pr, doc, ns);
+            el.append_child(sect_pr).expect("append w:sectPr");
         }
     }
 }
@@ -5980,5 +7629,133 @@ mod tests {
                 .map(|v| v.format()),
             Some("25%")
         );
+    }
+
+    #[test]
+    fn section_properties_round_trip_strict() {
+        // Build a section with a representative subset of members covering
+        // every member of `w_EG_SectPrContents` we model.
+        let mut props = SectionProperties::new();
+        props.set_sect_type(Some(ST_SectionMark::NextPage));
+        let mut pg_sz = PageSize::new();
+        pg_sz.set_w(Some(ST_TwipsMeasure::twips(12240)));
+        pg_sz.set_h(Some(ST_TwipsMeasure::twips(15840)));
+        pg_sz.set_orient(Some(ST_PageOrientation::Portrait));
+        props.set_pg_sz(Some(pg_sz));
+        let mut pg_mar = PageMargins::new();
+        pg_mar.set_top(Some(ST_SignedTwipsMeasure::parse("720").expect("720")));
+        pg_mar.set_right(Some(ST_TwipsMeasure::parse("720").expect("720")));
+        pg_mar.set_bottom(Some(ST_SignedTwipsMeasure::parse("720").expect("720")));
+        pg_mar.set_left(Some(ST_TwipsMeasure::parse("720").expect("720")));
+        pg_mar.set_header(Some(ST_TwipsMeasure::parse("720").expect("720")));
+        pg_mar.set_footer(Some(ST_TwipsMeasure::parse("720").expect("720")));
+        pg_mar.set_gutter(Some(ST_TwipsMeasure::parse("0").expect("0")));
+        props.set_pg_mar(Some(pg_mar));
+        let mut paper_src = PaperSource::new();
+        paper_src.set_first(Some(ST_DecimalNumber::parse("0").expect("0")));
+        props.set_paper_src(Some(paper_src));
+        let mut borders = PageBorders::new();
+        borders.set_z_order(Some(ST_PageBorderZOrder::Front));
+        borders.set_display(Some(ST_PageBorderDisplay::NotFirstPage));
+        borders.set_offset_from(Some(ST_PageBorderOffset::Text));
+        borders.set_top(Some(border_single()));
+        props.set_pg_borders(Some(borders));
+        let mut ln_num = LineNumberType::new();
+        ln_num.set_count_by(Some(ST_DecimalNumber::parse("1").expect("1")));
+        ln_num.set_distance(Some(ST_TwipsMeasure::twips(360)));
+        ln_num.set_restart(Some(ST_LineNumberRestart::NewPage));
+        props.set_ln_num_type(Some(ln_num));
+        let mut pg_num = PageNumberType::new();
+        pg_num.set_fmt(Some(ST_NumberFormat::new(ST_NumberFormat::UPPER_ROMAN)));
+        pg_num.set_start(Some(ST_DecimalNumber::parse("1").expect("1")));
+        pg_num.set_chap_sep(Some(ST_ChapterSep::EmDash));
+        props.set_pg_num_type(Some(pg_num));
+        let mut cols = Columns::new();
+        cols.set_equal_width(Some(ST_OnOff::from(true)));
+        cols.set_sep(Some(ST_OnOff::from(false)));
+        cols.push_col(Column::with_width(ST_TwipsMeasure::twips(4680)));
+        cols.push_col(Column::with_width(ST_TwipsMeasure::twips(4680)));
+        props.set_cols(Some(cols));
+        props.set_form_prot(Some(ST_OnOff::from(false)));
+        props.set_v_align(Some(ST_VerticalJc::Bottom));
+        props.set_no_endnote(Some(ST_OnOff::from(false)));
+        props.set_title_pg(Some(ST_OnOff::from(true)));
+        let mut doc_grid = DocGrid::new();
+        doc_grid.set_grid_type(Some(ST_DocGrid::Lines));
+        doc_grid.set_line_pitch(Some(ST_DecimalNumber::parse("312").expect("312")));
+        props.set_doc_grid(Some(doc_grid));
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(Paragraph::text("hello"));
+        doc.body_mut().set_section(Some(props));
+        let xml = doc.to_xml();
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("section round-trip (strict)")
+        });
+        let s = doc2.body().section().expect("section");
+        assert_eq!(s.sect_type(), Some(ST_SectionMark::NextPage));
+        let pg = s.pg_sz().expect("pgSz");
+        assert_eq!(pg.w().map(|v| v.format()), Some("12240"));
+        assert_eq!(pg.h().map(|v| v.format()), Some("15840"));
+        assert_eq!(pg.orient(), Some(ST_PageOrientation::Portrait));
+        let mar = s.pg_mar().expect("pgMar");
+        assert_eq!(mar.top().map(|v| v.format()), Some("720"));
+        let bs = s.pg_borders().expect("pgBorders");
+        assert_eq!(bs.z_order(), Some(ST_PageBorderZOrder::Front));
+        assert!(bs.top().is_some());
+        let ln = s.ln_num_type().expect("lnNumType");
+        assert_eq!(ln.count_by().map(|v| v.as_i64()), Some(1));
+        assert_eq!(ln.distance().map(|v| v.format()), Some("360"));
+        let pn = s.pg_num_type().expect("pgNumType");
+        assert_eq!(
+            pn.fmt().map(|v| v.format()),
+            Some(ST_NumberFormat::UPPER_ROMAN)
+        );
+        let cols = s.cols().expect("cols");
+        assert_eq!(cols.cols().len(), 2);
+        assert_eq!(cols.cols()[0].w().map(|v| v.format()), Some("4680"));
+        assert_eq!(s.form_prot(), Some(ST_OnOff::from(false)));
+        assert_eq!(s.v_align(), Some(ST_VerticalJc::Bottom));
+        assert_eq!(s.title_pg(), Some(ST_OnOff::from(true)));
+        let dg = s.doc_grid().expect("docGrid");
+        assert_eq!(dg.grid_type(), Some(ST_DocGrid::Lines));
+        assert_eq!(dg.line_pitch().map(|v| v.as_i64()), Some(312));
+    }
+
+    #[test]
+    fn section_properties_round_trip_transitional() {
+        // Verify conformance is preserved through serialising to a different
+        // namespace (transitional vs strict).
+        let mut props = SectionProperties::new();
+        props.set_sect_type(Some(ST_SectionMark::NextPage));
+        let mut cols = Columns::new();
+        cols.push_col(Column::with_width(ST_TwipsMeasure::twips(9360)));
+        props.set_cols(Some(cols));
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_paragraph(Paragraph::text("hello"));
+        doc.body_mut().set_section(Some(props));
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional ns missing: {xml}"
+        );
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("section round-trip (transitional)")
+        });
+        let s = doc2.body().section().expect("section");
+        assert_eq!(s.sect_type(), Some(ST_SectionMark::NextPage));
+        let cols = s.cols().expect("cols");
+        assert_eq!(cols.cols().len(), 1);
+    }
+
+    // Helper: a single-line border (no colour, no size).
+    fn border_single() -> Border {
+        Border::single()
     }
 }
