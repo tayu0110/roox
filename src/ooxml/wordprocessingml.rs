@@ -62,13 +62,13 @@ use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
-    ST_Border, ST_ChapterSep, ST_DecimalNumber, ST_DocGrid, ST_HeightRule, ST_HexColor,
-    ST_Highlight, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LineNumberRestart,
-    ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat, ST_OnOff,
-    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
+    ST_Border, ST_ChapterSep, ST_CombineBrackets, ST_DecimalNumber, ST_DocGrid, ST_Em,
+    ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
+    ST_LineNumberRestart, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat,
+    ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
     ST_SectionMark, ST_Shd, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String,
-    ST_TblLayoutType, ST_TblWidthType, ST_TextDirection, ST_TwipsMeasure, ST_Underline,
-    ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
+    ST_TblLayoutType, ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme,
+    ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
 };
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
@@ -167,7 +167,244 @@ impl Text {
     }
 }
 
-/// Run properties (a subset of `w_CT_RPr`).
+/// A run's font specification (`w:rFonts` element, `w_CT_Fonts`).
+///
+/// Every attribute is optional (`w_CT_Fonts` carries only `?` attributes).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fonts {
+    /// `w:hint` — the font-selection hint (`default` or `eastAsia`).
+    hint: Option<ST_Hint>,
+    /// `w:ascii` — the font used for ASCII characters.
+    ascii: Option<ST_String>,
+    /// `w:hAnsi` — the font used for high-ANSI characters.
+    h_ansi: Option<ST_String>,
+    /// `w:eastAsia` — the font used for East-Asian characters.
+    east_asia: Option<ST_String>,
+    /// `w:cs` — the font used for complex-script characters.
+    cs: Option<ST_String>,
+    /// `w:asciiTheme` — a theme font for ASCII characters.
+    ascii_theme: Option<ST_Theme>,
+    /// `w:hAnsiTheme` — a theme font for high-ANSI characters.
+    h_ansi_theme: Option<ST_Theme>,
+    /// `w:eastAsiaTheme` — a theme font for East-Asian characters.
+    east_asia_theme: Option<ST_Theme>,
+    /// `w:cstheme` — a theme font for complex-script characters.
+    cs_theme: Option<ST_Theme>,
+}
+
+impl Fonts {
+    /// Create an empty font specification.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The font-selection hint, if set.
+    pub fn hint(&self) -> Option<&ST_Hint> {
+        self.hint.as_ref()
+    }
+
+    /// The ascii font name, if set.
+    pub fn ascii(&self) -> Option<&ST_String> {
+        self.ascii.as_ref()
+    }
+
+    /// The high-ansi font name, if set.
+    pub fn h_ansi(&self) -> Option<&ST_String> {
+        self.h_ansi.as_ref()
+    }
+
+    /// The East-Asian font name, if set.
+    pub fn east_asia(&self) -> Option<&ST_String> {
+        self.east_asia.as_ref()
+    }
+
+    /// The complex-script font name, if set.
+    pub fn cs(&self) -> Option<&ST_String> {
+        self.cs.as_ref()
+    }
+
+    /// The ascii theme font, if set.
+    pub fn ascii_theme(&self) -> Option<&ST_Theme> {
+        self.ascii_theme.as_ref()
+    }
+
+    /// The high-ansi theme font, if set.
+    pub fn h_ansi_theme(&self) -> Option<&ST_Theme> {
+        self.h_ansi_theme.as_ref()
+    }
+
+    /// The East-Asian theme font, if set.
+    pub fn east_asia_theme(&self) -> Option<&ST_Theme> {
+        self.east_asia_theme.as_ref()
+    }
+
+    /// The complex-script theme font, if set.
+    pub fn cs_theme(&self) -> Option<&ST_Theme> {
+        self.cs_theme.as_ref()
+    }
+
+    /// Set the font-selection hint, or `None` to clear.
+    pub fn set_hint(&mut self, v: Option<ST_Hint>) {
+        self.hint = v;
+    }
+
+    /// Set the ascii font name, or `None` to clear.
+    pub fn set_ascii(&mut self, v: Option<ST_String>) {
+        self.ascii = v;
+    }
+
+    /// Set the high-ansi font name, or `None` to clear.
+    pub fn set_h_ansi(&mut self, v: Option<ST_String>) {
+        self.h_ansi = v;
+    }
+
+    /// Set the East-Asian font name, or `None` to clear.
+    pub fn set_east_asia(&mut self, v: Option<ST_String>) {
+        self.east_asia = v;
+    }
+
+    /// Set the complex-script font name, or `None` to clear.
+    pub fn set_cs(&mut self, v: Option<ST_String>) {
+        self.cs = v;
+    }
+
+    /// Set the ascii theme font, or `None` to clear.
+    pub fn set_ascii_theme(&mut self, v: Option<ST_Theme>) {
+        self.ascii_theme = v;
+    }
+
+    /// Set the high-ansi theme font, or `None` to clear.
+    pub fn set_h_ansi_theme(&mut self, v: Option<ST_Theme>) {
+        self.h_ansi_theme = v;
+    }
+
+    /// Set the East-Asian theme font, or `None` to clear.
+    pub fn set_east_asia_theme(&mut self, v: Option<ST_Theme>) {
+        self.east_asia_theme = v;
+    }
+
+    /// Set the complex-script theme font, or `None` to clear.
+    pub fn set_cs_theme(&mut self, v: Option<ST_Theme>) {
+        self.cs_theme = v;
+    }
+}
+
+/// A run's fit-to-text specification (`w:fitText` element, `w_CT_FitText`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FitText {
+    /// `w:val` — the fit-to-text target in twips.
+    val: Option<ST_TwipsMeasure>,
+    /// `w:id` — the fit-to-text identifier.
+    id: Option<ST_DecimalNumber>,
+}
+
+impl FitText {
+    /// Create an empty fit-to-text specification.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The fit-to-text target in twips, if set.
+    pub fn val(&self) -> Option<&ST_TwipsMeasure> {
+        self.val.as_ref()
+    }
+
+    /// The fit-to-text identifier, if set.
+    pub fn id(&self) -> Option<i64> {
+        self.id.map(|v| v.as_i64())
+    }
+
+    /// Set the fit-to-text target, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.val = v;
+    }
+
+    /// Set the fit-to-text identifier, or `None` to clear.
+    pub fn set_id(&mut self, v: Option<i64>) {
+        self.id = v.map(ST_DecimalNumber::from);
+    }
+}
+
+/// East-Asian text layout properties (`w:eastAsianLayout` element,
+/// `w_CT_EastAsianLayout`).
+///
+/// Every attribute is optional (`w_CT_EastAsianLayout` carries only `?`
+/// attributes).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EastAsianLayout {
+    /// `w:id` — the layout identifier.
+    id: Option<ST_DecimalNumber>,
+    /// `w:combine` — whether to combine CJK characters.
+    combine: Option<ST_OnOff>,
+    /// `w:combineBrackets` — the bracket style used when combining.
+    combine_brackets: Option<ST_CombineBrackets>,
+    /// `w:vert` — whether to enable vertical text.
+    vert: Option<ST_OnOff>,
+    /// `w:vertCompress` — whether to vertically compress CJK spacing.
+    vert_compress: Option<ST_OnOff>,
+}
+
+impl EastAsianLayout {
+    /// Create an empty East-Asian layout specification.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The layout identifier, if set.
+    pub fn id(&self) -> Option<i64> {
+        self.id.map(|v| v.as_i64())
+    }
+
+    /// Whether to combine CJK characters, if set.
+    pub fn combine(&self) -> Option<bool> {
+        self.combine.map(|v| v.as_bool())
+    }
+
+    /// The combine-bracket style, if set.
+    pub fn combine_brackets(&self) -> Option<&ST_CombineBrackets> {
+        self.combine_brackets.as_ref()
+    }
+
+    /// Whether to enable vertical text, if set.
+    pub fn vert(&self) -> Option<bool> {
+        self.vert.map(|v| v.as_bool())
+    }
+
+    /// Whether to vertically compress CJK spacing, if set.
+    pub fn vert_compress(&self) -> Option<bool> {
+        self.vert_compress.map(|v| v.as_bool())
+    }
+
+    /// Set the layout identifier, or `None` to clear.
+    pub fn set_id(&mut self, v: Option<i64>) {
+        self.id = v.map(ST_DecimalNumber::from);
+    }
+
+    /// Set the combine flag, or `None` to clear.
+    pub fn set_combine(&mut self, v: Option<ST_OnOff>) {
+        self.combine = v;
+    }
+
+    /// Set the combine-bracket style, or `None` to clear.
+    pub fn set_combine_brackets(&mut self, v: Option<ST_CombineBrackets>) {
+        self.combine_brackets = v;
+    }
+
+    /// Set the vertical-text flag, or `None` to clear.
+    pub fn set_vert(&mut self, v: Option<ST_OnOff>) {
+        self.vert = v;
+    }
+
+    /// Set the vertical-compress flag, or `None` to clear.
+    pub fn set_vert_compress(&mut self, v: Option<ST_OnOff>) {
+        self.vert_compress = v;
+    }
+}
+
+/// Run properties (`w_CT_RPr`).
+///
+/// Covers `w_EG_RPrBase` (each element is `&`-separated in the schema, so
+/// source order is not semantically significant). `w:rPrChange` is ignored.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunProperties {
     r_style: Option<ST_String>,
@@ -191,6 +428,57 @@ pub struct RunProperties {
     vert_align: Option<ST_VerticalAlignRun>,
     /// Language identifier (`w:lang` val, an `s_ST_Lang`).
     lang: Option<ST_Lang>,
+    // 25 additional `w_EG_RPrBase` fields:
+    /// Font specification (`w:rFonts`).
+    r_fonts: Option<Fonts>,
+    /// Complex-script bold (`w:bCs`).
+    b_cs: Option<ST_OnOff>,
+    /// Complex-script italic (`w:iCs`).
+    i_cs: Option<ST_OnOff>,
+    /// Double strike (`w:dstrike`).
+    dstrike: Option<ST_OnOff>,
+    /// Outline text (`w:outline`).
+    outline: Option<ST_OnOff>,
+    /// Shadowed text (`w:shadow`).
+    shadow: Option<ST_OnOff>,
+    /// Embossed text (`w:emboss`).
+    emboss: Option<ST_OnOff>,
+    /// Imprinted text (`w:imprint`).
+    imprint: Option<ST_OnOff>,
+    /// Not proofed (`w:noProof`).
+    no_proof: Option<ST_OnOff>,
+    /// Snap to grid (`w:snapToGrid`).
+    snap_to_grid: Option<ST_OnOff>,
+    /// Vanish (`w:vanish`).
+    vanish: Option<ST_OnOff>,
+    /// Web-hidden (`w:webHidden`).
+    web_hidden: Option<ST_OnOff>,
+    /// Character spacing in twips (`w:spacing`).
+    char_spacing: Option<ST_SignedTwipsMeasure>,
+    /// Character width scale percentage (`w:w`).
+    scale: Option<ST_TextScale>,
+    /// Minimum letter kerning size (`w:kern`).
+    kern: Option<ST_HpsMeasure>,
+    /// Text effect (`w:effect`).
+    effect: Option<ST_TextEffect>,
+    /// Run border (`w:bdr`).
+    bdr: Option<Border>,
+    /// Run shading (`w:shd`).
+    shd: Option<Shading>,
+    /// Fit-to-text width (`w:fitText`).
+    fit_text: Option<FitText>,
+    /// Right-to-left (`w:rtl`).
+    rtl: Option<ST_OnOff>,
+    /// Complex-script (`w:cs`).
+    cs: Option<ST_OnOff>,
+    /// Emphasis mark (`w:em`).
+    em: Option<ST_Em>,
+    /// East-Asian text layout (`w:eastAsianLayout`).
+    east_asian_layout: Option<EastAsianLayout>,
+    /// Spec-driven vanish (`w:specVanish`).
+    spec_vanish: Option<ST_OnOff>,
+    /// OMML run (`w:oMath`).
+    o_math: Option<ST_OnOff>,
 }
 
 impl RunProperties {
@@ -272,6 +560,131 @@ impl RunProperties {
         self.lang.as_ref()
     }
 
+    /// The font specification (`w:rFonts`), if set.
+    pub fn r_fonts(&self) -> Option<&Fonts> {
+        self.r_fonts.as_ref()
+    }
+
+    /// Complex-script bold (`w:bCs`), if set.
+    pub fn b_cs(&self) -> Option<bool> {
+        self.b_cs.map(|v| v.as_bool())
+    }
+
+    /// Complex-script italic (`w:iCs`), if set.
+    pub fn i_cs(&self) -> Option<bool> {
+        self.i_cs.map(|v| v.as_bool())
+    }
+
+    /// Double-strike (`w:dstrike`), if set.
+    pub fn dstrike(&self) -> Option<bool> {
+        self.dstrike.map(|v| v.as_bool())
+    }
+
+    /// Outline effect (`w:outline`), if set.
+    pub fn outline(&self) -> Option<bool> {
+        self.outline.map(|v| v.as_bool())
+    }
+
+    /// Shadow effect (`w:shadow`), if set.
+    pub fn shadow(&self) -> Option<bool> {
+        self.shadow.map(|v| v.as_bool())
+    }
+
+    /// Emboss effect (`w:emboss`), if set.
+    pub fn emboss(&self) -> Option<bool> {
+        self.emboss.map(|v| v.as_bool())
+    }
+
+    /// Imprint effect (`w:imprint`), if set.
+    pub fn imprint(&self) -> Option<bool> {
+        self.imprint.map(|v| v.as_bool())
+    }
+
+    /// Not proofed (`w:noProof`), if set.
+    pub fn no_proof(&self) -> Option<bool> {
+        self.no_proof.map(|v| v.as_bool())
+    }
+
+    /// Snap to grid (`w:snapToGrid`), if set.
+    pub fn snap_to_grid(&self) -> Option<bool> {
+        self.snap_to_grid.map(|v| v.as_bool())
+    }
+
+    /// Hidden run (`w:vanish`), if set.
+    pub fn vanish(&self) -> Option<bool> {
+        self.vanish.map(|v| v.as_bool())
+    }
+
+    /// Hidden on web (`w:webHidden`), if set.
+    pub fn web_hidden(&self) -> Option<bool> {
+        self.web_hidden.map(|v| v.as_bool())
+    }
+
+    /// Character spacing in twips (`w:spacing`), if set.
+    pub fn char_spacing(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.char_spacing.as_ref()
+    }
+
+    /// Character width scale (`w:w`), if set.
+    pub fn scale(&self) -> Option<&ST_TextScale> {
+        self.scale.as_ref()
+    }
+
+    /// Minimum kern distance (`w:kern`), if set.
+    pub fn kern(&self) -> Option<&ST_HpsMeasure> {
+        self.kern.as_ref()
+    }
+
+    /// Character width effect (`w:effect`), if set.
+    pub fn effect(&self) -> Option<ST_TextEffect> {
+        self.effect
+    }
+
+    /// Run border (`w:bdr`), if set.
+    pub fn bdr(&self) -> Option<&Border> {
+        self.bdr.as_ref()
+    }
+
+    /// Run shading (`w:shd`), if set.
+    pub fn shd(&self) -> Option<&Shading> {
+        self.shd.as_ref()
+    }
+
+    /// Fit-to-text specification (`w:fitText`), if set.
+    pub fn fit_text(&self) -> Option<&FitText> {
+        self.fit_text.as_ref()
+    }
+
+    /// Complex-script run (`w:rtl`), if set.
+    pub fn rtl(&self) -> Option<bool> {
+        self.rtl.map(|v| v.as_bool())
+    }
+
+    /// Complex-script (`w:cs`), if set.
+    pub fn cs(&self) -> Option<bool> {
+        self.cs.map(|v| v.as_bool())
+    }
+
+    /// Emphasis mark (`w:em`), if set.
+    pub fn em(&self) -> Option<ST_Em> {
+        self.em
+    }
+
+    /// East-Asian text layout (`w:eastAsianLayout`), if set.
+    pub fn east_asian_layout(&self) -> Option<&EastAsianLayout> {
+        self.east_asian_layout.as_ref()
+    }
+
+    /// Spec-driven vanish (`w:specVanish`), if set.
+    pub fn spec_vanish(&self) -> Option<bool> {
+        self.spec_vanish.map(|v| v.as_bool())
+    }
+
+    /// OMML math (`w:oMath`), if set.
+    pub fn o_math(&self) -> Option<bool> {
+        self.o_math.map(|v| v.as_bool())
+    }
+
     /// Set the character style reference, or `None` to clear.
     pub fn set_r_style(&mut self, v: Option<impl Into<ST_String>>) {
         self.r_style = v.map(Into::into);
@@ -340,6 +753,131 @@ impl RunProperties {
     /// Set the run language identifier, or `None` to clear.
     pub fn set_lang(&mut self, v: Option<impl Into<ST_Lang>>) {
         self.lang = v.map(Into::into);
+    }
+
+    /// Set the font specification, or `None` to clear.
+    pub fn set_r_fonts(&mut self, v: Option<Fonts>) {
+        self.r_fonts = v;
+    }
+
+    /// Set complex-script bold, or `None` to clear.
+    pub fn set_b_cs(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.b_cs = v.map(Into::into);
+    }
+
+    /// Set complex-script italic, or `None` to clear.
+    pub fn set_i_cs(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.i_cs = v.map(Into::into);
+    }
+
+    /// Set double-strike, or `None` to clear.
+    pub fn set_dstrike(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.dstrike = v.map(Into::into);
+    }
+
+    /// Set outline, or `None` to clear.
+    pub fn set_outline(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.outline = v.map(Into::into);
+    }
+
+    /// Set shadow, or `None` to clear.
+    pub fn set_shadow(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.shadow = v.map(Into::into);
+    }
+
+    /// Set emboss, or `None` to clear.
+    pub fn set_emboss(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.emboss = v.map(Into::into);
+    }
+
+    /// Set imprint, or `None` to clear.
+    pub fn set_imprint(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.imprint = v.map(Into::into);
+    }
+
+    /// Set the not-proofed flag, or `None` to clear.
+    pub fn set_no_proof(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.no_proof = v.map(Into::into);
+    }
+
+    /// Set snap-to-grid, or `None` to clear.
+    pub fn set_snap_to_grid(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.snap_to_grid = v.map(Into::into);
+    }
+
+    /// Set the hidden flag, or `None` to clear.
+    pub fn set_vanish(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.vanish = v.map(Into::into);
+    }
+
+    /// Set web-hidden, or `None` to clear.
+    pub fn set_web_hidden(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.web_hidden = v.map(Into::into);
+    }
+
+    /// Set character spacing in twips, or `None` to clear.
+    pub fn set_char_spacing(&mut self, v: Option<impl Into<ST_SignedTwipsMeasure>>) {
+        self.char_spacing = v.map(Into::into);
+    }
+
+    /// Set the character width scale, or `None` to clear.
+    pub fn set_scale(&mut self, v: Option<ST_TextScale>) {
+        self.scale = v;
+    }
+
+    /// Set the kern threshold, or `None` to clear.
+    pub fn set_kern(&mut self, v: Option<impl Into<ST_HpsMeasure>>) {
+        self.kern = v.map(Into::into);
+    }
+
+    /// Set the text effect, or `None` to remove the `w:effect` element.
+    pub fn set_effect(&mut self, v: Option<ST_TextEffect>) {
+        self.effect = v;
+    }
+
+    /// Set the run border, or `None` to clear.
+    pub fn set_bdr(&mut self, v: Option<Border>) {
+        self.bdr = v;
+    }
+
+    /// Set the run shading, or `None` to clear.
+    pub fn set_shd(&mut self, v: Option<Shading>) {
+        self.shd = v;
+    }
+
+    /// Set the fit-to-text specification, or `None` to clear.
+    pub fn set_fit_text(&mut self, v: Option<FitText>) {
+        self.fit_text = v;
+    }
+
+    /// Set the complex-script run flag, or `None` to clear.
+    pub fn set_rtl(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.rtl = v.map(Into::into);
+    }
+
+    /// Set the complex-script flag, or `None` to clear.
+    pub fn set_cs(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.cs = v.map(Into::into);
+    }
+
+    /// Set the emphasis mark, or `None` to remove the `w:em` element.
+    pub fn set_em(&mut self, v: Option<ST_Em>) {
+        self.em = v;
+    }
+
+    /// Set the East-Asian text layout specification, or `None` to clear.
+    pub fn set_east_asian_layout(&mut self, v: Option<EastAsianLayout>) {
+        self.east_asian_layout = v;
+    }
+
+    /// Set the spec-driven vanish flag, or `None` to clear.
+    pub fn set_spec_vanish(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.spec_vanish = v.map(Into::into);
+    }
+
+    /// Set the OMML flag, or `None` to clear.
+    pub fn set_o_math(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.o_math = v.map(Into::into);
     }
 }
 
@@ -3754,6 +4292,153 @@ impl Shading {
     }
 }
 
+impl Fonts {
+    fn append(f: &Fonts, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = f.hint {
+            el.set_attribute("w:hint", Some(ns), Some(v.format()))
+                .expect("w:hint");
+        }
+        if let Some(v) = &f.ascii {
+            el.set_attribute("w:ascii", Some(ns), Some(v.format()))
+                .expect("w:ascii");
+        }
+        if let Some(v) = &f.h_ansi {
+            el.set_attribute("w:hAnsi", Some(ns), Some(v.format()))
+                .expect("w:hAnsi");
+        }
+        if let Some(v) = &f.east_asia {
+            el.set_attribute("w:eastAsia", Some(ns), Some(v.format()))
+                .expect("w:eastAsia");
+        }
+        if let Some(v) = &f.cs {
+            el.set_attribute("w:cs", Some(ns), Some(v.format()))
+                .expect("w:cs");
+        }
+        if let Some(v) = f.ascii_theme {
+            el.set_attribute("w:asciiTheme", Some(ns), Some(v.format()))
+                .expect("w:asciiTheme");
+        }
+        if let Some(v) = f.h_ansi_theme {
+            el.set_attribute("w:hAnsiTheme", Some(ns), Some(v.format()))
+                .expect("w:hAnsiTheme");
+        }
+        if let Some(v) = f.east_asia_theme {
+            el.set_attribute("w:eastAsiaTheme", Some(ns), Some(v.format()))
+                .expect("w:eastAsiaTheme");
+        }
+        if let Some(v) = f.cs_theme {
+            el.set_attribute("w:cstheme", Some(ns), Some(v.format()))
+                .expect("w:cstheme");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let hint = tbl_width_attr(el, expected_ns, "hint")
+            .map(|v| ST_Hint::parse(&v))
+            .transpose()?;
+        let ascii = tbl_width_attr(el, expected_ns, "ascii").map(ST_String::new);
+        let h_ansi = tbl_width_attr(el, expected_ns, "hAnsi").map(ST_String::new);
+        let east_asia = tbl_width_attr(el, expected_ns, "eastAsia").map(ST_String::new);
+        let cs = tbl_width_attr(el, expected_ns, "cs").map(ST_String::new);
+        let ascii_theme = tbl_width_attr(el, expected_ns, "asciiTheme")
+            .map(|v| ST_Theme::parse(&v))
+            .transpose()?;
+        let h_ansi_theme = tbl_width_attr(el, expected_ns, "hAnsiTheme")
+            .map(|v| ST_Theme::parse(&v))
+            .transpose()?;
+        let east_asia_theme = tbl_width_attr(el, expected_ns, "eastAsiaTheme")
+            .map(|v| ST_Theme::parse(&v))
+            .transpose()?;
+        let cs_theme = tbl_width_attr(el, expected_ns, "cstheme")
+            .map(|v| ST_Theme::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            hint,
+            ascii,
+            h_ansi,
+            east_asia,
+            cs,
+            ascii_theme,
+            h_ansi_theme,
+            east_asia_theme,
+            cs_theme,
+        })
+    }
+}
+
+impl FitText {
+    fn append(f: &FitText, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &f.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = f.id {
+            el.set_attribute("w:id", Some(ns), Some(&v.to_string()))
+                .expect("w:id");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = tbl_width_attr(el, expected_ns, "val")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let id = tbl_width_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        Ok(Self { val, id })
+    }
+}
+
+impl EastAsianLayout {
+    fn append(e: &EastAsianLayout, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = e.id {
+            el.set_attribute("w:id", Some(ns), Some(&v.to_string()))
+                .expect("w:id");
+        }
+        if let Some(v) = e.combine {
+            el.set_attribute("w:combine", Some(ns), Some(v.format()))
+                .expect("w:combine");
+        }
+        if let Some(v) = e.combine_brackets {
+            el.set_attribute("w:combineBrackets", Some(ns), Some(v.format()))
+                .expect("w:combineBrackets");
+        }
+        if let Some(v) = e.vert {
+            el.set_attribute("w:vert", Some(ns), Some(v.format()))
+                .expect("w:vert");
+        }
+        if let Some(v) = e.vert_compress {
+            el.set_attribute("w:vertCompress", Some(ns), Some(v.format()))
+                .expect("w:vertCompress");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let id = tbl_width_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let combine = tbl_width_attr(el, expected_ns, "combine")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let combine_brackets = tbl_width_attr(el, expected_ns, "combineBrackets")
+            .map(|v| ST_CombineBrackets::parse(&v))
+            .transpose()?;
+        let vert = tbl_width_attr(el, expected_ns, "vert")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let vert_compress = tbl_width_attr(el, expected_ns, "vertCompress")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            id,
+            combine,
+            combine_brackets,
+            vert,
+            vert_compress,
+        })
+    }
+}
+
 impl TcBorders {
     fn append(b: &TcBorders, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
         // `w_CT_TcBorders`: emit in declaration order.
@@ -6000,6 +6685,31 @@ impl RunProperties {
         let mut position = None;
         let mut vert_align = None;
         let mut lang = None;
+        let mut r_fonts = None;
+        let mut b_cs = None;
+        let mut i_cs = None;
+        let mut dstrike = None;
+        let mut outline = None;
+        let mut shadow = None;
+        let mut emboss = None;
+        let mut imprint = None;
+        let mut no_proof = None;
+        let mut snap_to_grid = None;
+        let mut vanish = None;
+        let mut web_hidden = None;
+        let mut char_spacing = None;
+        let mut scale = None;
+        let mut kern = None;
+        let mut effect = None;
+        let mut bdr = None;
+        let mut shd = None;
+        let mut fit_text = None;
+        let mut rtl = None;
+        let mut cs = None;
+        let mut em = None;
+        let mut east_asian_layout = None;
+        let mut spec_vanish = None;
+        let mut o_math = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -6069,6 +6779,106 @@ impl RunProperties {
                     lang = Some(w_val_lang(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "rFonts" => {
+                    r_fonts = Some(Fonts::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bCs" => {
+                    b_cs = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "iCs" => {
+                    i_cs = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "dstrike" => {
+                    dstrike = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "outline" => {
+                    outline = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "shadow" => {
+                    shadow = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "emboss" => {
+                    emboss = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "imprint" => {
+                    imprint = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noProof" => {
+                    no_proof = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "snapToGrid" => {
+                    snap_to_grid = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "vanish" => {
+                    vanish = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "webHidden" => {
+                    web_hidden = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "spacing" => {
+                    char_spacing = Some(w_val_signed_twips(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "w" => {
+                    scale = Some(w_val_text_scale(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "kern" => {
+                    kern = Some(w_val_hps(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "effect" => {
+                    effect = Some(w_val_text_effect(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bdr" => {
+                    bdr = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "shd" => {
+                    shd = Some(Shading::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "fitText" => {
+                    fit_text = Some(FitText::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rtl" => {
+                    rtl = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cs" => {
+                    cs = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "em" => {
+                    em = Some(w_val_em(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "eastAsianLayout" => {
+                    east_asian_layout = Some(EastAsianLayout::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "specVanish" => {
+                    spec_vanish = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "oMath" => {
+                    o_math = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 other => {
                     return Err(unsupported(format!(
                         "run property <{other}> is not supported (yet)"
@@ -6091,6 +6901,31 @@ impl RunProperties {
             position,
             vert_align,
             lang,
+            r_fonts,
+            b_cs,
+            i_cs,
+            dstrike,
+            outline,
+            shadow,
+            emboss,
+            imprint,
+            no_proof,
+            snap_to_grid,
+            vanish,
+            web_hidden,
+            char_spacing,
+            scale,
+            kern,
+            effect,
+            bdr,
+            shd,
+            fit_text,
+            rtl,
+            cs,
+            em,
+            east_asian_layout,
+            spec_vanish,
+            o_math,
         })
     }
 
@@ -6106,11 +6941,24 @@ impl RunProperties {
                 .expect("w:rStyle val");
             el.append_child(e).expect("append w:rStyle");
         }
+        if let Some(f) = &p.r_fonts {
+            let mut e = doc
+                .create_element("w:rFonts", Some(ns.into()))
+                .expect("w:rFonts");
+            Fonts::append(f, &mut e, ns);
+            el.append_child(e).expect("append w:rFonts");
+        }
         if let Some(b) = &p.bold {
             append_onoff_el(doc, "w:b", b, el, ns);
         }
+        if let Some(b_cs) = &p.b_cs {
+            append_onoff_el(doc, "w:bCs", b_cs, el, ns);
+        }
         if let Some(i) = &p.italic {
             append_onoff_el(doc, "w:i", i, el, ns);
+        }
+        if let Some(i_cs) = &p.i_cs {
+            append_onoff_el(doc, "w:iCs", i_cs, el, ns);
         }
         if let Some(c) = &p.caps {
             append_onoff_el(doc, "w:caps", c, el, ns);
@@ -6121,6 +6969,33 @@ impl RunProperties {
         if let Some(s) = &p.strike {
             append_onoff_el(doc, "w:strike", s, el, ns);
         }
+        if let Some(ds) = &p.dstrike {
+            append_onoff_el(doc, "w:dstrike", ds, el, ns);
+        }
+        if let Some(o) = &p.outline {
+            append_onoff_el(doc, "w:outline", o, el, ns);
+        }
+        if let Some(sh) = &p.shadow {
+            append_onoff_el(doc, "w:shadow", sh, el, ns);
+        }
+        if let Some(emb) = &p.emboss {
+            append_onoff_el(doc, "w:emboss", emb, el, ns);
+        }
+        if let Some(imp) = &p.imprint {
+            append_onoff_el(doc, "w:imprint", imp, el, ns);
+        }
+        if let Some(np) = &p.no_proof {
+            append_onoff_el(doc, "w:noProof", np, el, ns);
+        }
+        if let Some(ng) = &p.snap_to_grid {
+            append_onoff_el(doc, "w:snapToGrid", ng, el, ns);
+        }
+        if let Some(va) = &p.vanish {
+            append_onoff_el(doc, "w:vanish", va, el, ns);
+        }
+        if let Some(wh) = &p.web_hidden {
+            append_onoff_el(doc, "w:webHidden", wh, el, ns);
+        }
         if let Some(c) = &p.color {
             let mut c_el = doc
                 .create_element("w:color", Some(ns.into()))
@@ -6128,6 +7003,28 @@ impl RunProperties {
             c_el.set_attribute("w:val", Some(ns), Some(c.format()))
                 .expect("w:color val");
             el.append_child(c_el).expect("append w:color");
+        }
+        if let Some(cs) = &p.char_spacing {
+            let mut e = doc
+                .create_element("w:spacing", Some(ns.into()))
+                .expect("w:spacing");
+            e.set_attribute("w:val", Some(ns), Some(cs.format()))
+                .expect("w:spacing val");
+            el.append_child(e).expect("append w:spacing");
+        }
+        if let Some(sc) = &p.scale {
+            let mut e = doc.create_element("w:w", Some(ns.into())).expect("w:w");
+            e.set_attribute("w:val", Some(ns), Some(sc.format().as_str()))
+                .expect("w:w val");
+            el.append_child(e).expect("append w:w");
+        }
+        if let Some(k) = &p.kern {
+            let mut e = doc
+                .create_element("w:kern", Some(ns.into()))
+                .expect("w:kern");
+            e.set_attribute("w:val", Some(ns), Some(k.format()))
+                .expect("w:kern val");
+            el.append_child(e).expect("append w:kern");
         }
         if let Some(pos) = &p.position {
             let mut e = doc
@@ -6165,6 +7062,31 @@ impl RunProperties {
                 .expect("w:u val");
             el.append_child(u_el).expect("append w:u");
         }
+        if let Some(ef) = p.effect {
+            let mut e = doc
+                .create_element("w:effect", Some(ns.into()))
+                .expect("w:effect");
+            e.set_attribute("w:val", Some(ns), Some(ef.format()))
+                .expect("w:effect val");
+            el.append_child(e).expect("append w:effect");
+        }
+        if let Some(bd) = &p.bdr {
+            let mut e = doc.create_element("w:bdr", Some(ns.into())).expect("w:bdr");
+            Border::append(bd, &mut e, ns);
+            el.append_child(e).expect("append w:bdr");
+        }
+        if let Some(shd) = &p.shd {
+            let mut e = doc.create_element("w:shd", Some(ns.into())).expect("w:shd");
+            Shading::append(shd, &mut e, ns);
+            el.append_child(e).expect("append w:shd");
+        }
+        if let Some(ft) = &p.fit_text {
+            let mut e = doc
+                .create_element("w:fitText", Some(ns.into()))
+                .expect("w:fitText");
+            FitText::append(ft, &mut e, ns);
+            el.append_child(e).expect("append w:fitText");
+        }
         if let Some(va) = &p.vert_align {
             let mut va_el = doc
                 .create_element("w:vertAlign", Some(ns.into()))
@@ -6174,6 +7096,18 @@ impl RunProperties {
                 .expect("w:vertAlign val");
             el.append_child(va_el).expect("append w:vertAlign");
         }
+        if let Some(rt) = &p.rtl {
+            append_onoff_el(doc, "w:rtl", rt, el, ns);
+        }
+        if let Some(c) = &p.cs {
+            append_onoff_el(doc, "w:cs", c, el, ns);
+        }
+        if let Some(em) = p.em {
+            let mut e = doc.create_element("w:em", Some(ns.into())).expect("w:em");
+            e.set_attribute("w:val", Some(ns), Some(em.format()))
+                .expect("w:em val");
+            el.append_child(e).expect("append w:em");
+        }
         if let Some(l) = &p.lang {
             let mut e = doc
                 .create_element("w:lang", Some(ns.into()))
@@ -6181,6 +7115,19 @@ impl RunProperties {
             e.set_attribute("w:val", Some(ns), Some(l.format()))
                 .expect("w:lang val");
             el.append_child(e).expect("append w:lang");
+        }
+        if let Some(ea) = &p.east_asian_layout {
+            let mut e = doc
+                .create_element("w:eastAsianLayout", Some(ns.into()))
+                .expect("w:eastAsianLayout");
+            EastAsianLayout::append(ea, &mut e, ns);
+            el.append_child(e).expect("append w:eastAsianLayout");
+        }
+        if let Some(sv) = &p.spec_vanish {
+            append_onoff_el(doc, "w:specVanish", sv, el, ns);
+        }
+        if let Some(om) = &p.o_math {
+            append_onoff_el(doc, "w:oMath", om, el, ns);
         }
     }
 }
@@ -6324,6 +7271,59 @@ fn w_val_lang(el: &XmlElement, expected_ns: &str) -> Result<ST_Lang, OOXMLPartEr
         }
     }
     Err(unsupported("w:lang requires a w:val of s_ST_Lang"))
+}
+
+/// Read the required `w:val` of a `w_CT_SignedTwipsMeasure`.
+fn w_val_signed_twips(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_SignedTwipsMeasure, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_SignedTwipsMeasure::parse(&attr.value());
+        }
+    }
+    Err(unsupported(
+        "w:spacing requires a w:val of w_CT_SignedTwipsMeasure",
+    ))
+}
+
+/// Read the required `w:val` of a `w_CT_TextScale` (a `w_ST_TextScale`).
+fn w_val_text_scale(el: &XmlElement, expected_ns: &str) -> Result<ST_TextScale, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_TextScale::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:w requires a w:val of w_ST_TextScale"))
+}
+
+/// Read the required `w:val` of a `w_CT_TextEffect` (a `w_ST_TextEffect`).
+fn w_val_text_effect(el: &XmlElement, expected_ns: &str) -> Result<ST_TextEffect, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_TextEffect::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:effect requires a w:val of w_ST_TextEffect"))
+}
+
+/// Read the required `w:val` of a `w_CT_Em` (a `w_ST_Em`).
+fn w_val_em(el: &XmlElement, expected_ns: &str) -> Result<ST_Em, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_Em::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:em requires a w:val of w_ST_Em"))
 }
 
 impl Text {
@@ -6851,6 +7851,285 @@ mod tests {
             parsed.position().map(|v| v.format().to_string()),
             Some("3".to_string())
         );
+    }
+
+    #[test]
+    fn full_run_props_round_trip_strict() {
+        use crate::ooxml::wordprocessingml::{Border, EastAsianLayout, FitText, Fonts, Shading};
+        use crate::ooxml::{
+            ST_CombineBrackets, ST_Em, ST_Hint, ST_HpsMeasure, ST_OnOff, ST_SignedHpsMeasure,
+            ST_SignedTwipsMeasure, ST_String, ST_TextEffect, ST_TextScale, ST_Theme,
+        };
+
+        let mut fonts = Fonts::new();
+        fonts.set_hint(Some(ST_Hint::EastAsia));
+        fonts.set_ascii(Some(ST_String::new("Cambria")));
+        fonts.set_h_ansi(Some(ST_String::new("Calibri")));
+        fonts.set_east_asia(Some(ST_String::new("MS Mincho")));
+        fonts.set_cs(Some(ST_String::new("Tahoma")));
+        fonts.set_ascii_theme(Some(ST_Theme::MinorAscii));
+        fonts.set_h_ansi_theme(Some(ST_Theme::MinorHAnsi));
+        fonts.set_east_asia_theme(Some(ST_Theme::MinorEastAsia));
+        fonts.set_cs_theme(Some(ST_Theme::MinorBidi));
+
+        let mut fit = FitText::new();
+        fit.set_val(Some(crate::ooxml::ST_TwipsMeasure::twips(2048)));
+        fit.set_id(Some(42));
+
+        let mut eal = EastAsianLayout::new();
+        eal.set_id(Some(7));
+        eal.set_combine(Some(ST_OnOff::from(false)));
+        eal.set_combine_brackets(Some(ST_CombineBrackets::Round));
+        eal.set_vert(Some(ST_OnOff::from(true)));
+        eal.set_vert_compress(Some(ST_OnOff::from(true)));
+
+        let mut props = RunProperties::new();
+        props.set_r_style(Some(ST_String::new("Title")));
+        props.set_r_fonts(Some(fonts));
+        props.set_bold(Some(true));
+        props.set_b_cs(Some(false));
+        props.set_italic(Some(false));
+        props.set_i_cs(Some(true));
+        props.set_caps(Some(true));
+        props.set_small_caps(Some(false));
+        props.set_strike(Some(true));
+        props.set_dstrike(Some(false));
+        props.set_outline(Some(true));
+        props.set_shadow(Some(true));
+        props.set_emboss(Some(false));
+        props.set_imprint(Some(true));
+        props.set_no_proof(Some(true));
+        props.set_snap_to_grid(Some(false));
+        props.set_vanish(Some(true));
+        props.set_web_hidden(Some(false));
+        props.set_color(Some(crate::ooxml::ST_HexColor::parse("00FF00").unwrap()));
+        props.set_char_spacing(Some(ST_SignedTwipsMeasure::twips(-20)));
+        props.set_scale(Some(ST_TextScale::percent(150).unwrap()));
+        props.set_kern(Some(ST_HpsMeasure::hps(2)));
+        props.set_position(Some(ST_SignedHpsMeasure::hps(-12)));
+        props.set_sz(Some(ST_HpsMeasure::hps(40)));
+        props.set_sz_cs(Some(ST_HpsMeasure::hps(44)));
+        props.set_highlight(Some(crate::ooxml::ST_Highlight::Yellow));
+        props.set_underline(Some(crate::ooxml::ST_Underline::Double));
+        props.set_effect(Some(ST_TextEffect::Shimmer));
+        let mut bdr = Border::thick();
+        bdr.set_color(Some(crate::ooxml::ST_HexColor::parse("FF0000").unwrap()));
+        props.set_bdr(Some(bdr));
+        let mut shd = Shading::default();
+        shd.set_val(Some(crate::ooxml::ST_Shd::new("clear")));
+        shd.set_fill(Some(crate::ooxml::ST_HexColor::parse("EEEEEE").unwrap()));
+        props.set_shd(Some(shd));
+        props.set_fit_text(Some(fit));
+        props.set_vert_align(Some(
+            crate::ooxml::ST_VerticalAlignRun::parse("superscript").unwrap(),
+        ));
+        props.set_rtl(Some(true));
+        props.set_cs(Some(false));
+        props.set_em(Some(ST_Em::Dot));
+        props.set_lang(Some(crate::ooxml::ST_Lang::parse("en-US").unwrap()));
+        props.set_east_asian_layout(Some(eal));
+        props.set_spec_vanish(Some(true));
+        props.set_o_math(Some(false));
+
+        let mut p = Paragraph::new();
+        let mut r = Run::new();
+        r.set_properties(Some(props.clone()));
+        r.content_mut()
+            .push(RunContent::Text(Text::new("all fields")));
+        p.push_run(r);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        // Spot-check the XML carries each of the 25 new elements.
+        assert!(xml.contains("<w:rFonts "), "w:rFonts: {xml}");
+        assert!(xml.contains("w:hint=\"eastAsia\""), "w:hint: {xml}");
+        assert!(xml.contains("w:ascii=\"Cambria\""), "w:ascii: {xml}");
+        assert!(
+            xml.contains("w:asciiTheme=\"minorAscii\""),
+            "w:asciiTheme: {xml}"
+        );
+        assert!(xml.contains("<w:bCs "), "w:bCs: {xml}");
+        assert!(xml.contains("<w:iCs "), "w:iCs: {xml}");
+        assert!(xml.contains("<w:dstrike "), "w:dstrike: {xml}");
+        assert!(xml.contains("<w:outline "), "w:outline: {xml}");
+        assert!(xml.contains("<w:shadow "), "w:shadow: {xml}");
+        assert!(xml.contains("<w:emboss "), "w:emboss: {xml}");
+        assert!(xml.contains("<w:imprint "), "w:imprint: {xml}");
+        assert!(xml.contains("<w:noProof "), "w:noProof: {xml}");
+        assert!(xml.contains("<w:snapToGrid "), "w:snapToGrid: {xml}");
+        assert!(xml.contains("<w:vanish "), "w:vanish: {xml}");
+        assert!(xml.contains("<w:webHidden "), "w:webHidden: {xml}");
+        assert!(xml.contains("<w:spacing "), "w:spacing: {xml}");
+        assert!(xml.contains("w:val=\"-20\""), "w:spacing val: {xml}");
+        assert!(xml.contains("<w:w "), "w:w: {xml}");
+        assert!(xml.contains("w:val=\"150%\""), "w:w val: {xml}");
+        assert!(xml.contains("<w:kern "), "w:kern: {xml}");
+        assert!(xml.contains("w:val=\"2\""), "w:kern val: {xml}");
+        assert!(xml.contains("<w:effect "), "w:effect: {xml}");
+        assert!(xml.contains("w:val=\"shimmer\""), "w:effect val: {xml}");
+        assert!(xml.contains("<w:bdr "), "w:bdr: {xml}");
+        assert!(xml.contains("w:val=\"thick\""), "w:bdr val: {xml}");
+        assert!(xml.contains("w:val=\"clear\""), "w:shd val: {xml}");
+        assert!(xml.contains("w:fill=\"EEEEEE\""), "w:shd fill: {xml}");
+        assert!(xml.contains("<w:fitText "), "w:fitText: {xml}");
+        assert!(xml.contains("w:val=\"2048\""), "w:fitText val: {xml}");
+        assert!(xml.contains("w:id=\"42\""), "w:fitText id: {xml}");
+        assert!(xml.contains("<w:vertAlign "), "w:vertAlign: {xml}");
+        assert!(
+            xml.contains("w:val=\"superscript\""),
+            "w:vertAlign val: {xml}"
+        );
+        assert!(xml.contains("<w:rtl "), "w:rtl: {xml}");
+        assert!(xml.contains("<w:cs "), "w:cs: {xml}");
+        assert!(xml.contains("<w:em "), "w:em: {xml}");
+        assert!(xml.contains("w:val=\"dot\""), "w:em val: {xml}");
+        assert!(
+            xml.contains("<w:eastAsianLayout "),
+            "w:eastAsianLayout: {xml}"
+        );
+        assert!(xml.contains("w:combine=\"0\""), "w:combine: {xml}");
+        assert!(
+            xml.contains("w:combineBrackets=\"round\""),
+            "w:combineBrackets: {xml}"
+        );
+        assert!(xml.contains("w:vert=\"1\""), "w:vert: {xml}");
+        assert!(
+            xml.contains("w:vertCompress=\"1\""),
+            "w:vertCompress: {xml}"
+        );
+        assert!(xml.contains("<w:specVanish "), "w:specVanish: {xml}");
+        assert!(xml.contains("<w:oMath "), "w:oMath: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("full strict run properties round-trip")
+        });
+        let parsed = doc2.body().paragraphs()[0].runs()[0]
+            .properties()
+            .expect("props");
+        assert_eq!(parsed, &props);
+    }
+
+    #[test]
+    fn full_run_props_round_trip_transitional() {
+        use crate::ooxml::{
+            ST_CombineBrackets, ST_Em, ST_Hint, ST_OnOff, ST_SignedTwipsMeasure, ST_TextEffect,
+            ST_TextScale, ST_Theme,
+        };
+
+        let mut fonts = crate::ooxml::wordprocessingml::Fonts::new();
+        fonts.set_hint(Some(ST_Hint::Default));
+        fonts.set_ascii(Some(crate::ooxml::ST_String::new("Arial")));
+        fonts.set_east_asia_theme(Some(ST_Theme::MajorEastAsia));
+
+        let mut eal = crate::ooxml::wordprocessingml::EastAsianLayout::new();
+        eal.set_combine(Some(ST_OnOff::from(true)));
+        eal.set_combine_brackets(Some(ST_CombineBrackets::Square));
+
+        let mut fit = crate::ooxml::wordprocessingml::FitText::new();
+        fit.set_val(Some(crate::ooxml::ST_TwipsMeasure::twips(1024)));
+
+        let mut props = RunProperties::new();
+        props.set_r_fonts(Some(fonts));
+        props.set_b_cs(Some(true));
+        props.set_i_cs(Some(true));
+        props.set_dstrike(Some(true));
+        props.set_outline(Some(true));
+        props.set_shadow(Some(false));
+        props.set_emboss(Some(true));
+        props.set_imprint(Some(true));
+        props.set_no_proof(Some(true));
+        props.set_snap_to_grid(Some(true));
+        props.set_vanish(Some(true));
+        props.set_web_hidden(Some(true));
+        props.set_char_spacing(Some(ST_SignedTwipsMeasure::twips(20)));
+        props.set_scale(Some(ST_TextScale::percent(80).unwrap()));
+        props.set_effect(Some(ST_TextEffect::Sparkle));
+        let mut bdr = Border::single();
+        bdr.set_color(Some(crate::ooxml::ST_HexColor::parse("000000").unwrap()));
+        props.set_bdr(Some(bdr));
+        let mut shd = Shading::default();
+        shd.set_val(Some(crate::ooxml::ST_Shd::new("clear")));
+        shd.set_fill(Some(crate::ooxml::ST_HexColor::parse("FFFF00").unwrap()));
+        props.set_shd(Some(shd));
+        props.set_fit_text(Some(fit));
+        props.set_rtl(Some(true));
+        props.set_cs(Some(true));
+        props.set_em(Some(ST_Em::UnderDot));
+        props.set_east_asian_layout(Some(eal));
+        props.set_spec_vanish(Some(true));
+        props.set_o_math(Some(true));
+
+        let mut p = Paragraph::new();
+        let mut r = Run::new();
+        r.set_properties(Some(props.clone()));
+        r.content_mut()
+            .push(RunContent::Text(Text::new("transitional")));
+        p.push_run(r);
+
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        assert!(xml.contains("<w:rFonts "), "w:rFonts: {xml}");
+        assert!(xml.contains("<w:fitText "), "w:fitText: {xml}");
+        assert!(xml.contains("w:val=\"80%\""), "w:w: {xml}");
+        assert!(xml.contains("w:val=\"sparkle\""), "w:effect: {xml}");
+        assert!(xml.contains("w:val=\"single\""), "w:bdr: {xml}");
+        assert!(xml.contains("w:val=\"clear\""), "w:shd: {xml}");
+        assert!(
+            xml.contains("w:id=\"\"") || xml.contains("<w:fitText "),
+            "w:fitText: {xml}"
+        );
+        assert!(xml.contains("w:combine=\"1\""), "w:combine: {xml}");
+        assert!(
+            xml.contains("w:combineBrackets=\"square\""),
+            "w:combineBrackets: {xml}"
+        );
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("full transitional run properties round-trip")
+        });
+        let parsed = doc2.body().paragraphs()[0].runs()[0]
+            .properties()
+            .expect("props");
+        assert_eq!(props.b_cs(), parsed.b_cs());
+        assert_eq!(props.i_cs(), parsed.i_cs());
+        assert_eq!(props.dstrike(), parsed.dstrike());
+        assert_eq!(props.outline(), parsed.outline());
+        assert_eq!(props.shadow(), parsed.shadow());
+        assert_eq!(props.emboss(), parsed.emboss());
+        assert_eq!(props.imprint(), parsed.imprint());
+        assert_eq!(props.no_proof(), parsed.no_proof());
+        assert_eq!(props.snap_to_grid(), parsed.snap_to_grid());
+        assert_eq!(props.vanish(), parsed.vanish());
+        assert_eq!(props.web_hidden(), parsed.web_hidden());
+        assert_eq!(
+            props.char_spacing().map(|v| v.format().to_string()),
+            parsed.char_spacing().map(|v| v.format().to_string())
+        );
+        assert_eq!(
+            props.scale().map(|v| v.as_percent()),
+            parsed.scale().map(|v| v.as_percent())
+        );
+        assert_eq!(props.effect(), parsed.effect());
+        assert!(parsed.bdr().is_some());
+        assert!(parsed.shd().is_some());
+        assert!(parsed.fit_text().is_some());
+        assert_eq!(props.rtl(), parsed.rtl());
+        assert_eq!(props.cs(), parsed.cs());
+        assert_eq!(props.em(), parsed.em());
+        assert!(parsed.east_asian_layout().is_some());
+        assert_eq!(props.spec_vanish(), parsed.spec_vanish());
+        assert_eq!(props.o_math(), parsed.o_math());
     }
 
     #[test]

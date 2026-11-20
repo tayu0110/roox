@@ -7,8 +7,6 @@
 //! - ISO/IEC 29500-2:2021 6.4 (Core Properties part)
 //! - ISO/IEC 29500-2:2021 Annex A (Core Properties)
 
-use std::str::FromStr;
-
 use anyxml::{
     datetime::{Date, DateTime, GYear, GYearMonth},
     error::XMLError,
@@ -36,14 +34,18 @@ pub const XSI_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 /// A W3CDTF date or time value, one of `xsd:gYear`, `xsd:gYearMonth`,
 /// `xsd:date`, or `xsd:dateTime`.
 ///
-/// The literal that was parsed is preserved so that [`W3CDTF::format`]
-/// returns the exact input, avoiding lossy round-trips through the underlying
-/// date/time formatters.
+/// Values are parsed into the corresponding [`anyxml::datetime`] type and
+/// canonicalized by [`W3CDTF::format`].
 ///
 /// # Reference
 /// - ISO/IEC 29500-2:2021 6.4
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct W3CDTF(Box<str>);
+#[derive(Debug, Clone)]
+pub enum W3CDTF {
+    GYear(GYear),
+    GYearMonth(GYearMonth),
+    Date(Date),
+    DateTime(DateTime),
+}
 
 impl W3CDTF {
     /// Parse a W3CDTF value from a literal.
@@ -56,34 +58,60 @@ impl W3CDTF {
     /// W3CDTF value.
     pub fn parse(s: &str) -> Result<Self, PackageError> {
         let s = s.trim();
-        let valid = match s.len() {
-            4 => GYear::from_str(s).is_ok(),
-            7 => GYearMonth::from_str(s).is_ok(),
-            10 => Date::from_str(s).is_ok(),
-            _ => DateTime::from_str(s).is_ok(),
-        };
-        if valid {
-            Ok(Self(s.into()))
-        } else {
-            Err(PackageError::W3CDTF(s.to_string()))
+        // Try the most-restrictive form first; a candidate only counts if it
+        // canonicalizes back to exactly the input so that, e.g., "2024-05" is
+        // not misread as a GYear with a "-05" zone.
+        if let Ok(v) = s.parse::<DateTime>()
+            && v.to_string() == s
+        {
+            return Ok(Self::DateTime(v));
         }
+        if let Ok(v) = s.parse::<Date>()
+            && v.to_string() == s
+        {
+            return Ok(Self::Date(v));
+        }
+        if let Ok(v) = s.parse::<GYearMonth>()
+            && v.to_string() == s
+        {
+            return Ok(Self::GYearMonth(v));
+        }
+        if let Ok(v) = s.parse::<GYear>()
+            && v.to_string() == s
+        {
+            return Ok(Self::GYear(v));
+        }
+        Err(PackageError::W3CDTF(s.to_string()))
     }
 
-    /// The literal form of this value.
-    pub fn format(&self) -> &str {
-        &self.0
+    /// The canonical literal form of this value.
+    pub fn format(&self) -> String {
+        match self {
+            Self::GYear(v) => v.to_string(),
+            Self::GYearMonth(v) => v.to_string(),
+            Self::Date(v) => v.to_string(),
+            Self::DateTime(v) => v.to_string(),
+        }
     }
 }
 
+impl PartialEq for W3CDTF {
+    fn eq(&self, other: &Self) -> bool {
+        self.format() == other.format()
+    }
+}
+
+impl Eq for W3CDTF {}
+
 impl std::fmt::Display for W3CDTF {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.format())
     }
 }
 
 impl From<W3CDTF> for String {
     fn from(v: W3CDTF) -> Self {
-        v.0.into_string()
+        v.format()
     }
 }
 

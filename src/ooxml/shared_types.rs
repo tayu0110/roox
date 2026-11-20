@@ -41,6 +41,12 @@ macro_rules! literal_type {
                 v.0.into_string()
             }
         }
+
+        impl From<String> for $name {
+            fn from(v: String) -> Self {
+                Self(v.into())
+            }
+        }
     };
 }
 
@@ -478,6 +484,345 @@ impl ST_MeasurementOrPercent {
             return Ok(Self(s.into()));
         }
         err!(s)
+    }
+}
+
+/// A text scale percentage: `000%`…`600%` in integer steps. Used by
+/// `w_CT_TextScale` (the `w:val` of `w:w`, the character-width scale of a run).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ST_TextScale {
+    percent: u16,
+}
+
+impl ST_TextScale {
+    /// Parse an `ST_TextScale` value: `0*(600|([0-5]?[0-9]?[0-9]))%`.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        let Some(inner) = s.strip_suffix('%') else {
+            return err!(s);
+        };
+        if inner.is_empty() {
+            return err!(s);
+        }
+        let digits = inner.trim_start_matches('0');
+        if digits.is_empty() {
+            return Ok(Self { percent: 0 });
+        }
+        if digits.len() > 3 {
+            return err!(s);
+        }
+        let value: u16 = digits
+            .parse()
+            .map_err(|_| OOXMLPartError::SimpleType(s.to_string()))?;
+        if value <= 600 {
+            Ok(Self { percent: value })
+        } else {
+            err!(s)
+        }
+    }
+
+    /// The scale as a whole percentage (0-600).
+    pub fn as_percent(&self) -> u16 {
+        self.percent
+    }
+
+    /// Convenience constructor from a whole percentage (0-600).
+    pub fn percent(v: u16) -> Result<Self, OOXMLPartError> {
+        if v <= 600 {
+            Ok(Self { percent: v })
+        } else {
+            err!(v.to_string())
+        }
+    }
+
+    /// The canonical literal form, e.g. `100%` or `600%`.
+    pub fn format(&self) -> String {
+        format!("{}%", self.percent)
+    }
+}
+
+impl std::fmt::Display for ST_TextScale {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format().as_str())
+    }
+}
+
+impl From<ST_TextScale> for String {
+    fn from(v: ST_TextScale) -> Self {
+        v.format()
+    }
+}
+
+/// A text effect name (ECMA-376 18.18.138 `w_ST_TextEffect`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ST_TextEffect {
+    /// `blinkBackground`.
+    BlinkBackground,
+    /// `lights`.
+    Lights,
+    /// `antsBlack`.
+    AntsBlack,
+    /// `antsRed`.
+    AntsRed,
+    /// `shimmer`.
+    Shimmer,
+    /// `sparkle`.
+    Sparkle,
+    /// `none` — no effect.
+    None,
+}
+
+impl ST_TextEffect {
+    /// Parse an `ST_TextEffect` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TextEffect::*;
+        Ok(match s.trim() {
+            "blinkBackground" => BlinkBackground,
+            "lights" => Lights,
+            "antsBlack" => AntsBlack,
+            "antsRed" => AntsRed,
+            "shimmer" => Shimmer,
+            "sparkle" => Sparkle,
+            "none" => None,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form from the specification.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::BlinkBackground => "blinkBackground",
+            Self::Lights => "lights",
+            Self::AntsBlack => "antsBlack",
+            Self::AntsRed => "antsRed",
+            Self::Shimmer => "shimmer",
+            Self::Sparkle => "sparkle",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TextEffect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TextEffect> for String {
+    fn from(v: ST_TextEffect) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// An emphasis-mark style (ECMA-376 `w_ST_Em`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ST_Em {
+    /// `none`.
+    None,
+    /// `dot`.
+    Dot,
+    /// `comma`.
+    Comma,
+    /// `circle`.
+    Circle,
+    /// `underDot`.
+    UnderDot,
+}
+
+impl ST_Em {
+    /// Parse an `ST_Em` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Em::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "dot" => Dot,
+            "comma" => Comma,
+            "circle" => Circle,
+            "underDot" => UnderDot,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Dot => "dot",
+            Self::Comma => "comma",
+            Self::Circle => "circle",
+            Self::UnderDot => "underDot",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Em {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Em> for String {
+    fn from(v: ST_Em) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// A font hint (ECMA-376 `w_ST_Hint`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ST_Hint {
+    /// `default`.
+    Default,
+    /// `eastAsia`.
+    EastAsia,
+}
+
+impl ST_Hint {
+    /// Parse an `ST_Hint` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Hint::*;
+        Ok(match s.trim() {
+            "default" => Default,
+            "eastAsia" => EastAsia,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::EastAsia => "eastAsia",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Hint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Hint> for String {
+    fn from(v: ST_Hint) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// A font theme (ECMA-376 `w_ST_Theme`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ST_Theme {
+    /// `majorEastAsia`.
+    MajorEastAsia,
+    /// `majorBidi`.
+    MajorBidi,
+    /// `majorAscii`.
+    MajorAscii,
+    /// `majorHAnsi`.
+    MajorHAnsi,
+    /// `minorEastAsia`.
+    MinorEastAsia,
+    /// `minorBidi`.
+    MinorBidi,
+    /// `minorAscii`.
+    MinorAscii,
+    /// `minorHAnsi`.
+    MinorHAnsi,
+}
+
+impl ST_Theme {
+    /// Parse an `ST_Theme` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Theme::*;
+        Ok(match s.trim() {
+            "majorEastAsia" => MajorEastAsia,
+            "majorBidi" => MajorBidi,
+            "majorAscii" => MajorAscii,
+            "majorHAnsi" => MajorHAnsi,
+            "minorEastAsia" => MinorEastAsia,
+            "minorBidi" => MinorBidi,
+            "minorAscii" => MinorAscii,
+            "minorHAnsi" => MinorHAnsi,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::MajorEastAsia => "majorEastAsia",
+            Self::MajorBidi => "majorBidi",
+            Self::MajorAscii => "majorAscii",
+            Self::MajorHAnsi => "majorHAnsi",
+            Self::MinorEastAsia => "minorEastAsia",
+            Self::MinorBidi => "minorBidi",
+            Self::MinorAscii => "minorAscii",
+            Self::MinorHAnsi => "minorHAnsi",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Theme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Theme> for String {
+    fn from(v: ST_Theme) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// A CJK combine-bracket style (ECMA-376 `w_ST_CombineBrackets`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ST_CombineBrackets {
+    /// `none`.
+    None,
+    /// `round`.
+    Round,
+    /// `square`.
+    Square,
+    /// `angle`.
+    Angle,
+    /// `curly`.
+    Curly,
+}
+
+impl ST_CombineBrackets {
+    /// Parse an `ST_CombineBrackets` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_CombineBrackets::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "round" => Round,
+            "square" => Square,
+            "angle" => Angle,
+            "curly" => Curly,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Round => "round",
+            Self::Square => "square",
+            Self::Angle => "angle",
+            Self::Curly => "curly",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_CombineBrackets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_CombineBrackets> for String {
+    fn from(v: ST_CombineBrackets) -> Self {
+        v.format().to_string()
     }
 }
 
@@ -2547,5 +2892,84 @@ mod tests {
         assert_eq!(via_new.format(), "upperRoman");
         assert_eq!(fmt, via_new);
         assert_eq!(String::from(ST_NumberFormat::new("decimal")), "decimal");
+    }
+
+    #[test]
+    fn text_scale() {
+        for (v, p) in [
+            ("0%", 0),
+            ("000%", 0),
+            ("1%", 1),
+            ("99%", 99),
+            ("100%", 100),
+            ("500%", 500),
+            ("599%", 599),
+            ("600%", 600),
+        ] {
+            let got = ST_TextScale::parse(v).unwrap();
+            assert_eq!(got.as_percent(), p, "{v}");
+            assert_eq!(got.format(), format!("{p}%"), "{v} round-trips");
+        }
+        for bad in ["60", "601", "700%", "abc", "%", ""] {
+            assert!(
+                ST_TextScale::parse(bad).is_err(),
+                "{bad:?} should be rejected"
+            );
+        }
+        assert_eq!(ST_TextScale::percent(100).unwrap().as_percent(), 100);
+        assert!(ST_TextScale::percent(601).is_err());
+    }
+
+    #[test]
+    fn text_effect() {
+        assert_eq!(
+            ST_TextEffect::parse("sparkle").unwrap(),
+            ST_TextEffect::Sparkle
+        );
+        assert_eq!(
+            ST_TextEffect::parse("shimmer").unwrap(),
+            ST_TextEffect::Shimmer
+        );
+        assert_eq!(ST_TextEffect::parse("none").unwrap(), ST_TextEffect::None);
+        assert_eq!(ST_TextEffect::Sparkle.format(), "sparkle");
+        assert!(ST_TextEffect::parse("wavy").is_err());
+    }
+
+    #[test]
+    fn em() {
+        assert_eq!(ST_Em::parse("dot").unwrap(), ST_Em::Dot);
+        assert_eq!(ST_Em::parse("underDot").unwrap(), ST_Em::UnderDot);
+        assert_eq!(ST_Em::Dot.format(), "dot");
+        assert!(ST_Em::parse("underline").is_err());
+    }
+
+    #[test]
+    fn hint() {
+        assert_eq!(ST_Hint::parse("default").unwrap(), ST_Hint::Default);
+        assert_eq!(ST_Hint::parse("eastAsia").unwrap(), ST_Hint::EastAsia);
+        assert_eq!(ST_Hint::EastAsia.format(), "eastAsia");
+        assert!(ST_Hint::parse("latin").is_err());
+    }
+
+    #[test]
+    fn theme() {
+        assert_eq!(ST_Theme::parse("majorAscii").unwrap(), ST_Theme::MajorAscii);
+        assert_eq!(ST_Theme::parse("minorHAnsi").unwrap(), ST_Theme::MinorHAnsi);
+        assert_eq!(ST_Theme::MajorAscii.format(), "majorAscii");
+        assert!(ST_Theme::parse("majorTheme").is_err());
+    }
+
+    #[test]
+    fn combine_brackets() {
+        assert_eq!(
+            ST_CombineBrackets::parse("round").unwrap(),
+            ST_CombineBrackets::Round
+        );
+        assert_eq!(
+            ST_CombineBrackets::parse("curly").unwrap(),
+            ST_CombineBrackets::Curly
+        );
+        assert_eq!(ST_CombineBrackets::Round.format(), "round");
+        assert!(ST_CombineBrackets::parse("paren").is_err());
     }
 }
