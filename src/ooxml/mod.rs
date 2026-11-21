@@ -34,7 +34,7 @@ pub use shared_types::{
     ST_LineNumberRestart, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat,
     ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
     ST_Panose, ST_Percentage, ST_PositiveFixedPercentage, ST_PositivePercentage,
-    ST_PositiveUniversalMeasure, ST_SectionMark, ST_Shd, ST_SignedHpsMeasure,
+    ST_PositiveUniversalMeasure, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
     ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TextDirection,
     ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UniversalMeasure,
     ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc, ST_XAlign, ST_XmlName, ST_YAlign,

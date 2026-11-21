@@ -9,10 +9,7 @@ schemas.
 # Example
 ```
 use roox::opc::Package;
-# fn example() -> Result<(), roox::opc::PackageError> {
-let base = anyxml::uri::URIString::parse("file:///example.opc")?;
-let pkg = Package::new(&base)?;
-# Ok(())
-# }
+let base = anyxml::uri::URIString::parse("file:///example.opc").unwrap();
+let pkg = Package::new(&base).unwrap();
 ```
 

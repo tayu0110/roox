@@ -236,6 +236,29 @@ impl ST_HexColorRGB {
         }
     }
 }
+literal_type!(
+    /// A two-digit hexadecimal value (ECMA-376 18.18.140 ST_ShortHexNumber),
+    /// e.g. the `w:char` of a `w:sym` symbol element.
+    ST_ShortHexNumber
+);
+
+impl ST_ShortHexNumber {
+    /// Parse an `ST_ShortHexNumber` value (exactly four hex digits — i.e. two bytes,
+    /// as required by the `xsd:hexBinary` `length="2"` facet in the XSD/RNC schema).
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s.len() == 4 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+            Ok(Self(s.into()))
+        } else {
+            err!(s)
+        }
+    }
+
+    /// A code point up to 65535 (four hex digits).
+    pub fn from_code(v: u16) -> Self {
+        Self(format!("{v:04X}").into())
+    }
+}
 /// A colour value: a six-digit hex RGB value or the special value `auto`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ST_HexColor {

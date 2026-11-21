@@ -19,8 +19,12 @@
 //!                                                       / color / u / highlight /
 //!                                                       sz / szCs / position /
 //!                                                       vertAlign / lang)
-//!           w:t/cr/br/tab/... -> RunContent (Text, Cr, Br, Tab,
-//!                                                  NoBreakHyphen, SoftHyphen)
+//!           w:t/cr/br/tab/... -> RunContent (Text, Cr, Br(LineBreak), Tab,
+//!                                                  NoBreakHyphen, SoftHyphen,
+//!                                                  InstrText, FldChar,
+//!                                                  FootnoteRef, EndnoteRef,
+//!                                                  CommentReference, Symbol,
+//!                                                  pgNum, dates, separators)
 //!     w:tbl*            -> Block::Table(Table)
 //!        w:tblPr?      -> Option<TableProperties>
 //!                                 (tblStyle, tblW, jc, tblInd, tblLayout)
@@ -66,9 +70,10 @@ use crate::ooxml::shared_types::{
     ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
     ST_LineNumberRestart, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat,
     ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
-    ST_SectionMark, ST_Shd, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String,
-    ST_TblLayoutType, ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme,
-    ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
+    ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure,
+    ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale,
+    ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun,
+    ST_VerticalJc,
 };
 use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
 
@@ -112,14 +117,52 @@ pub enum RunContent {
     Text(Text),
     /// A hard control-return line break (`w:cr`).
     Cr,
-    /// A soft line break (`w:br`).
-    Br,
+    /// A line break (`w:br`), with optional `w:type`/`w:clear`.
+    Br(LineBreak),
     /// A tab (`w:tab`).
     Tab,
     /// A non-breaking hyphen (`w:noBreakHyphen`).
     NoBreakHyphen,
     /// A soft hyphen (`w:softHyphen`).
     SoftHyphen,
+    /// The instruction text of a field (`w:instrText`).
+    InstrText(Text),
+    /// A field character marker: `begin`, `separate`, or `end` (`w:fldChar`).
+    FldChar(FldChar),
+    /// A footnote reference (`w:footnoteReference`).
+    FootnoteReference(FootnoteEndnoteReference),
+    /// An endnote reference (`w:endnoteReference`).
+    EndnoteReference(FootnoteEndnoteReference),
+    /// A comment reference; the `w:id` of the comment (`w:commentReference`).
+    CommentReference(ST_DecimalNumber),
+    /// A symbol character from a symbol font (`w:sym`).
+    Symbol(Symbol),
+    /// The page number within a field (`w:pgNum`).
+    PgNum,
+    /// Day (two-digit) part of a fielded date (`w:dayShort`).
+    DayShort,
+    /// Month (three-letter) part of a fielded date (`w:monthShort`).
+    MonthShort,
+    /// Year (two-digit) part of a fielded date (`w:yearShort`).
+    YearShort,
+    /// Day part of a fielded date (`w:dayLong`).
+    DayLong,
+    /// Month (month name) part of a fielded date (`w:monthLong`).
+    MonthLong,
+    /// Year part of a fielded date (`w:yearLong`).
+    YearLong,
+    /// An annotation (comment) reference (`w:annotationRef`).
+    AnnotationRef,
+    /// A footnote reference marker inside a footnote (`w:footnoteRef`).
+    FootnoteRef,
+    /// An endnote reference marker inside an endnote (`w:endnoteRef`).
+    EndnoteRef,
+    /// A footnote/endnote separator (`w:separator`).
+    Separator,
+    /// A footnote/endnote continuation separator (`w:continuationSeparator`).
+    ContinuationSeparator,
+    /// A last-rendered page break marker (`w:lastRenderedPageBreak`).
+    LastRenderedPageBreak,
 }
 
 /// A text item (`w:t` element).
@@ -164,6 +207,330 @@ impl Text {
     /// Set the `xml:space` mode, or `None` to clear.
     pub fn set_xml_space(&mut self, v: Option<XMLSpace>) {
         self.xml_space = v;
+    }
+}
+
+/// The type of a line break (`w_ST_BrType`): the kind of break a `w:br` makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineBreakType {
+    /// `page` — break to a new page (the default).
+    Page,
+    /// `column` — break to a new column.
+    Column,
+    /// `textWrapping` — break the text flow around an object.
+    TextWrapping,
+}
+
+impl LineBreakType {
+    /// Parse a `w_ST_BrType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use LineBreakType::*;
+        Ok(match s.trim() {
+            "page" => Page,
+            "column" => Column,
+            "textWrapping" => TextWrapping,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Page => "page",
+            Self::Column => "column",
+            Self::TextWrapping => "textWrapping",
+        }
+    }
+}
+
+/// How a line break clears surrounding content (`w_ST_BrClear`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineBreakClear {
+    /// `none` — no directional clearing.
+    None,
+    /// `left` — content clears to the left.
+    Left,
+    /// `right` — content clears to the right.
+    Right,
+    /// `all` — content clears on both sides.
+    All,
+}
+
+impl LineBreakClear {
+    /// Parse a `w_ST_BrClear` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use LineBreakClear::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "left" => Left,
+            "right" => Right,
+            "all" => All,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::All => "all",
+        }
+    }
+}
+
+/// A line break (`w:br` element, `w_CT_Br`).
+///
+/// Both attributes are optional; a bare `<w:br/>` is a plain line break.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LineBreak {
+    /// `w:type` — the kind of break.
+    t_type: Option<LineBreakType>,
+    /// `w:clear` — how surrounding content is cleared.
+    clear: Option<LineBreakClear>,
+}
+
+impl LineBreak {
+    /// Create an unadorned line break (no `w:type`, no `w:clear`).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A line break of a specific type.
+    pub fn of_type(t_type: LineBreakType) -> Self {
+        Self {
+            t_type: Some(t_type),
+            ..Self::default()
+        }
+    }
+
+    /// A page break.
+    pub fn page() -> Self {
+        Self::of_type(LineBreakType::Page)
+    }
+
+    /// A column break.
+    pub fn column() -> Self {
+        Self::of_type(LineBreakType::Column)
+    }
+
+    /// The break type, if set.
+    pub fn t_type(&self) -> Option<LineBreakType> {
+        self.t_type
+    }
+
+    /// The clearing direction, if set.
+    pub fn clear(&self) -> Option<LineBreakClear> {
+        self.clear
+    }
+
+    /// Set the break type, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<LineBreakType>) {
+        self.t_type = v;
+    }
+
+    /// Set the clearing direction, or `None` to clear.
+    pub fn set_clear(&mut self, v: Option<LineBreakClear>) {
+        self.clear = v;
+    }
+}
+
+/// The role of a field character (`w_ST_FldCharType`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FldCharType {
+    /// `begin` — the start of a field.
+    Begin,
+    /// `separate` — the boundary between the field instruction and its result.
+    Separate,
+    /// `end` — the end of a field.
+    End,
+}
+
+impl FldCharType {
+    /// Parse a `w_ST_FldCharType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use FldCharType::*;
+        Ok(match s.trim() {
+            "begin" => Begin,
+            "separate" => Separate,
+            "end" => End,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Begin => "begin",
+            Self::Separate => "separate",
+            Self::End => "end",
+        }
+    }
+}
+
+/// A field character marker (`w:fldChar` element, `w_CT_FldChar`).
+///
+/// `w:fldCharType` is required; `w:fldLock` (lock the field) and `w:dirty`
+/// (the result is stale and must be recomputed) are optional on/off flags.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FldChar {
+    /// `w:fldCharType` — `begin`, `separate`, or `end`.
+    t_type: Option<FldCharType>,
+    /// `w:fldLock` — lock the field against recalculation.
+    fld_lock: Option<ST_OnOff>,
+    /// `w:dirty` — the cached result is stale.
+    dirty: Option<ST_OnOff>,
+}
+
+impl FldChar {
+    /// Create an empty field character (no `w:fldCharType`); not valid alone.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A field character of the given type.
+    pub fn of_type(t_type: FldCharType) -> Self {
+        Self {
+            t_type: Some(t_type),
+            ..Self::default()
+        }
+    }
+
+    /// A field `begin` marker.
+    pub fn begin() -> Self {
+        Self::of_type(FldCharType::Begin)
+    }
+
+    /// A field `separate` marker.
+    pub fn separate() -> Self {
+        Self::of_type(FldCharType::Separate)
+    }
+
+    /// A field `end` marker.
+    pub fn end() -> Self {
+        Self::of_type(FldCharType::End)
+    }
+
+    /// The role, if set.
+    pub fn t_type(&self) -> Option<FldCharType> {
+        self.t_type
+    }
+
+    /// Whether the field is locked, if set.
+    pub fn fld_lock(&self) -> Option<ST_OnOff> {
+        self.fld_lock
+    }
+
+    /// Whether the result is stale, if set.
+    pub fn dirty(&self) -> Option<ST_OnOff> {
+        self.dirty
+    }
+
+    /// Set the role, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<FldCharType>) {
+        self.t_type = v;
+    }
+
+    /// Set the lock flag, or `None` to clear.
+    pub fn set_fld_lock(&mut self, v: Option<ST_OnOff>) {
+        self.fld_lock = v;
+    }
+
+    /// Set the dirty flag, or `None` to clear.
+    pub fn set_dirty(&mut self, v: Option<ST_OnOff>) {
+        self.dirty = v;
+    }
+}
+
+/// A footnote or endnote reference (`w_CT_FtnEdnRef`).
+///
+/// Used by both `w:footnoteReference` and `w:endnoteReference`; the element
+/// name in the surrounding run distinguishes the two.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FootnoteEndnoteReference {
+    /// `w:id` — the identifier of the referenced footnote/endnote (required).
+    t_id: ST_DecimalNumber,
+    /// `w:customMarkFollows` — the note has a custom marking that follows.
+    custom_mark_follows: Option<ST_OnOff>,
+}
+
+impl FootnoteEndnoteReference {
+    /// Create a reference to the footnote/endnote with the given id.
+    pub fn new(t_id: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            t_id: t_id.into(),
+            custom_mark_follows: None,
+        }
+    }
+
+    /// The referenced footnote/endnote id.
+    pub fn t_id(&self) -> ST_DecimalNumber {
+        self.t_id
+    }
+
+    /// Whether a custom marking follows, if set.
+    pub fn custom_mark_follows(&self) -> Option<ST_OnOff> {
+        self.custom_mark_follows
+    }
+
+    /// Set the id.
+    pub fn set_t_id(&mut self, v: impl Into<ST_DecimalNumber>) {
+        self.t_id = v.into();
+    }
+
+    /// Set the custom-marking flag, or `None` to clear.
+    pub fn set_custom_mark_follows(&mut self, v: Option<ST_OnOff>) {
+        self.custom_mark_follows = v;
+    }
+}
+
+/// A symbol glyph from a symbol font (`w:sym` element, `w_CT_Sym`).
+///
+/// Both attributes are optional. `w:char` names the character in the symbol
+/// font by its hexadecimal code point (two bytes, i.e. four hex digits per the
+/// schema); `w:font` names that font.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Symbol {
+    /// `w:char` — the character code in the symbol font.
+    t_char: Option<ST_ShortHexNumber>,
+    /// `w:font` — the name of the symbol font.
+    t_font: Option<ST_String>,
+}
+
+impl Symbol {
+    /// Create an empty symbol (neither `w:char` nor `w:font`); typically one
+    /// attribute is set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A symbol character of the given code point in the given font.
+    pub fn of(char_code: u16, t_font: impl Into<ST_String>) -> Self {
+        Self {
+            t_char: Some(ST_ShortHexNumber::from_code(char_code)),
+            t_font: Some(t_font.into()),
+        }
+    }
+
+    /// The character code, if set.
+    pub fn t_char(&self) -> Option<&ST_ShortHexNumber> {
+        self.t_char.as_ref()
+    }
+
+    /// The symbol font name, if set.
+    pub fn t_font(&self) -> Option<&ST_String> {
+        self.t_font.as_ref()
+    }
+
+    /// Set the character code, or `None` to clear.
+    pub fn set_t_char(&mut self, v: Option<impl Into<ST_ShortHexNumber>>) {
+        self.t_char = v.map(Into::into);
+    }
+
+    /// Set the font name, or `None` to clear.
+    pub fn set_t_font(&mut self, v: Option<impl Into<ST_String>>) {
+        self.t_font = v.map(Into::into);
     }
 }
 
@@ -1613,6 +1980,66 @@ impl Run {
         Self {
             properties: None,
             content: vec![RunContent::SoftHyphen],
+        }
+    }
+
+    /// Create a run that is a line break (`w:br`).
+    pub fn br() -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::Br(LineBreak::new())],
+        }
+    }
+
+    /// Create a run that is a page break (`w:br w:type="page"`).
+    pub fn page_break() -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::Br(LineBreak::page())],
+        }
+    }
+
+    /// Create a run that carries a foot/endnote or comment reference, symbol,
+    /// or a bare field character; useful for composing field code sequences.
+    pub fn with_content(content: Vec<RunContent>) -> Self {
+        Self {
+            properties: None,
+            content,
+        }
+    }
+
+    /// A single field character marker (`w:fldChar`).
+    pub fn fld_char(t_type: FldCharType) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::FldChar(FldChar::of_type(t_type))],
+        }
+    }
+
+    /// A field instruction text (`w:instrText`).
+    pub fn instr(s: impl Into<String>) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::InstrText(Text::new(s))],
+        }
+    }
+
+    /// A footnote or endnote reference (`w:footnoteReference` /
+    /// `w:endnoteReference`) to the note with the given id.
+    pub fn footnote_reference(t_id: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::FootnoteReference(
+                FootnoteEndnoteReference::new(t_id),
+            )],
+        }
+    }
+
+    /// A symbol glyph (`w:sym`) in the given font at the given code point.
+    pub fn symbol(t_font: impl Into<ST_String>, char_code: u16) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::Symbol(Symbol::of(char_code, t_font))],
         }
     }
 
@@ -6594,7 +7021,14 @@ impl Run {
                     cursor = child.next_element_sibling();
                 }
                 "br" => {
-                    content.push(RunContent::Br);
+                    let mut lb = LineBreak::new();
+                    if let Some(v) = optional_w_attr(&child, expected_ns, "type") {
+                        lb.set_t_type(Some(LineBreakType::parse(&v)?));
+                    }
+                    if let Some(v) = optional_w_attr(&child, expected_ns, "clear") {
+                        lb.set_clear(Some(LineBreakClear::parse(&v)?));
+                    }
+                    content.push(RunContent::Br(lb));
                     cursor = child.next_element_sibling();
                 }
                 "tab" => {
@@ -6607,6 +7041,93 @@ impl Run {
                 }
                 "softHyphen" => {
                     content.push(RunContent::SoftHyphen);
+                    cursor = child.next_element_sibling();
+                }
+                "instrText" => {
+                    let t = Text::build_text(&child, expected_ns, "instrText")?;
+                    content.push(RunContent::InstrText(t));
+                    cursor = child.next_element_sibling();
+                }
+                "fldChar" => {
+                    let next = child.next_element_sibling();
+                    content.push(RunContent::FldChar(FldChar::build(&child, expected_ns)?));
+                    cursor = next;
+                }
+                "footnoteReference" => {
+                    let next = child.next_element_sibling();
+                    content.push(RunContent::FootnoteReference(
+                        FootnoteEndnoteReference::build(&child, expected_ns, true)?,
+                    ));
+                    cursor = next;
+                }
+                "endnoteReference" => {
+                    let next = child.next_element_sibling();
+                    content.push(RunContent::EndnoteReference(
+                        FootnoteEndnoteReference::build(&child, expected_ns, false)?,
+                    ));
+                    cursor = next;
+                }
+                "commentReference" => {
+                    let id = optional_w_attr(&child, expected_ns, "id")
+                        .ok_or_else(|| unsupported("w:commentReference requires w:id"))?;
+                    content.push(RunContent::CommentReference(ST_DecimalNumber::parse(&id)?));
+                    cursor = child.next_element_sibling();
+                }
+                "sym" => {
+                    let next = child.next_element_sibling();
+                    content.push(RunContent::Symbol(Symbol::build(&child, expected_ns)?));
+                    cursor = next;
+                }
+                "pgNum" => {
+                    content.push(RunContent::PgNum);
+                    cursor = child.next_element_sibling();
+                }
+                "dayShort" => {
+                    content.push(RunContent::DayShort);
+                    cursor = child.next_element_sibling();
+                }
+                "monthShort" => {
+                    content.push(RunContent::MonthShort);
+                    cursor = child.next_element_sibling();
+                }
+                "yearShort" => {
+                    content.push(RunContent::YearShort);
+                    cursor = child.next_element_sibling();
+                }
+                "dayLong" => {
+                    content.push(RunContent::DayLong);
+                    cursor = child.next_element_sibling();
+                }
+                "monthLong" => {
+                    content.push(RunContent::MonthLong);
+                    cursor = child.next_element_sibling();
+                }
+                "yearLong" => {
+                    content.push(RunContent::YearLong);
+                    cursor = child.next_element_sibling();
+                }
+                "annotationRef" => {
+                    content.push(RunContent::AnnotationRef);
+                    cursor = child.next_element_sibling();
+                }
+                "footnoteRef" => {
+                    content.push(RunContent::FootnoteRef);
+                    cursor = child.next_element_sibling();
+                }
+                "endnoteRef" => {
+                    content.push(RunContent::EndnoteRef);
+                    cursor = child.next_element_sibling();
+                }
+                "separator" => {
+                    content.push(RunContent::Separator);
+                    cursor = child.next_element_sibling();
+                }
+                "continuationSeparator" => {
+                    content.push(RunContent::ContinuationSeparator);
+                    cursor = child.next_element_sibling();
+                }
+                "lastRenderedPageBreak" => {
+                    content.push(RunContent::LastRenderedPageBreak);
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -6644,8 +7165,16 @@ impl Run {
                     let cr = doc.create_element("w:cr", Some(ns.into())).expect("w:cr");
                     el.append_child(cr).expect("append w:cr");
                 }
-                RunContent::Br => {
-                    let br = doc.create_element("w:br", Some(ns.into())).expect("w:br");
+                RunContent::Br(lb) => {
+                    let mut br = doc.create_element("w:br", Some(ns.into())).expect("w:br");
+                    if let Some(t_type) = lb.t_type() {
+                        br.set_attribute("w:type", Some(ns), Some(t_type.as_str()))
+                            .expect("w:type");
+                    }
+                    if let Some(clear) = lb.clear() {
+                        br.set_attribute("w:clear", Some(ns), Some(clear.as_str()))
+                            .expect("w:clear");
+                    }
                     el.append_child(br).expect("append w:br");
                 }
                 RunContent::Tab => {
@@ -6663,6 +7192,89 @@ impl Run {
                         .create_element("w:softHyphen", Some(ns.into()))
                         .expect("w:softHyphen");
                     el.append_child(sh).expect("append w:softHyphen");
+                }
+                RunContent::InstrText(t) => {
+                    run_content_text_append("w:instrText", t, el, doc, ns);
+                }
+                RunContent::FldChar(fc) => {
+                    let mut e = doc
+                        .create_element("w:fldChar", Some(ns.into()))
+                        .expect("w:fldChar");
+                    if let Some(t_type) = fc.t_type() {
+                        e.set_attribute("w:fldCharType", Some(ns), Some(t_type.as_str()))
+                            .expect("w:fldCharType");
+                    }
+                    set_optional_onoff(&mut e, ns, "w:fldLock", fc.fld_lock());
+                    set_optional_onoff(&mut e, ns, "w:dirty", fc.dirty());
+                    el.append_child(e).expect("append w:fldChar");
+                }
+                RunContent::FootnoteReference(r) => {
+                    run_content_ref_append("w:footnoteReference", r, el, doc, ns);
+                }
+                RunContent::EndnoteReference(r) => {
+                    run_content_ref_append("w:endnoteReference", r, el, doc, ns);
+                }
+                RunContent::CommentReference(id) => {
+                    let mut e = doc
+                        .create_element("w:commentReference", Some(ns.into()))
+                        .expect("w:commentReference");
+                    e.set_attribute("w:id", Some(ns), Some(&id.to_string()))
+                        .expect("w:id");
+                    el.append_child(e).expect("append w:commentReference");
+                }
+                RunContent::Symbol(s) => {
+                    let mut e = doc.create_element("w:sym", Some(ns.into())).expect("w:sym");
+                    if let Some(t_char) = s.t_char() {
+                        e.set_attribute("w:char", Some(ns), Some(t_char.format()))
+                            .expect("w:char");
+                    }
+                    if let Some(t_font) = s.t_font() {
+                        e.set_attribute("w:font", Some(ns), Some(t_font.format()))
+                            .expect("w:font");
+                    }
+                    el.append_child(e).expect("append w:sym");
+                }
+                RunContent::PgNum => {
+                    let e = doc
+                        .create_element("w:pgNum", Some(ns.into()))
+                        .expect("w:pgNum");
+                    el.append_child(e).expect("append w:pgNum");
+                }
+                RunContent::DayShort => {
+                    emit_empty_run_element("w:dayShort", el, doc, ns);
+                }
+                RunContent::MonthShort => {
+                    emit_empty_run_element("w:monthShort", el, doc, ns);
+                }
+                RunContent::YearShort => {
+                    emit_empty_run_element("w:yearShort", el, doc, ns);
+                }
+                RunContent::DayLong => {
+                    emit_empty_run_element("w:dayLong", el, doc, ns);
+                }
+                RunContent::MonthLong => {
+                    emit_empty_run_element("w:monthLong", el, doc, ns);
+                }
+                RunContent::YearLong => {
+                    emit_empty_run_element("w:yearLong", el, doc, ns);
+                }
+                RunContent::AnnotationRef => {
+                    emit_empty_run_element("w:annotationRef", el, doc, ns);
+                }
+                RunContent::FootnoteRef => {
+                    emit_empty_run_element("w:footnoteRef", el, doc, ns);
+                }
+                RunContent::EndnoteRef => {
+                    emit_empty_run_element("w:endnoteRef", el, doc, ns);
+                }
+                RunContent::Separator => {
+                    emit_empty_run_element("w:separator", el, doc, ns);
+                }
+                RunContent::ContinuationSeparator => {
+                    emit_empty_run_element("w:continuationSeparator", el, doc, ns);
+                }
+                RunContent::LastRenderedPageBreak => {
+                    emit_empty_run_element("w:lastRenderedPageBreak", el, doc, ns);
                 }
             }
         }
@@ -7328,15 +7940,25 @@ fn w_val_em(el: &XmlElement, expected_ns: &str) -> Result<ST_Em, OOXMLPartError>
 
 impl Text {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
-        if el.local_name().as_ref() != "t" {
+        Self::build_text(el, expected_ns, "t")
+    }
+
+    /// Build a `w_CT_Text` from an element whose local name is `expected_local`
+    /// (e.g. `t` or `instrText`).
+    fn build_text(
+        el: &XmlElement,
+        expected_ns: &str,
+        expected_local: &str,
+    ) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != expected_local {
             return Err(unsupported(format!(
-                "expected w:t but got <{}>",
+                "expected <w:{expected_local}> but got <{}>",
                 el.local_name()
             )));
         }
         if el.namespace_name().as_deref() != Some(expected_ns) {
             return Err(unsupported(format!(
-                "w:t is in {:?} but the document namespace is {expected_ns}",
+                "w:{expected_local} is in {:?} but the document namespace is {expected_ns}",
                 el.namespace_name().as_deref()
             )));
         }
@@ -7348,6 +7970,122 @@ impl Text {
             })
             .map(|a| XMLSpace::parse(&a.value()));
         Ok(Self { content, xml_space })
+    }
+}
+
+impl FldChar {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let t_type = optional_w_attr(el, expected_ns, "fldCharType")
+            .ok_or_else(|| unsupported("w:fldChar requires w:fldCharType"))?;
+        let fld_lock = optional_w_attr(el, expected_ns, "fldLock")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let dirty = optional_w_attr(el, expected_ns, "dirty")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            t_type: Some(FldCharType::parse(&t_type)?),
+            fld_lock,
+            dirty,
+        })
+    }
+}
+
+impl FootnoteEndnoteReference {
+    fn build(el: &XmlElement, expected_ns: &str, footnote: bool) -> Result<Self, OOXMLPartError> {
+        let what = if footnote {
+            "w:footnoteReference"
+        } else {
+            "w:endnoteReference"
+        };
+        let t_id = optional_w_attr(el, expected_ns, "id")
+            .ok_or_else(|| unsupported(format!("{what} requires w:id")))?;
+        let custom_mark_follows = optional_w_attr(el, expected_ns, "customMarkFollows")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            t_id: ST_DecimalNumber::parse(&t_id)?,
+            custom_mark_follows,
+        })
+    }
+}
+
+impl Symbol {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let t_char = optional_w_attr(el, expected_ns, "char")
+            .map(|v| ST_ShortHexNumber::parse(&v))
+            .transpose()?;
+        let t_font = optional_w_attr(el, expected_ns, "font").map(ST_String::new);
+        Ok(Self { t_char, t_font })
+    }
+}
+
+/// Read an optional `w:`-namespaced attribute of the given local name.
+fn optional_w_attr(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
+    el.attributes()
+        .find(|a| {
+            a.local_name().as_ref() == name && a.namespace_name().as_deref() == Some(expected_ns)
+        })
+        .map(|a| a.value().to_string())
+}
+
+/// Append a `w_CT_Text` element (`w:t` for [`RunContent::Text`], `w:instrText`
+/// for [`RunContent::InstrText`]).
+fn run_content_text_append(
+    qname: &str,
+    t: &Text,
+    el: &mut XmlElement,
+    doc: &anyxml::tree::Document,
+    ns: &str,
+) {
+    let mut t_el = doc
+        .create_element(qname, Some(ns.into()))
+        .expect("text element");
+    if let Some(space) = t.xml_space() {
+        t_el.set_attribute("xml:space", Some(XML_NS), Some(space.as_str()))
+            .expect("xml:space");
+    }
+    t_el.append_child(doc.create_text(t.content()).expect("text"))
+        .expect("text content");
+    el.append_child(t_el).expect("append text");
+}
+
+/// Append a footnote/endnote reference element.
+fn run_content_ref_append(
+    qname: &str,
+    r: &FootnoteEndnoteReference,
+    el: &mut XmlElement,
+    doc: &anyxml::tree::Document,
+    ns: &str,
+) {
+    let mut e = doc
+        .create_element(qname, Some(ns.into()))
+        .expect("reference");
+    if let Some(flag) = r.custom_mark_follows() {
+        e.set_attribute("w:customMarkFollows", Some(ns), Some(flag.format()))
+            .expect("w:customMarkFollows");
+    }
+    e.set_attribute("w:id", Some(ns), Some(&r.t_id().to_string()))
+        .expect("w:id");
+    el.append_child(e).expect("append reference");
+}
+
+/// Append an empty (`w_CT_Empty`) run-content element.
+fn emit_empty_run_element(
+    qname: &str,
+    el: &mut XmlElement,
+    doc: &anyxml::tree::Document,
+    ns: &str,
+) {
+    let e = doc.create_element(qname, Some(ns.into())).expect("element");
+    el.append_child(e).expect("append empty element");
+}
+
+/// Append an optional on/off attribute onto an element.
+fn set_optional_onoff(el: &mut XmlElement, ns: &str, name: &str, value: Option<ST_OnOff>) {
+    if let Some(flag) = value {
+        el.set_attribute(name, Some(ns), Some(flag.format()))
+            .expect("attr");
     }
 }
 
@@ -9036,5 +9774,160 @@ mod tests {
     // Helper: a single-line border (no colour, no size).
     fn border_single() -> Border {
         Border::single()
+    }
+
+    #[test]
+    fn run_content_field_and_reference_round_trip_strict() {
+        // A paragraph containing:
+        //   a page break (w:br type=page)
+        //   a field: begin + instrText "NUMPAGES" + separate + pgNum + end
+        //   a footnote reference to note id 1
+        //   a symbol glyph
+        //   a comment reference to comment id 7
+        //   a last-rendered page break marker.
+        let mut p = Paragraph::new();
+        p.push_run(Run::page_break());
+        p.push_run(Run::fld_char(FldCharType::Begin));
+        p.push_run(Run::instr(" NUMPAGES "));
+        let mut sep = FldChar::separate();
+        sep.set_dirty(Some(ST_OnOff::from(true)));
+        p.push_run(Run::with_content(vec![RunContent::FldChar(sep)]));
+        p.push_run(Run::with_content(vec![RunContent::PgNum]));
+        p.push_run(Run::fld_char(FldCharType::End));
+        p.push_run(Run::footnote_reference(1i64));
+        p.push_run(Run::symbol(ST_String::new("Wingdings"), 0x20));
+        p.push_run(Run::with_content(vec![RunContent::CommentReference(
+            ST_DecimalNumber::from(7),
+        )]));
+        p.push_run(Run::with_content(vec![RunContent::LastRenderedPageBreak]));
+        p.push_run(Run::text(" end."));
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        // Spot-check the XML carries each element.
+        assert!(xml.contains("<w:br "), "w:br: {xml}");
+        assert!(xml.contains("w:type=\"page\""), "br type: {xml}");
+        assert!(xml.contains("<w:fldChar "), "w:fldChar: {xml}");
+        assert!(
+            xml.contains("w:fldCharType=\"begin\""),
+            "fldCharType begin: {xml}"
+        );
+        assert!(
+            xml.contains("w:fldCharType=\"separate\""),
+            "fldCharType separate: {xml}"
+        );
+        assert!(
+            xml.contains("w:fldCharType=\"end\""),
+            "fldCharType end: {xml}"
+        );
+        assert!(xml.contains("<w:instrText"), "instrText: {xml}");
+        assert!(xml.contains("NUMPAGES"), "instr: {xml}");
+        assert!(xml.contains("w:dirty=\"1\""), "dirty: {xml}");
+        assert!(xml.contains("<w:pgNum "), "pgNum: {xml}");
+        assert!(
+            xml.contains("<w:footnoteReference "),
+            "footnoteReference: {xml}"
+        );
+        assert!(xml.contains("w:id=\"1\""), "fn id: {xml}");
+        assert!(xml.contains("<w:sym "), "sym: {xml}");
+        assert!(xml.contains("w:char=\"0020\""), "sym char: {xml}");
+        assert!(xml.contains("w:font=\"Wingdings\""), "sym font: {xml}");
+        assert!(
+            xml.contains("<w:commentReference "),
+            "commentReference: {xml}"
+        );
+        assert!(xml.contains("w:id=\"7\""), "comment id: {xml}");
+        assert!(
+            xml.contains("<w:lastRenderedPageBreak "),
+            "lastRenderedPageBreak: {xml}"
+        );
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("run content strict round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        assert_eq!(parsed.runs().len(), 11);
+
+        match &parsed.runs()[0].content()[0] {
+            RunContent::Br(lb) => assert_eq!(lb.t_type(), Some(LineBreakType::Page)),
+            other => panic!("expected Br, got {other:?}"),
+        }
+        match &parsed.runs()[1].content()[0] {
+            RunContent::FldChar(fc) => assert_eq!(fc.t_type(), Some(FldCharType::Begin)),
+            other => panic!("expected FldChar, got {other:?}"),
+        }
+        match &parsed.runs()[2].content()[0] {
+            RunContent::InstrText(t) => assert_eq!(t.content(), " NUMPAGES "),
+            other => panic!("expected InstrText, got {other:?}"),
+        }
+        match &parsed.runs()[3].content()[0] {
+            RunContent::FldChar(fc) => {
+                assert_eq!(fc.t_type(), Some(FldCharType::Separate));
+                assert_eq!(fc.dirty(), Some(ST_OnOff::from(true)));
+            }
+            other => panic!("expected FldChar, got {other:?}"),
+        }
+        match &parsed.runs()[4].content()[0] {
+            RunContent::PgNum => {}
+            other => panic!("expected PgNum, got {other:?}"),
+        }
+        match &parsed.runs()[5].content()[0] {
+            RunContent::FldChar(fc) => assert_eq!(fc.t_type(), Some(FldCharType::End)),
+            other => panic!("expected FldChar, got {other:?}"),
+        }
+        match &parsed.runs()[6].content()[0] {
+            RunContent::FootnoteReference(r) => assert_eq!(r.t_id().as_i64(), 1),
+            other => panic!("expected FootnoteReference, got {other:?}"),
+        }
+        match &parsed.runs()[7].content()[0] {
+            RunContent::Symbol(s) => {
+                assert_eq!(s.t_char().map(|c| c.format()), Some("0020"));
+                assert_eq!(s.t_font().map(|f| f.format()), Some("Wingdings"));
+            }
+            other => panic!("expected Symbol, got {other:?}"),
+        }
+        match &parsed.runs()[8].content()[0] {
+            RunContent::CommentReference(id) => assert_eq!(id.as_i64(), 7),
+            other => panic!("expected CommentReference, got {other:?}"),
+        }
+        match &parsed.runs()[9].content()[0] {
+            RunContent::LastRenderedPageBreak => {}
+            other => panic!("expected LastRenderedPageBreak, got {other:?}"),
+        }
+        match &parsed.runs()[10].content()[0] {
+            RunContent::Text(t) => assert_eq!(t.content(), " end."),
+            other => panic!("expected Text, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn endnote_reference_round_trip_transitional() {
+        let mut p = Paragraph::new();
+        p.push_run(Run::text("see note"));
+        p.push_run(Run::with_content(vec![RunContent::EndnoteReference(
+            FootnoteEndnoteReference::new(42i64),
+        )]));
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("<w:endnoteReference "),
+            "endnoteReference: {xml}"
+        );
+        assert!(xml.contains("w:id=\"42\""), "endnote id: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("endnote round-trip (transitional)")
+        });
+        match &doc2.body().paragraphs()[0].runs()[1].content()[0] {
+            RunContent::EndnoteReference(r) => assert_eq!(r.t_id().as_i64(), 42),
+            other => panic!("expected EndnoteReference, got {other:?}"),
+        }
     }
 }
