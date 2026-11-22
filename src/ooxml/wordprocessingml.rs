@@ -135,6 +135,9 @@ pub enum RunContent {
     /// A reference to an embedded content part (`w:contentPart`); the value is
     /// the `r:id` of the relevant relationship in the document part.
     ContentPart(ST_RelationshipId),
+    /// A positioning tab (`w:ptab`), a tab stop with alignment, relative
+    /// position, and leader.
+    PTab(PTab),
     /// A line break (`w:br`), with optional `w:type`/`w:clear`.
     Br(LineBreak),
     /// A tab (`w:tab`).
@@ -351,6 +354,177 @@ impl LineBreak {
     /// Set the clearing direction, or `None` to clear.
     pub fn set_clear(&mut self, v: Option<LineBreakClear>) {
         self.clear = v;
+    }
+}
+
+/// The horizontal alignment of a positioning tab (`w_ST_PTabAlignment`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PTabAlignment {
+    /// `left` — aligned to the left.
+    Left,
+    /// `center` — aligned to the center.
+    Center,
+    /// `right` — aligned to the right.
+    Right,
+}
+
+impl PTabAlignment {
+    /// Parse a `w_ST_PTabAlignment` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use PTabAlignment::*;
+        Ok(match s.trim() {
+            "left" => Left,
+            "center" => Center,
+            "right" => Right,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Center => "center",
+            Self::Right => "right",
+        }
+    }
+}
+
+/// The relative position of a positioning tab (`w_ST_PTabRelativeTo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PTabRelativeTo {
+    /// `margin` — positioned relative to the page margin.
+    Margin,
+    /// `indent` — positioned relative to the paragraph indent.
+    Indent,
+}
+
+impl PTabRelativeTo {
+    /// Parse a `w_ST_PTabRelativeTo` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use PTabRelativeTo::*;
+        Ok(match s.trim() {
+            "margin" => Margin,
+            "indent" => Indent,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Margin => "margin",
+            Self::Indent => "indent",
+        }
+    }
+}
+
+/// The leader used to fill the space before a positioning tab (`w_ST_PTabLeader`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PTabLeader {
+    /// `none` — no leader.
+    None,
+    /// `dot` — dotted leader.
+    Dot,
+    /// `hyphen` — hyphen leader.
+    Hyphen,
+    /// `underscore` — underscore leader.
+    Underscore,
+    /// `middleDot` — middle-dot leader.
+    MiddleDot,
+}
+
+impl PTabLeader {
+    /// Parse a `w_ST_PTabLeader` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use PTabLeader::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "dot" => Dot,
+            "hyphen" => Hyphen,
+            "underscore" => Underscore,
+            "middleDot" => MiddleDot,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Dot => "dot",
+            Self::Hyphen => "hyphen",
+            Self::Underscore => "underscore",
+            Self::MiddleDot => "middleDot",
+        }
+    }
+}
+
+/// A positioning tab (`w:ptab` element, `w_CT_PTab`).
+///
+/// All three attributes are required by `w_CT_PTab`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PTab {
+    /// `w:alignment` — the horizontal alignment.
+    alignment: PTabAlignment,
+    /// `w:relativeTo` — the reference for the position.
+    relative_to: PTabRelativeTo,
+    /// `w:leader` — the leader filling the tabbed distance.
+    leader: PTabLeader,
+}
+
+impl PTab {
+    /// Create a positioning tab with the given attributes.
+    pub fn new(alignment: PTabAlignment, relative_to: PTabRelativeTo, leader: PTabLeader) -> Self {
+        Self {
+            alignment,
+            relative_to,
+            leader,
+        }
+    }
+
+    /// The horizontal alignment.
+    pub fn alignment(&self) -> PTabAlignment {
+        self.alignment
+    }
+
+    /// The reference the position is measured from.
+    pub fn relative_to(&self) -> PTabRelativeTo {
+        self.relative_to
+    }
+
+    /// The leader for the tabbed distance.
+    pub fn leader(&self) -> PTabLeader {
+        self.leader
+    }
+
+    /// Set the alignment.
+    pub fn set_alignment(&mut self, v: PTabAlignment) {
+        self.alignment = v;
+    }
+
+    /// Set the reference.
+    pub fn set_relative_to(&mut self, v: PTabRelativeTo) {
+        self.relative_to = v;
+    }
+
+    /// Set the leader.
+    pub fn set_leader(&mut self, v: PTabLeader) {
+        self.leader = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let alignment = optional_w_attr(el, expected_ns, "alignment")
+            .ok_or_else(|| unsupported("w:ptab requires w:alignment"))?;
+        let relative_to = optional_w_attr(el, expected_ns, "relativeTo")
+            .ok_or_else(|| unsupported("w:ptab requires w:relativeTo"))?;
+        let leader = optional_w_attr(el, expected_ns, "leader")
+            .ok_or_else(|| unsupported("w:ptab requires w:leader"))?;
+        Ok(Self {
+            alignment: PTabAlignment::parse(&alignment)?,
+            relative_to: PTabRelativeTo::parse(&relative_to)?,
+            leader: PTabLeader::parse(&leader)?,
+        })
     }
 }
 
@@ -2064,6 +2238,14 @@ impl Run {
         Self {
             properties: None,
             content: vec![RunContent::ContentPart(rid.into())],
+        }
+    }
+
+    /// A positioning tab (`w:ptab`).
+    pub fn ptab(alignment: PTabAlignment, relative_to: PTabRelativeTo, leader: PTabLeader) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::PTab(PTab::new(alignment, relative_to, leader))],
         }
     }
 
@@ -7109,6 +7291,11 @@ impl Run {
                     content.push(RunContent::ContentPart(ST_RelationshipId::parse(&rid)?));
                     cursor = child.next_element_sibling();
                 }
+                "ptab" => {
+                    let next = child.next_element_sibling();
+                    content.push(RunContent::PTab(PTab::build(&child, expected_ns)?));
+                    cursor = next;
+                }
                 "fldChar" => {
                     let next = child.next_element_sibling();
                     content.push(RunContent::FldChar(FldChar::build(&child, expected_ns)?));
@@ -7270,6 +7457,18 @@ impl Run {
                     e.set_attribute("r:id", Some(r_ns_for(ns)), Some(rid.format()))
                         .expect("r:id");
                     el.append_child(e).expect("append w:contentPart");
+                }
+                RunContent::PTab(t) => {
+                    let mut e = doc
+                        .create_element("w:ptab", Some(ns.into()))
+                        .expect("w:ptab");
+                    e.set_attribute("w:alignment", Some(ns), Some(t.alignment().as_str()))
+                        .expect("w:alignment");
+                    e.set_attribute("w:relativeTo", Some(ns), Some(t.relative_to().as_str()))
+                        .expect("w:relativeTo");
+                    e.set_attribute("w:leader", Some(ns), Some(t.leader().as_str()))
+                        .expect("w:leader");
+                    el.append_child(e).expect("append w:ptab");
                 }
                 RunContent::FldChar(fc) => {
                     let mut e = doc
@@ -10101,6 +10300,107 @@ mod tests {
         match &parsed.runs()[1].content()[0] {
             RunContent::ContentPart(rid) => assert_eq!(rid.format(), "rId7"),
             other => panic!("expected ContentPart, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn run_content_ptab_round_trip_strict() {
+        let mut p = Paragraph::new();
+        p.push_run(Run::text("before"));
+        p.push_run(Run::ptab(
+            PTabAlignment::Right,
+            PTabRelativeTo::Margin,
+            PTabLeader::MiddleDot,
+        ));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:ptab "), "w:ptab: {xml}");
+        assert!(
+            xml.contains("w:alignment=\"right\""),
+            "ptab alignment: {xml}"
+        );
+        assert!(
+            xml.contains("w:relativeTo=\"margin\""),
+            "ptab relativeTo: {xml}"
+        );
+        assert!(xml.contains("w:leader=\"middleDot\""), "ptab leader: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("ptab strict round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        assert_eq!(parsed.runs().len(), 2);
+        match &parsed.runs()[1].content()[0] {
+            RunContent::PTab(pt) => {
+                assert_eq!(pt.alignment(), PTabAlignment::Right);
+                assert_eq!(pt.relative_to(), PTabRelativeTo::Margin);
+                assert_eq!(pt.leader(), PTabLeader::MiddleDot);
+            }
+            other => panic!("expected PTab, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ptab_setters_and_getters() {
+        let mut pt = PTab::new(PTabAlignment::Left, PTabRelativeTo::Indent, PTabLeader::Dot);
+        assert_eq!(pt.alignment(), PTabAlignment::Left);
+        assert_eq!(pt.relative_to(), PTabRelativeTo::Indent);
+        assert_eq!(pt.leader(), PTabLeader::Dot);
+        pt.set_alignment(PTabAlignment::Center);
+        pt.set_relative_to(PTabRelativeTo::Margin);
+        pt.set_leader(PTabLeader::None);
+        assert_eq!(pt.alignment(), PTabAlignment::Center);
+        assert_eq!(pt.relative_to(), PTabRelativeTo::Margin);
+        assert_eq!(pt.leader(), PTabLeader::None);
+    }
+
+    #[test]
+    fn ptab_simple_types_round_trip() {
+        for (v, s) in [
+            (PTabAlignment::Left, "left"),
+            (PTabAlignment::Center, "center"),
+            (PTabAlignment::Right, "right"),
+        ] {
+            let parsed = PTabAlignment::parse(s).expect("parse");
+            assert_eq!(parsed, v);
+            assert_eq!(parsed.as_str(), s);
+        }
+        for (v, s) in [
+            (PTabRelativeTo::Margin, "margin"),
+            (PTabRelativeTo::Indent, "indent"),
+        ] {
+            let parsed = PTabRelativeTo::parse(s).expect("parse");
+            assert_eq!(parsed, v);
+            assert_eq!(parsed.as_str(), s);
+        }
+        for (v, s) in [
+            (PTabLeader::None, "none"),
+            (PTabLeader::Dot, "dot"),
+            (PTabLeader::Hyphen, "hyphen"),
+            (PTabLeader::Underscore, "underscore"),
+            (PTabLeader::MiddleDot, "middleDot"),
+        ] {
+            let parsed = PTabLeader::parse(s).expect("parse");
+            assert_eq!(parsed, v);
+            assert_eq!(parsed.as_str(), s);
+        }
+    }
+
+    #[test]
+    fn ptab_simple_types_reject_invalid() {
+        for s in ["bogus", "", "LEFT", "star"] {
+            assert!(
+                PTabAlignment::parse(s).is_err(),
+                "alignment should reject {s}"
+            );
+            assert!(
+                PTabRelativeTo::parse(s).is_err(),
+                "relativeTo should reject {s}"
+            );
+            assert!(PTabLeader::parse(s).is_err(), "leader should reject {s}");
         }
     }
 }
