@@ -70,14 +70,24 @@ use crate::ooxml::shared_types::{
     ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
     ST_LineNumberRestart, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat,
     ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
-    ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure,
-    ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale,
-    ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun,
-    ST_VerticalJc,
+    ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
+    ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TextDirection,
+    ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber,
+    ST_VerticalAlignRun, ST_VerticalJc,
 };
-use crate::ooxml::{W_NS, W_NS_TRANSITIONAL, validate_xml};
+use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, validate_xml};
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+
+/// Derive the office-document relationship namespace from the WordprocessingML
+/// namespace (they are in lockstep per conformance class).
+fn r_ns_for(w_ns: &str) -> &'static str {
+    if w_ns == W_NS {
+        R_NS
+    } else {
+        R_NS_TRANSITIONAL
+    }
+}
 
 fn unsupported(what: impl Into<String>) -> OOXMLPartError {
     OOXMLPartError::UnsupportedContent(what.into())
@@ -117,6 +127,14 @@ pub enum RunContent {
     Text(Text),
     /// A hard control-return line break (`w:cr`).
     Cr,
+    /// A deleted text item (`w:delText`), a tracked deletion of `w:t` content.
+    DelText(Text),
+    /// A deleted field instruction (`w:delInstrText`), a tracked deletion of
+    /// `w:instrText` content.
+    DelInstrText(Text),
+    /// A reference to an embedded content part (`w:contentPart`); the value is
+    /// the `r:id` of the relevant relationship in the document part.
+    ContentPart(ST_RelationshipId),
     /// A line break (`w:br`), with optional `w:type`/`w:clear`.
     Br(LineBreak),
     /// A tab (`w:tab`).
@@ -2021,6 +2039,31 @@ impl Run {
         Self {
             properties: None,
             content: vec![RunContent::InstrText(Text::new(s))],
+        }
+    }
+
+    /// A deleted text item (`w:delText`), a tracked deletion of `w:t` content.
+    pub fn del_text(s: impl Into<String>) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::DelText(Text::new(s))],
+        }
+    }
+
+    /// A deleted field instruction (`w:delInstrText`).
+    pub fn del_instr(s: impl Into<String>) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::DelInstrText(Text::new(s))],
+        }
+    }
+
+    /// A reference to an embedded content part (`w:contentPart`); `rid` is
+    /// the `r:id` of the corresponding relationship in the document part.
+    pub fn content_part(rid: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::ContentPart(rid.into())],
         }
     }
 
@@ -6629,10 +6672,12 @@ impl Document {
         let mut doc = anyxml::tree::Document::new();
         let prefix = "w";
         let ns = Self::expected_ns(self.conformance);
+        let r_ns = r_ns_for(ns);
         let mut root = doc
             .create_element("w:document", Some(ns.into()))
             .expect("w:document");
         root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        root.declare_namespace(Some("r"), r_ns).expect("xmlns:r");
         let mut body_el = doc
             .create_element("w:body", Some(ns.into()))
             .expect("w:body");
@@ -7048,6 +7093,22 @@ impl Run {
                     content.push(RunContent::InstrText(t));
                     cursor = child.next_element_sibling();
                 }
+                "delText" => {
+                    let t = Text::build_text(&child, expected_ns, "delText")?;
+                    content.push(RunContent::DelText(t));
+                    cursor = child.next_element_sibling();
+                }
+                "delInstrText" => {
+                    let t = Text::build_text(&child, expected_ns, "delInstrText")?;
+                    content.push(RunContent::DelInstrText(t));
+                    cursor = child.next_element_sibling();
+                }
+                "contentPart" => {
+                    let rid = relationship_attr(&child)
+                        .ok_or_else(|| unsupported("w:contentPart requires r:id"))?;
+                    content.push(RunContent::ContentPart(ST_RelationshipId::parse(&rid)?));
+                    cursor = child.next_element_sibling();
+                }
                 "fldChar" => {
                     let next = child.next_element_sibling();
                     content.push(RunContent::FldChar(FldChar::build(&child, expected_ns)?));
@@ -7195,6 +7256,20 @@ impl Run {
                 }
                 RunContent::InstrText(t) => {
                     run_content_text_append("w:instrText", t, el, doc, ns);
+                }
+                RunContent::DelText(t) => {
+                    run_content_text_append("w:delText", t, el, doc, ns);
+                }
+                RunContent::DelInstrText(t) => {
+                    run_content_text_append("w:delInstrText", t, el, doc, ns);
+                }
+                RunContent::ContentPart(rid) => {
+                    let mut e = doc
+                        .create_element("w:contentPart", Some(ns.into()))
+                        .expect("w:contentPart");
+                    e.set_attribute("r:id", Some(r_ns_for(ns)), Some(rid.format()))
+                        .expect("r:id");
+                    el.append_child(e).expect("append w:contentPart");
                 }
                 RunContent::FldChar(fc) => {
                     let mut e = doc
@@ -8027,6 +8102,20 @@ fn optional_w_attr(el: &XmlElement, expected_ns: &str, name: &str) -> Option<Str
             a.local_name().as_ref() == name && a.namespace_name().as_deref() == Some(expected_ns)
         })
         .map(|a| a.value().to_string())
+}
+
+/// Read the `r:id` attribute (office-document relationships namespace) of the
+/// given element. The prefix may be bound to either the strict or transitional
+/// relationship namespace; both are returned as the raw value so the caller
+/// can decide.
+fn relationship_attr(el: &XmlElement) -> Option<String> {
+    el.attributes()
+        .find(|a| {
+            a.local_name().as_ref() == "id"
+                && (a.namespace_name().as_deref() == Some(R_NS)
+                    || a.namespace_name().as_deref() == Some(R_NS_TRANSITIONAL))
+        })
+        .map(|a| a.value())
 }
 
 /// Append a `w_CT_Text` element (`w:t` for [`RunContent::Text`], `w:instrText`
@@ -9928,6 +10017,90 @@ mod tests {
         match &doc2.body().paragraphs()[0].runs()[1].content()[0] {
             RunContent::EndnoteReference(r) => assert_eq!(r.t_id().as_i64(), 42),
             other => panic!("expected EndnoteReference, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn run_content_del_and_content_part_round_trip_strict() {
+        // A paragraph with:
+        //   delText   (tracked deletion of a word)
+        //   delInstrText (tracked deletion of field instruction text)
+        //   contentPart r:id="rId9"
+        //   trailing text
+        let mut p = Paragraph::new();
+        p.push_run(Run::del_text("was"));
+        p.push_run(Run::del_instr(" PAGE "));
+        p.push_run(Run::content_part("rId9".to_string()));
+        p.push_run(Run::text(" kept."));
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:delText"), "delText: {xml}");
+        assert!(xml.contains(">was</w:delText>"), "delText content: {xml}");
+        assert!(xml.contains("<w:delInstrText"), "delInstrText: {xml}");
+        assert!(xml.contains("PAGE"), "delInstrText content: {xml}");
+        assert!(xml.contains("<w:contentPart "), "contentPart: {xml}");
+        assert!(xml.contains("r:id=\"rId9\""), "contentPart r:id: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("del/contentPart strict round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        assert_eq!(parsed.runs().len(), 4);
+        match &parsed.runs()[0].content()[0] {
+            RunContent::DelText(t) => assert_eq!(t.content(), "was"),
+            other => panic!("expected DelText, got {other:?}"),
+        }
+        match &parsed.runs()[1].content()[0] {
+            RunContent::DelInstrText(t) => assert_eq!(t.content(), " PAGE "),
+            other => panic!("expected DelInstrText, got {other:?}"),
+        }
+        match &parsed.runs()[2].content()[0] {
+            RunContent::ContentPart(rid) => assert_eq!(rid.format(), "rId9"),
+            other => panic!("expected ContentPart, got {other:?}"),
+        }
+        match &parsed.runs()[3].content()[0] {
+            RunContent::Text(t) => assert_eq!(t.content(), " kept."),
+            other => panic!("expected Text, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn run_content_del_and_content_part_round_trip_transitional() {
+        // Transitional r-namespace (schemas.openxmlformats.org/.../2006/relationships).
+        let mut p = Paragraph::new();
+        p.push_run(Run::del_text("gone"));
+        p.push_run(Run::content_part("rId7".to_string()));
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(
+            xml.contains(
+                "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+            ),
+            "transitional r ns: {xml}"
+        );
+        assert!(xml.contains("r:id=\"rId7\""), "contentPart r:id: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional del/contentPart round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        assert_eq!(parsed.runs().len(), 2);
+        match &parsed.runs()[0].content()[0] {
+            RunContent::DelText(t) => assert_eq!(t.content(), "gone"),
+            other => panic!("expected DelText, got {other:?}"),
+        }
+        match &parsed.runs()[1].content()[0] {
+            RunContent::ContentPart(rid) => assert_eq!(rid.format(), "rId7"),
+            other => panic!("expected ContentPart, got {other:?}"),
         }
     }
 }

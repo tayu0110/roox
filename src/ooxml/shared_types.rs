@@ -242,6 +242,32 @@ literal_type!(
     ST_ShortHexNumber
 );
 
+literal_type!(
+    /// A relationship identifier `r:id` (ISO/IEC 29500-1 Part 1,
+    /// shared-relationshipReference simple type `ST_RelationshipId`).
+    ///
+    /// The value in the part is a string (e.g. `rId1`); the referenced
+    /// relationship is resolved against the part's relationship manifest.
+    ST_RelationshipId
+);
+
+impl ST_RelationshipId {
+    /// Create a relationship id (e.g. `rId1`).
+    pub fn new(s: impl Into<Box<str>>) -> Self {
+        Self(s.into())
+    }
+
+    /// Parse an `ST_RelationshipId` (any non-empty string).
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s.is_empty() {
+            err!(s)
+        } else {
+            Ok(Self(s.into()))
+        }
+    }
+}
+
 impl ST_ShortHexNumber {
     /// Parse an `ST_ShortHexNumber` value (exactly four hex digits — i.e. two bytes,
     /// as required by the `xsd:hexBinary` `length="2"` facet in the XSD/RNC schema).

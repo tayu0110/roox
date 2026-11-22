@@ -34,10 +34,11 @@ pub use shared_types::{
     ST_LineNumberRestart, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat,
     ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
     ST_Panose, ST_Percentage, ST_PositiveFixedPercentage, ST_PositivePercentage,
-    ST_PositiveUniversalMeasure, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
-    ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TextDirection,
-    ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UniversalMeasure,
-    ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc, ST_XAlign, ST_XmlName, ST_YAlign,
+    ST_PositiveUniversalMeasure, ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber,
+    ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType,
+    ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline,
+    ST_UniversalMeasure, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc, ST_XAlign,
+    ST_XmlName, ST_YAlign,
 };
 
 /// Content-part default namespaces for each conformance class, as specified by
@@ -45,6 +46,13 @@ pub use shared_types::{
 /// (OCFL) namespaces; Transitional (ECMA-376) uses the
 /// `schemas.openxmlformats.org` 2006 namespaces.
 ///
+/// Office document relationships (ISO/IEC 29500-1 Part 1,
+/// shared-relationshipReference), strict conformance.
+pub const R_NS: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
+/// Office document relationships, transitional conformance.
+pub const R_NS_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
 /// WordprocessingML.
 pub const W_NS: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 /// WordprocessingML, transitional conformance.
