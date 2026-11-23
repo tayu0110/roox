@@ -138,6 +138,9 @@ pub enum RunContent {
     /// A positioning tab (`w:ptab`), a tab stop with alignment, relative
     /// position, and leader.
     PTab(PTab),
+    /// An embedded object (`w:object`): a control, OLE object (embedded or
+    /// linked), or a movie reference.
+    Object(Object),
     /// A line break (`w:br`), with optional `w:type`/`w:clear`.
     Br(LineBreak),
     /// A tab (`w:tab`).
@@ -525,6 +528,531 @@ impl PTab {
             relative_to: PTabRelativeTo::parse(&relative_to)?,
             leader: PTabLeader::parse(&leader)?,
         })
+    }
+}
+
+/// The rendered aspect of an embedded object (`w_ST_ObjectDrawAspect`):
+/// `content` (the object's rendered content) or `icon` (its icon).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ObjectDrawAspect {
+    /// `content` — render the embedded object's content.
+    Content,
+    /// `icon` — render the embedded object's icon.
+    Icon,
+}
+
+impl ObjectDrawAspect {
+    /// Parse a `w_ST_ObjectDrawAspect` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ObjectDrawAspect::*;
+        Ok(match s.trim() {
+            "content" => Content,
+            "icon" => Icon,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Content => "content",
+            Self::Icon => "icon",
+        }
+    }
+}
+
+/// The update mode of an OLE object link (`w_ST_ObjectUpdateMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ObjectUpdateMode {
+    /// `always` — update the link on every open.
+    Always,
+    /// `onCall` — update the link only when requested.
+    OnCall,
+}
+
+impl ObjectUpdateMode {
+    /// Parse a `w_ST_ObjectUpdateMode` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ObjectUpdateMode::*;
+        Ok(match s.trim() {
+            "always" => Always,
+            "onCall" => OnCall,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::OnCall => "onCall",
+        }
+    }
+}
+
+/// An `w:objectEmbed` element (`w_CT_ObjectEmbed`).
+///
+/// `r:id` (the embedded object part's relationship id) is required; the other
+/// attributes are optional.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectEmbed {
+    /// `w:drawAspect` — how to draw the embedded object.
+    draw_aspect: Option<ObjectDrawAspect>,
+    /// `r:id` — the embedded object's relationship id (required).
+    rid: ST_RelationshipId,
+    /// `w:progId` — the OLE program id.
+    prog_id: Option<ST_String>,
+    /// `w:shapeId` — the OLE shape id.
+    shape_id: Option<ST_String>,
+    /// `w:fieldCodes` — OLE field codes.
+    field_codes: Option<ST_String>,
+}
+
+impl ObjectEmbed {
+    /// Create an embedded-object descriptor with the given relationship id.
+    pub fn new(rid: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            draw_aspect: None,
+            rid: rid.into(),
+            prog_id: None,
+            shape_id: None,
+            field_codes: None,
+        }
+    }
+
+    /// The draw aspect, if set.
+    pub fn draw_aspect(&self) -> Option<ObjectDrawAspect> {
+        self.draw_aspect
+    }
+
+    /// The embedded object's relationship id.
+    pub fn rid(&self) -> &ST_RelationshipId {
+        &self.rid
+    }
+
+    /// The OLE program id, if set.
+    pub fn prog_id(&self) -> Option<&ST_String> {
+        self.prog_id.as_ref()
+    }
+
+    /// The OLE shape id, if set.
+    pub fn shape_id(&self) -> Option<&ST_String> {
+        self.shape_id.as_ref()
+    }
+
+    /// The OLE field codes, if set.
+    pub fn field_codes(&self) -> Option<&ST_String> {
+        self.field_codes.as_ref()
+    }
+
+    /// Set the draw aspect, or `None` to clear.
+    pub fn set_draw_aspect(&mut self, v: Option<ObjectDrawAspect>) {
+        self.draw_aspect = v;
+    }
+
+    /// Set the relationship id.
+    pub fn set_rid(&mut self, v: impl Into<ST_RelationshipId>) {
+        self.rid = v.into();
+    }
+
+    /// Set the OLE program id, or `None` to clear.
+    pub fn set_prog_id(&mut self, v: Option<impl Into<ST_String>>) {
+        self.prog_id = v.map(Into::into);
+    }
+
+    /// Set the OLE shape id, or `None` to clear.
+    pub fn set_shape_id(&mut self, v: Option<impl Into<ST_String>>) {
+        self.shape_id = v.map(Into::into);
+    }
+
+    /// Set the OLE field codes, or `None` to clear.
+    pub fn set_field_codes(&mut self, v: Option<impl Into<ST_String>>) {
+        self.field_codes = v.map(Into::into);
+    }
+}
+
+impl ObjectEmbed {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let draw_aspect = optional_w_attr(el, expected_ns, "drawAspect")
+            .map(|v| ObjectDrawAspect::parse(&v))
+            .transpose()?;
+        let rid =
+            relationship_attr(el).ok_or_else(|| unsupported("w:objectEmbed requires r:id"))?;
+        let proj = optional_w_attr(el, expected_ns, "progId").map(ST_String::new);
+        let shape = optional_w_attr(el, expected_ns, "shapeId").map(ST_String::new);
+        let codes = optional_w_attr(el, expected_ns, "fieldCodes").map(ST_String::new);
+        Ok(Self {
+            draw_aspect,
+            rid: ST_RelationshipId::parse(&rid)?,
+            prog_id: proj,
+            shape_id: shape,
+            field_codes: codes,
+        })
+    }
+}
+
+/// An `w:objectLink` element (`w_CT_ObjectLink`).
+///
+/// `w:objectLink` composes `w_CT_ObjectEmbed` (all its attributes, including
+/// the required `r:id`) with `w:updateMode` (required) and `w:lockedField`
+/// (optional).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectLink {
+    embed: ObjectEmbed,
+    /// `w:updateMode` — when to update the linked object (required).
+    update_mode: ObjectUpdateMode,
+    /// `w:lockedField` — whether the field is locked.
+    locked_field: Option<ST_OnOff>,
+}
+
+impl ObjectLink {
+    /// Create a link with the given embed and update mode.
+    pub fn new(embed: ObjectEmbed, update_mode: ObjectUpdateMode) -> Self {
+        Self {
+            embed,
+            update_mode,
+            locked_field: None,
+        }
+    }
+
+    /// The embedded-object portion.
+    pub fn embed(&self) -> &ObjectEmbed {
+        &self.embed
+    }
+
+    /// The embedded-object portion (mutable).
+    pub fn embed_mut(&mut self) -> &mut ObjectEmbed {
+        &mut self.embed
+    }
+
+    /// The update mode.
+    pub fn update_mode(&self) -> ObjectUpdateMode {
+        self.update_mode
+    }
+
+    /// Whether the field is locked, if set.
+    pub fn locked_field(&self) -> Option<ST_OnOff> {
+        self.locked_field
+    }
+
+    /// Set the update mode.
+    pub fn set_update_mode(&mut self, v: ObjectUpdateMode) {
+        self.update_mode = v;
+    }
+
+    /// Set the locked-field flag, or `None` to clear.
+    pub fn set_locked_field(&mut self, v: Option<ST_OnOff>) {
+        self.locked_field = v;
+    }
+}
+
+impl ObjectLink {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let embed = ObjectEmbed::build(el, expected_ns)?;
+        let update_mode = optional_w_attr(el, expected_ns, "updateMode")
+            .ok_or_else(|| unsupported("w:objectLink requires w:updateMode"))?;
+        let locked_field = optional_w_attr(el, expected_ns, "lockedField")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            embed,
+            update_mode: ObjectUpdateMode::parse(&update_mode)?,
+            locked_field,
+        })
+    }
+}
+
+/// An `w:control` element (`w_CT_Control`).
+///
+/// All attributes are optional: `w:name`, `w:shapeid`, and `r:id`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Control {
+    /// `w:name` — the control's name.
+    name: Option<ST_String>,
+    /// `w:shapeid` — the OLE shape id.
+    shape_id: Option<ST_String>,
+    /// `r:id` — the control's relationship id.
+    rid: Option<ST_RelationshipId>,
+}
+
+impl Control {
+    /// Create an empty control (no name, no shape id, no relationship id).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The control's name, if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// The OLE shape id, if set.
+    pub fn shape_id(&self) -> Option<&ST_String> {
+        self.shape_id.as_ref()
+    }
+
+    /// The control's relationship id, if set.
+    pub fn rid(&self) -> Option<&ST_RelationshipId> {
+        self.rid.as_ref()
+    }
+
+    /// Set the name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// Set the OLE shape id, or `None` to clear.
+    pub fn set_shape_id(&mut self, v: Option<impl Into<ST_String>>) {
+        self.shape_id = v.map(Into::into);
+    }
+
+    /// Set the relationship id, or `None` to clear.
+    pub fn set_rid(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.rid = v.map(Into::into);
+    }
+}
+
+impl Control {
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let name = optional_w_attr(el, expected_ns, "name").map(ST_String::new);
+        let shape_id = optional_w_attr(el, expected_ns, "shapeid").map(ST_String::new);
+        let rid = relationship_attr(el)
+            .map(|v| ST_RelationshipId::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            name,
+            shape_id,
+            rid,
+        })
+    }
+}
+
+impl Control {
+    fn append(&self, e: &mut XmlElement, ns: &str) {
+        if let Some(n) = self.name.as_ref() {
+            e.set_attribute("w:name", Some(ns), Some(n.format()))
+                .expect("w:name");
+        }
+        if let Some(sid) = self.shape_id.as_ref() {
+            e.set_attribute("w:shapeid", Some(ns), Some(sid.format()))
+                .expect("w:shapeid");
+        }
+        if let Some(rid) = self.rid.as_ref() {
+            e.set_attribute("r:id", Some(r_ns_for(ns)), Some(rid.format()))
+                .expect("r:id");
+        }
+    }
+}
+
+impl ObjectEmbed {
+    fn append(&self, e: &mut XmlElement, ns: &str) {
+        if let Some(d) = self.draw_aspect {
+            e.set_attribute("w:drawAspect", Some(ns), Some(d.as_str()))
+                .expect("w:drawAspect");
+        }
+        e.set_attribute("r:id", Some(r_ns_for(ns)), Some(self.rid.format()))
+            .expect("r:id");
+        if let Some(p) = self.prog_id.as_ref() {
+            e.set_attribute("w:progId", Some(ns), Some(p.format()))
+                .expect("w:progId");
+        }
+        if let Some(s) = self.shape_id.as_ref() {
+            e.set_attribute("w:shapeId", Some(ns), Some(s.format()))
+                .expect("w:shapeId");
+        }
+        if let Some(c) = self.field_codes.as_ref() {
+            e.set_attribute("w:fieldCodes", Some(ns), Some(c.format()))
+                .expect("w:fieldCodes");
+        }
+    }
+}
+
+/// The mutually-exclusive child element of an `w:object` (`w_CT_Object`).
+///
+/// The schema allows at most one of these: `w:control`, `w:objectLink`,
+/// `w:objectEmbed`, or `w:movie`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObjectChild {
+    /// A control (`w:control`).
+    Control(Control),
+    /// An OLE object link (`w:objectLink`).
+    ObjectLink(ObjectLink),
+    /// An embedded OLE object (`w:objectEmbed`).
+    ObjectEmbed(ObjectEmbed),
+    /// A movie reference (`w:movie`), an `r:id` to a media part.
+    Movie(ST_RelationshipId),
+}
+
+/// An `w:object` element (`w_CT_Object`).
+///
+/// `w:dxaOrig` and `w:dyaOrig` are optional original dimensions; the object
+/// child is optional (at most one of control / objectLink / objectEmbed /
+/// movie). The optional `w:drawing` child (DrawingML) is not modelled yet and
+/// will return an unsupported error when encountered.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Object {
+    /// `w:dxaOrig` — the original width in twips.
+    dxa_orig: Option<ST_TwipsMeasure>,
+    /// `w:dyaOrig` — the original height in twips.
+    dya_orig: Option<ST_TwipsMeasure>,
+    /// The object child (one of control / objectLink / objectEmbed / movie).
+    child: Option<ObjectChild>,
+}
+
+impl Object {
+    /// Create an empty object (no dimensions, no child).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// An object wrapping the given child.
+    pub fn with_child(child: ObjectChild) -> Self {
+        Self {
+            child: Some(child),
+            ..Self::default()
+        }
+    }
+
+    /// The original width, if set.
+    pub fn dxa_orig(&self) -> Option<&ST_TwipsMeasure> {
+        self.dxa_orig.as_ref()
+    }
+
+    /// The original height, if set.
+    pub fn dya_orig(&self) -> Option<&ST_TwipsMeasure> {
+        self.dya_orig.as_ref()
+    }
+
+    /// The object child, if present.
+    pub fn child(&self) -> Option<&ObjectChild> {
+        self.child.as_ref()
+    }
+
+    /// Set the original width, or `None` to clear.
+    pub fn set_dxa_orig(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.dxa_orig = v.map(Into::into);
+    }
+
+    /// Set the original height, or `None` to clear.
+    pub fn set_dya_orig(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.dya_orig = v.map(Into::into);
+    }
+
+    /// Set the object child, or `None` to clear.
+    pub fn set_child(&mut self, v: Option<ObjectChild>) {
+        self.child = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let dxa_orig = optional_w_attr(el, expected_ns, "dxaOrig")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let dya_orig = optional_w_attr(el, expected_ns, "dyaOrig")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+
+        let mut child = None;
+        let mut cursor = el.first_element_child();
+        while let Some(c) = cursor {
+            if c.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:object>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    c.local_name(),
+                    c.namespace_name().as_deref()
+                )));
+            }
+            match c.local_name().as_ref() {
+                "control" => {
+                    child = Some(ObjectChild::Control(Control::build(&c, expected_ns)?));
+                }
+                "objectLink" => {
+                    child = Some(ObjectChild::ObjectLink(ObjectLink::build(&c, expected_ns)?));
+                }
+                "objectEmbed" => {
+                    child = Some(ObjectChild::ObjectEmbed(ObjectEmbed::build(
+                        &c,
+                        expected_ns,
+                    )?));
+                }
+                "movie" => {
+                    let rid = relationship_attr(&c)
+                        .ok_or_else(|| unsupported("w:movie requires r:id"))?;
+                    child = Some(ObjectChild::Movie(ST_RelationshipId::parse(&rid)?));
+                }
+                "drawing" => {
+                    return Err(unsupported(
+                        "w:object/w:drawing (DrawingML) is not supported (yet)",
+                    ));
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "object child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+            cursor = c.next_element_sibling();
+        }
+        Ok(Self {
+            dxa_orig,
+            dya_orig,
+            child,
+        })
+    }
+
+    fn append(&self, e: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = self.dxa_orig.as_ref() {
+            e.set_attribute("w:dxaOrig", Some(ns), Some(v.format()))
+                .expect("w:dxaOrig");
+        }
+        if let Some(v) = self.dya_orig.as_ref() {
+            e.set_attribute("w:dyaOrig", Some(ns), Some(v.format()))
+                .expect("w:dyaOrig");
+        }
+        if let Some(child) = self.child.as_ref() {
+            match child {
+                ObjectChild::Control(c) => {
+                    let mut ce = doc
+                        .create_element("w:control", Some(ns.into()))
+                        .expect("w:control");
+                    c.append(&mut ce, ns);
+                    e.append_child(ce).expect("append w:control");
+                }
+                ObjectChild::ObjectLink(l) => {
+                    let mut le = doc
+                        .create_element("w:objectLink", Some(ns.into()))
+                        .expect("w:objectLink");
+                    l.embed().append(&mut le, ns);
+                    le.set_attribute("w:updateMode", Some(ns), Some(l.update_mode().as_str()))
+                        .expect("w:updateMode");
+                    if let Some(lf) = l.locked_field() {
+                        le.set_attribute("w:lockedField", Some(ns), Some(lf.format()))
+                            .expect("w:lockedField");
+                    }
+                    e.append_child(le).expect("append w:objectLink");
+                }
+                ObjectChild::ObjectEmbed(em) => {
+                    let mut ee = doc
+                        .create_element("w:objectEmbed", Some(ns.into()))
+                        .expect("w:objectEmbed");
+                    em.append(&mut ee, ns);
+                    e.append_child(ee).expect("append w:objectEmbed");
+                }
+                ObjectChild::Movie(rid) => {
+                    let mut me = doc
+                        .create_element("w:movie", Some(ns.into()))
+                        .expect("w:movie");
+                    me.set_attribute("r:id", Some(r_ns_for(ns)), Some(rid.format()))
+                        .expect("r:id");
+                    e.append_child(me).expect("append w:movie");
+                }
+            }
+        }
+    }
+}
+
+impl From<ObjectChild> for Object {
+    fn from(child: ObjectChild) -> Self {
+        Object::with_child(child)
     }
 }
 
@@ -2246,6 +2774,14 @@ impl Run {
         Self {
             properties: None,
             content: vec![RunContent::PTab(PTab::new(alignment, relative_to, leader))],
+        }
+    }
+
+    /// An embedded object (`w:object`).
+    pub fn object(object: impl Into<Object>) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::Object(object.into())],
         }
     }
 
@@ -7296,6 +7832,11 @@ impl Run {
                     content.push(RunContent::PTab(PTab::build(&child, expected_ns)?));
                     cursor = next;
                 }
+                "object" => {
+                    let next = child.next_element_sibling();
+                    content.push(RunContent::Object(Object::build(&child, expected_ns)?));
+                    cursor = next;
+                }
                 "fldChar" => {
                     let next = child.next_element_sibling();
                     content.push(RunContent::FldChar(FldChar::build(&child, expected_ns)?));
@@ -7469,6 +8010,13 @@ impl Run {
                     e.set_attribute("w:leader", Some(ns), Some(t.leader().as_str()))
                         .expect("w:leader");
                     el.append_child(e).expect("append w:ptab");
+                }
+                RunContent::Object(o) => {
+                    let mut e = doc
+                        .create_element("w:object", Some(ns.into()))
+                        .expect("w:object");
+                    o.append(&mut e, doc, ns);
+                    el.append_child(e).expect("append w:object");
                 }
                 RunContent::FldChar(fc) => {
                     let mut e = doc
@@ -10402,5 +10950,201 @@ mod tests {
             );
             assert!(PTabLeader::parse(s).is_err(), "leader should reject {s}");
         }
+    }
+
+    #[test]
+    fn object_object_embed_round_trip_strict() {
+        let mut p = Paragraph::new();
+        p.push_run(Run::text("before"));
+        let mut embed = ObjectEmbed::new("rId2".to_string());
+        embed.set_draw_aspect(Some(ObjectDrawAspect::Content));
+        embed.set_prog_id(Some("Excel.Sheet".to_string()));
+        embed.set_shape_id(Some("shape1".to_string()));
+        embed.set_field_codes(Some("F1;F2".to_string()));
+        let mut obj = Object::with_child(ObjectChild::ObjectEmbed(embed));
+        obj.set_dxa_orig(Some(ST_TwipsMeasure::twips(7200)));
+        obj.set_dya_orig(Some(ST_TwipsMeasure::twips(3600)));
+        p.push_run(Run::object(obj));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:object "), "w:object: {xml}");
+        assert!(xml.contains("w:dxaOrig=\"7200\""), "dxaOrig: {xml}");
+        assert!(xml.contains("w:dyaOrig=\"3600\""), "dyaOrig: {xml}");
+        assert!(xml.contains("<w:objectEmbed "), "objectEmbed: {xml}");
+        assert!(
+            xml.contains("w:drawAspect=\"content\""),
+            "drawAspect: {xml}"
+        );
+        assert!(xml.contains("w:progId=\"Excel.Sheet\""), "progId: {xml}");
+        assert!(xml.contains("w:shapeId=\"shape1\""), "shapeId: {xml}");
+        assert!(xml.contains("w:fieldCodes=\"F1;F2\""), "fieldCodes: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("object-embed strict round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        assert_eq!(parsed.runs().len(), 2);
+        match &parsed.runs()[1].content()[0] {
+            RunContent::Object(o) => {
+                assert_eq!(o.dxa_orig().map(|v| v.format()), Some("7200"));
+                assert_eq!(o.dya_orig().map(|v| v.format()), Some("3600"));
+                match o.child() {
+                    Some(ObjectChild::ObjectEmbed(em)) => {
+                        assert_eq!(em.draw_aspect(), Some(ObjectDrawAspect::Content));
+                        assert_eq!(em.rid().format(), "rId2");
+                        assert_eq!(em.prog_id().map(|v| v.format()), Some("Excel.Sheet"));
+                        assert_eq!(em.shape_id().map(|v| v.format()), Some("shape1"));
+                        assert_eq!(em.field_codes().map(|v| v.format()), Some("F1;F2"));
+                    }
+                    other => panic!("expected ObjectEmbed, got {other:?}"),
+                }
+            }
+            other => panic!("expected Object, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn object_object_link_round_trip_strict() {
+        let mut embed = ObjectEmbed::new("rId1".to_string());
+        embed.set_draw_aspect(Some(ObjectDrawAspect::Icon));
+        let mut link = ObjectLink::new(embed, ObjectUpdateMode::Always);
+        link.set_locked_field(Some(ST_OnOff::from(true)));
+        let obj = Object::with_child(ObjectChild::ObjectLink(link));
+        let mut p = Paragraph::new();
+        p.push_run(Run::object(obj));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:objectLink "), "objectLink: {xml}");
+        assert!(xml.contains("w:updateMode=\"always\""), "updateMode: {xml}");
+        assert!(xml.contains("w:lockedField=\"1\""), "lockedField: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("object-link strict round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        match &parsed.runs()[0].content()[0] {
+            RunContent::Object(o) => match o.child() {
+                Some(ObjectChild::ObjectLink(l)) => {
+                    assert_eq!(l.update_mode(), ObjectUpdateMode::Always);
+                    assert_eq!(l.locked_field(), Some(ST_OnOff::from(true)));
+                    assert_eq!(l.embed().rid().format(), "rId1");
+                    assert_eq!(l.embed().draw_aspect(), Some(ObjectDrawAspect::Icon));
+                }
+                other => panic!("expected ObjectLink, got {other:?}"),
+            },
+            other => panic!("expected Object, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn object_control_round_trip_strict() {
+        let mut control = Control::new();
+        control.set_name(Some("button".to_string()));
+        control.set_shape_id(Some("shape1".to_string()));
+        control.set_rid(Some("rId3".to_string()));
+        let obj = Object::with_child(ObjectChild::Control(control));
+        let mut p = Paragraph::new();
+        p.push_run(Run::object(obj));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:control "), "control: {xml}");
+        assert!(xml.contains("w:name=\"button\""), "name: {xml}");
+        assert!(xml.contains("w:shapeid=\"shape1\""), "shapeid: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("object-control strict round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        match &parsed.runs()[0].content()[0] {
+            RunContent::Object(o) => match o.child() {
+                Some(ObjectChild::Control(c)) => {
+                    assert_eq!(c.name().map(|v| v.format()), Some("button"));
+                    assert_eq!(c.shape_id().map(|v| v.format()), Some("shape1"));
+                    assert_eq!(c.rid().map(|v| v.format()), Some("rId3"));
+                }
+                other => panic!("expected Control, got {other:?}"),
+            },
+            other => panic!("expected Object, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn object_movie_round_trip_strict() {
+        let obj = Object::with_child(ObjectChild::Movie("rId9".to_string().into()));
+        let mut p = Paragraph::new();
+        p.push_run(Run::object(obj));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:movie "), "movie: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("object-movie strict round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        match &parsed.runs()[0].content()[0] {
+            RunContent::Object(o) => match o.child() {
+                Some(ObjectChild::Movie(rid)) => {
+                    assert_eq!(rid.format(), "rId9");
+                }
+                other => panic!("expected Movie, got {other:?}"),
+            },
+            other => panic!("expected Object, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn object_simple_types_round_trip() {
+        assert_eq!(
+            ObjectDrawAspect::parse("content").unwrap(),
+            ObjectDrawAspect::Content
+        );
+        assert_eq!(
+            ObjectDrawAspect::parse("icon").unwrap(),
+            ObjectDrawAspect::Icon
+        );
+        assert_eq!(ObjectDrawAspect::Content.as_str(), "content");
+        assert_eq!(ObjectDrawAspect::Icon.as_str(), "icon");
+        assert!(ObjectDrawAspect::parse("bogus").is_err());
+        assert!(ObjectDrawAspect::parse("").is_err());
+
+        assert_eq!(
+            ObjectUpdateMode::parse("always").unwrap(),
+            ObjectUpdateMode::Always
+        );
+        assert_eq!(
+            ObjectUpdateMode::parse("onCall").unwrap(),
+            ObjectUpdateMode::OnCall
+        );
+        assert_eq!(ObjectUpdateMode::Always.as_str(), "always");
+        assert_eq!(ObjectUpdateMode::OnCall.as_str(), "onCall");
+        assert!(ObjectUpdateMode::parse("bogus").is_err());
+        assert!(ObjectUpdateMode::parse("").is_err());
+    }
+
+    #[test]
+    fn object_drawing_not_supported() {
+        // A w:object containing w:drawing is not modelled (DrawingML); parsing
+        // must be rejected (either by schema validation or our explicit error).
+        let xml = r#"<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main" xmlns:r="http://purl.oclc.org/ooxml/officeDocument/relationships"><w:body><w:p><w:r><w:object><w:drawing/></w:object></w:r></w:p></w:body></w:document>"#;
+        // Parsing a w:object/w:drawing must be rejected (DrawingML not modelled).
+        super::super::with_large_stack(move || {
+            assert!(Document::from_xml(xml, ConformanceClass::Strict).is_err());
+        });
     }
 }
