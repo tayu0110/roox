@@ -141,6 +141,8 @@ pub enum RunContent {
     /// An embedded object (`w:object`): a control, OLE object (embedded or
     /// linked), or a movie reference.
     Object(Object),
+    /// A ruby annotation (`w:ruby`): ruby base, ruby text, and properties.
+    RB(Ruby),
     /// A line break (`w:br`), with optional `w:type`/`w:clear`.
     Br(LineBreak),
     /// A tab (`w:tab`).
@@ -1054,6 +1056,382 @@ impl From<ObjectChild> for Object {
     fn from(child: ObjectChild) -> Self {
         Object::with_child(child)
     }
+}
+
+/// The alignment of ruby text (`w_ST_RubyAlign`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RubyAlign {
+    /// `center` — vertically center the ruby text in the ruby gutter.
+    Center,
+    /// `distributeLetter` — distribute the ruby text across the ruby base, aligning by letter.
+    DistributeLetter,
+    /// `distributeSpace` — distribute the ruby text across the ruby base, aligning by space.
+    DistributeSpace,
+    /// `left` — left-align the ruby text in the ruby gutter.
+    Left,
+    /// `right` — right-align the ruby text in the ruby gutter.
+    Right,
+    /// `rightVertical` — right-align, with the ruby text oriented for vertical text flow.
+    RightVertical,
+}
+
+impl RubyAlign {
+    /// Parse a `w_ST_RubyAlign` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use RubyAlign::*;
+        Ok(match s.trim() {
+            "center" => Center,
+            "distributeLetter" => DistributeLetter,
+            "distributeSpace" => DistributeSpace,
+            "left" => Left,
+            "right" => Right,
+            "rightVertical" => RightVertical,
+            other => return Err(OOXMLPartError::SimpleType(other.to_string())),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Center => "center",
+            Self::DistributeLetter => "distributeLetter",
+            Self::DistributeSpace => "distributeSpace",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::RightVertical => "rightVertical",
+        }
+    }
+}
+
+/// `w:rubyPr` (`w_CT_RubyPr`) — ruby properties.
+///
+/// All of `rubyAlign`, `hps`, `hpsRaise`, `hpsBaseText`, and `lid` are
+/// required; `dirty` is optional. Each of the required children is
+/// `w:CT_RubyAlign` / `w_CT_HpsMeasure` / `w_CT_Lang`, i.e. an element with
+/// a single `w:val` attribute (e.g. `<w:rubyAlign w:val="center"/>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RubyPr {
+    /// `w:rubyAlign` (required).
+    ruby_align: RubyAlign,
+    /// `w:hps` (required) — the ruby text height.
+    hps: ST_HpsMeasure,
+    /// `w:hpsRaise` (required) — the ruby vertical raise.
+    hps_raise: ST_HpsMeasure,
+    /// `w:hpsBaseText` (required) — the ruby-base text height.
+    hps_base_text: ST_HpsMeasure,
+    /// `w:lid` (required) — the language of the ruby text.
+    lid: ST_Lang,
+    /// `w:dirty` (optional).
+    dirty: Option<ST_OnOff>,
+}
+
+impl RubyPr {
+    /// Create ruby properties with the required fields and no `dirty`.
+    pub fn new(
+        ruby_align: RubyAlign,
+        hps: impl Into<ST_HpsMeasure>,
+        hps_raise: impl Into<ST_HpsMeasure>,
+        hps_base_text: impl Into<ST_HpsMeasure>,
+        lid: impl Into<ST_Lang>,
+    ) -> Self {
+        Self {
+            ruby_align,
+            hps: hps.into(),
+            hps_raise: hps_raise.into(),
+            hps_base_text: hps_base_text.into(),
+            lid: lid.into(),
+            dirty: None,
+        }
+    }
+
+    /// The ruby alignment.
+    pub fn ruby_align(&self) -> RubyAlign {
+        self.ruby_align
+    }
+
+    /// The ruby text height.
+    pub fn hps(&self) -> &ST_HpsMeasure {
+        &self.hps
+    }
+
+    /// The ruby vertical raise.
+    pub fn hps_raise(&self) -> &ST_HpsMeasure {
+        &self.hps_raise
+    }
+
+    /// The ruby-base text height.
+    pub fn hps_base_text(&self) -> &ST_HpsMeasure {
+        &self.hps_base_text
+    }
+
+    /// The language of the ruby text.
+    pub fn lid(&self) -> &ST_Lang {
+        &self.lid
+    }
+
+    /// The `dirty` flag, if set.
+    pub fn dirty(&self) -> Option<ST_OnOff> {
+        self.dirty
+    }
+
+    /// Set the ruby alignment.
+    pub fn set_ruby_align(&mut self, v: RubyAlign) {
+        self.ruby_align = v;
+    }
+
+    /// Set the ruby text height.
+    pub fn set_hps(&mut self, v: impl Into<ST_HpsMeasure>) {
+        self.hps = v.into();
+    }
+
+    /// Set the ruby vertical raise.
+    pub fn set_hps_raise(&mut self, v: impl Into<ST_HpsMeasure>) {
+        self.hps_raise = v.into();
+    }
+
+    /// Set the ruby-base text height.
+    pub fn set_hps_base_text(&mut self, v: impl Into<ST_HpsMeasure>) {
+        self.hps_base_text = v.into();
+    }
+
+    /// Set the language.
+    pub fn set_lid(&mut self, v: impl Into<ST_Lang>) {
+        self.lid = v.into();
+    }
+
+    /// Set the `dirty` flag, or `None` to clear.
+    pub fn set_dirty(&mut self, v: Option<ST_OnOff>) {
+        self.dirty = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut ruby_align = None;
+        let mut hps = None;
+        let mut hps_raise = None;
+        let mut hps_base_text = None;
+        let mut lid = None;
+        let mut dirty = None;
+        let mut cursor = el.first_element_child();
+        while let Some(c) = cursor {
+            if c.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:rubyPr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    c.local_name(),
+                    c.namespace_name().as_deref()
+                )));
+            }
+            let val_attr = optional_w_attr(&c, expected_ns, "val").ok_or_else(|| {
+                unsupported(format!(
+                    "w:rubyPr child <{}> requires w:val on the child element",
+                    c.local_name()
+                ))
+            })?;
+            match c.local_name().as_ref() {
+                "rubyAlign" => ruby_align = Some(RubyAlign::parse(&val_attr)?),
+                "hps" => hps = Some(ST_HpsMeasure::parse(&val_attr)?),
+                "hpsRaise" => hps_raise = Some(ST_HpsMeasure::parse(&val_attr)?),
+                "hpsBaseText" => hps_base_text = Some(ST_HpsMeasure::parse(&val_attr)?),
+                "lid" => lid = Some(ST_Lang::parse(&val_attr)?),
+                "dirty" => dirty = Some(ST_OnOff::parse(&val_attr)?),
+                other => {
+                    return Err(unsupported(format!(
+                        "w:rubyPr child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+            cursor = c.next_element_sibling();
+        }
+        Ok(Self {
+            ruby_align: ruby_align.ok_or_else(|| unsupported("w:rubyPr requires w:rubyAlign"))?,
+            hps: hps.ok_or_else(|| unsupported("w:rubyPr requires w:hps"))?,
+            hps_raise: hps_raise.ok_or_else(|| unsupported("w:rubyPr requires w:hpsRaise"))?,
+            hps_base_text: hps_base_text
+                .ok_or_else(|| unsupported("w:rubyPr requires w:hpsBaseText"))?,
+            lid: lid.ok_or_else(|| unsupported("w:rubyPr requires w:lid"))?,
+            dirty,
+        })
+    }
+
+    fn append_to(&self, e: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        let mut el = doc
+            .create_element("w:rubyPr", Some(ns.into()))
+            .expect("w:rubyPr");
+        let mut child = |qname: &str, value: &str| {
+            let mut c = doc
+                .create_element(qname, Some(ns.into()))
+                .expect("rubyPr child");
+            c.set_attribute("w:val", Some(ns), Some(value))
+                .expect("w:val on rubyPr child");
+            el.append_child(c).expect("append rubyPr child");
+        };
+        child("w:rubyAlign", self.ruby_align.as_str());
+        child("w:hps", self.hps.format());
+        child("w:hpsRaise", self.hps_raise.format());
+        child("w:hpsBaseText", self.hps_base_text.format());
+        child("w:lid", self.lid.format());
+        if let Some(d) = self.dirty {
+            child("w:dirty", d.format());
+        }
+        e.append_child(el).expect("append w:rubyPr");
+    }
+}
+
+/// `w:ruby` (`w_CT_Ruby`) — a ruby annotation: a ruby base (`w:rubyBase`)
+/// and the ruby text (`w:rt`), plus ruby properties (`w:rubyPr`).
+///
+/// All three children are required. Both `w:rt` and `w:rubyBase` are
+/// `w_CT_RubyContent` = a (possibly zero) sequence of `w:r` runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ruby {
+    /// `w:rubyPr` (required).
+    pr: RubyPr,
+    /// `w:rt` (required) — the ruby-text runs.
+    ruby_text: Vec<Run>,
+    /// `w:rubyBase` (required) — the ruby-base runs.
+    ruby_base: Vec<Run>,
+}
+
+impl Ruby {
+    /// Create a ruby annotation with the given properties and runs.
+    pub fn new(pr: RubyPr, ruby_text: Vec<Run>, ruby_base: Vec<Run>) -> Self {
+        Self {
+            pr,
+            ruby_text,
+            ruby_base,
+        }
+    }
+
+    /// The ruby properties.
+    pub fn properties(&self) -> &RubyPr {
+        &self.pr
+    }
+
+    /// The ruby properties (mutable).
+    pub fn properties_mut(&mut self) -> &mut RubyPr {
+        &mut self.pr
+    }
+
+    /// The ruby-text (reading) runs.
+    pub fn ruby_text(&self) -> &[Run] {
+        &self.ruby_text
+    }
+
+    /// The ruby-text runs, mutable.
+    pub fn ruby_text_mut(&mut self) -> &mut Vec<Run> {
+        &mut self.ruby_text
+    }
+
+    /// Append a run to the ruby text, in order.
+    pub fn push_ruby_text(&mut self, r: Run) {
+        self.ruby_text.push(r);
+    }
+
+    /// The ruby-base (annotated) runs.
+    pub fn ruby_base(&self) -> &[Run] {
+        &self.ruby_base
+    }
+
+    /// The ruby-base runs, mutable.
+    pub fn ruby_base_mut(&mut self) -> &mut Vec<Run> {
+        &mut self.ruby_base
+    }
+
+    /// Append a run to the ruby base, in order.
+    pub fn push_ruby_base(&mut self, r: Run) {
+        self.ruby_base.push(r);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut pr = None;
+        let mut ruby_text: Vec<Run> = Vec::new();
+        let mut ruby_base: Vec<Run> = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(c) = cursor {
+            if c.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:ruby>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    c.local_name(),
+                    c.namespace_name().as_deref()
+                )));
+            }
+            match c.local_name().as_ref() {
+                "rubyPr" => {
+                    if pr.is_some() {
+                        return Err(unsupported("w:ruby must have exactly one w:rubyPr"));
+                    }
+                    pr = Some(RubyPr::build(&c, expected_ns)?);
+                }
+                "rt" => {
+                    ruby_text.extend(parse_ruby_content(&c, expected_ns)?);
+                }
+                "rubyBase" => {
+                    ruby_base.extend(parse_ruby_content(&c, expected_ns)?);
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "w:ruby child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+            cursor = c.next_element_sibling();
+        }
+        Ok(Self {
+            pr: pr.ok_or_else(|| unsupported("w:ruby requires w:rubyPr"))?,
+            ruby_text,
+            ruby_base,
+        })
+    }
+
+    fn append(&self, e: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        self.pr.append_to(e, doc, ns);
+
+        let mut rt_el = doc.create_element("w:rt", Some(ns.into())).expect("w:rt");
+        for r in &self.ruby_text {
+            let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
+            Run::append(r, &mut r_el, doc, ns);
+            rt_el.append_child(r_el).expect("append w:r to w:rt");
+        }
+        e.append_child(rt_el).expect("append w:rt");
+
+        let mut base_el = doc
+            .create_element("w:rubyBase", Some(ns.into()))
+            .expect("w:rubyBase");
+        for r in &self.ruby_base {
+            let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
+            Run::append(r, &mut r_el, doc, ns);
+            base_el
+                .append_child(r_el)
+                .expect("append w:r to w:rubyBase");
+        }
+        e.append_child(base_el).expect("append w:rubyBase");
+    }
+}
+
+/// Parse the children of `w:rt` or `w:rubyBase` (`w_CT_RubyContent`) into
+/// `w:r` runs. Other `w_EG_RunLevelElts` items are not yet modelled and will
+/// return an unsupported error.
+fn parse_ruby_content(el: &XmlElement, expected_ns: &str) -> Result<Vec<Run>, OOXMLPartError> {
+    let mut out = Vec::new();
+    let mut cursor = el.first_element_child();
+    while let Some(c) = cursor {
+        if c.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "within <w:rt>/<w:rubyBase>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                c.local_name(),
+                c.namespace_name().as_deref()
+            )));
+        }
+        match c.local_name().as_ref() {
+            "r" => out.push(Run::build(&c, expected_ns)?),
+            other => {
+                return Err(unsupported(format!(
+                    "w:rt/w:rubyBase child <{other}> is not supported (yet)"
+                )));
+            }
+        }
+        cursor = c.next_element_sibling();
+    }
+    Ok(out)
 }
 
 /// The role of a field character (`w_ST_FldCharType`).
@@ -2782,6 +3160,15 @@ impl Run {
         Self {
             properties: None,
             content: vec![RunContent::Object(object.into())],
+        }
+    }
+
+    /// A ruby annotation (`w:ruby`). The ruby must already carry its required
+    /// `rubyPr` child.
+    pub fn ruby(ruby: Ruby) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::RB(ruby)],
         }
     }
 
@@ -7837,6 +8224,11 @@ impl Run {
                     content.push(RunContent::Object(Object::build(&child, expected_ns)?));
                     cursor = next;
                 }
+                "ruby" => {
+                    let next = child.next_element_sibling();
+                    content.push(RunContent::RB(Ruby::build(&child, expected_ns)?));
+                    cursor = next;
+                }
                 "fldChar" => {
                     let next = child.next_element_sibling();
                     content.push(RunContent::FldChar(FldChar::build(&child, expected_ns)?));
@@ -8017,6 +8409,13 @@ impl Run {
                         .expect("w:object");
                     o.append(&mut e, doc, ns);
                     el.append_child(e).expect("append w:object");
+                }
+                RunContent::RB(r) => {
+                    let mut e = doc
+                        .create_element("w:ruby", Some(ns.into()))
+                        .expect("w:ruby");
+                    r.append(&mut e, doc, ns);
+                    el.append_child(e).expect("append w:ruby");
                 }
                 RunContent::FldChar(fc) => {
                     let mut e = doc
@@ -11145,6 +11544,144 @@ mod tests {
         // Parsing a w:object/w:drawing must be rejected (DrawingML not modelled).
         super::super::with_large_stack(move || {
             assert!(Document::from_xml(xml, ConformanceClass::Strict).is_err());
+        });
+    }
+
+    fn ruby_pr_full() -> RubyPr {
+        let mut pr = RubyPr::new(
+            RubyAlign::Center,
+            "12".to_string(),
+            "4".to_string(),
+            "18".to_string(),
+            "ja-JP".to_string(),
+        );
+        pr.set_dirty(Some(ST_OnOff::from(true)));
+        pr
+    }
+
+    #[test]
+    fn run_ruby_round_trip_strict() {
+        let mut p = Paragraph::new();
+        p.push_run(Run::text("before"));
+        let ruby = Ruby::new(
+            ruby_pr_full(),
+            vec![Run::text("すーとーる")],
+            vec![Run::text("sutor"), Run::text("u")],
+        );
+        p.push_run(Run::ruby(ruby));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:ruby"), "w:ruby: {xml}");
+        assert!(xml.contains("<w:rubyPr"), "rubyPr: {xml}");
+        assert!(xml.contains("<w:rubyAlign"), "rubyAlign: {xml}");
+        assert!(xml.contains("w:val=\"center\""), "rubyAlign val: {xml}");
+        assert!(xml.contains("<w:hps"), "hps: {xml}");
+        assert!(xml.contains("<w:lid"), "lid: {xml}");
+        assert!(xml.contains("<w:dirty"), "dirty: {xml}");
+        assert!(xml.contains("<w:rt"), "rt: {xml}");
+        assert!(xml.contains("<w:rubyBase"), "rubyBase: {xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("ruby strict round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        assert_eq!(parsed.runs().len(), 2);
+        match &parsed.runs()[1].content()[0] {
+            RunContent::RB(r) => {
+                let pr = r.properties();
+                assert_eq!(pr.ruby_align(), RubyAlign::Center);
+                assert_eq!(pr.hps().format(), "12");
+                assert_eq!(pr.hps_raise().format(), "4");
+                assert_eq!(pr.hps_base_text().format(), "18");
+                assert_eq!(pr.lid().format(), "ja-JP");
+                assert_eq!(pr.dirty(), Some(ST_OnOff::from(true)));
+                assert_eq!(r.ruby_text().len(), 1);
+                assert_eq!(r.ruby_base().len(), 2);
+            }
+            other => panic!("expected RB, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn run_ruby_round_trip_transitional() {
+        let ruby = Ruby::new(
+            RubyPr::new(
+                RubyAlign::DistributeLetter,
+                "21".to_string(),
+                "2".to_string(),
+                "15".to_string(),
+                "ar".to_string(),
+            ),
+            vec![Run::text("بَيِّنَة")],
+            vec![Run::text("bayanah")],
+        );
+        let mut p = Paragraph::new();
+        p.push_run(Run::ruby(ruby));
+        let mut doc = Document::with_conformance(ConformanceClass::Transitional);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("<w:ruby"), "w:ruby: {xml}");
+        assert!(
+            xml.contains("schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional ns: {xml}"
+        );
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("ruby transitional round-trip")
+        });
+        let parsed = &doc2.body().paragraphs()[0];
+        match &parsed.runs()[0].content()[0] {
+            RunContent::RB(r) => {
+                assert_eq!(r.properties().ruby_align(), RubyAlign::DistributeLetter);
+                assert_eq!(r.properties().hps().format(), "21");
+                assert_eq!(r.properties().dirty(), None);
+                assert_eq!(r.ruby_text().len(), 1);
+                assert_eq!(r.ruby_base().len(), 1);
+            }
+            other => panic!("expected RB, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ruby_align_round_trip() {
+        for v in [
+            RubyAlign::Center,
+            RubyAlign::DistributeLetter,
+            RubyAlign::DistributeSpace,
+            RubyAlign::Left,
+            RubyAlign::Right,
+            RubyAlign::RightVertical,
+        ] {
+            assert_eq!(RubyAlign::parse(v.as_str()).unwrap(), v);
+        }
+        for s in ["bogus", "", "Center", "distributeletter", "rightvertical"] {
+            assert!(RubyAlign::parse(s).is_err(), "should reject {s}");
+        }
+    }
+
+    #[test]
+    fn ruby_pr_requires_lid() {
+        // rubyBase and rt are present (both empty) but lid is missing; the
+        // RNC schema (or our explicit check) should reject this.
+        let xml = concat!(
+            "<w:document xmlns:w=\"http://purl.oclc.org/ooxml/wordprocessingml/main\">",
+            "<w:body><w:p><w:r><w:ruby><w:rubyPr>",
+            "<w:rubyAlign w:val=\"center\"/><w:hps w:val=\"12\"/>",
+            "<w:hpsRaise w:val=\"4\"/><w:hpsBaseText w:val=\"18\"/>",
+            "</w:rubyPr><w:rt/><w:rubyBase/></w:ruby>",
+            "</w:r></w:p></w:body></w:document>"
+        );
+        super::super::with_large_stack(move || {
+            assert!(
+                Document::from_xml(xml, ConformanceClass::Strict).is_err(),
+                "missing w:lid should be rejected"
+            );
         });
     }
 }
