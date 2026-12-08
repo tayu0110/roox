@@ -6,6 +6,17 @@ license = "MIT"
 description = "Office Open XML implementation for Rust"
 repository = "https://github.com/tayu0110/roox.git"
 rust-version = "1.95.0"
+include = [
+    "resources/rnc",
+    "src",
+    "tests",
+    ".gitignore",
+    "Cargo.log",
+    "Cargo.toml",
+    "LICENSE",
+    "README.md",
+    "rust-toolchain.toml"
+]
 
 [dependencies]
 anyxml = "=0.16.3"
