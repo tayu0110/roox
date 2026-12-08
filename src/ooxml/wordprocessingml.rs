@@ -1,6 +1,6 @@
 //! WordprocessingML main document part (ECMA-376 Part 1, Clause 22).
 //!
-//! A minimal working model of a WordprocessingML `w:document` part:
+//! A working model of a WordprocessingML `w:document` part:
 //!
 //! ```text
 //! w:document            -> Document
@@ -14,29 +14,41 @@
 //!                                 w:ind     -> Indent,
 //!                                 contextualSpacing, jc, outlineLvl)
 //!        w:r*           -> Vec<Run>
-//!           w:rPr?      -> Option<RunProperties>   (rStyle / bold / italic /
-//!                                                       caps / smallCaps / strike
-//!                                                       / color / u / highlight /
-//!                                                       sz / szCs / position /
-//!                                                       vertAlign / lang)
-//!           w:t/cr/br/tab/... -> RunContent (Text, Cr, Br(LineBreak), Tab,
-//!                                                  NoBreakHyphen, SoftHyphen,
-//!                                                  InstrText, FldChar,
-//!                                                  FootnoteRef, EndnoteRef,
-//!                                                  CommentReference, Symbol,
-//!                                                  pgNum, dates, separators)
+//!           w:rPr?      -> Option<RunProperties>   (the complete
+//!                                     w_EG_RPrBase: rStyle / bold / italic /
+//!                                     caps / smallCaps / strike / dstrike /
+//!                                     outline / shadow / emboss / imprint /
+//!                                     noProof / snapToGrid / vanish / webHidden /
+//!                                     color / u / highlight / sz / szCs /
+//!                                     position / vertAlign / lang / rFonts /
+//!                                     cs / em / kern / spacing / scale / w /
+//!                                     fitText / bdr / shd / effect / rtl /
+//!                                     eastAsianLayout / specVanish / oMath ...)
+//!           w:t/cr/br/tab/... -> RunContent (the complete
+//!                                     w_EG_RunInnerContent: Text, DelText,
+//!                                     ContentPart, Cr, Br(LineBreak), Tab,
+//!                                     NoBreakHyphen, SoftHyphen, PTab,
+//!                                     Object(w:object), Ruby(w:ruby),
+//!                                     InstrText, FldChar,
+//!                                     FootnoteReference, EndnoteReference,
+//!                                     CommentReference, Symbol, Drawing
+//!                                     (w:drawing), pgNum, dates,
+//!                                     separators, lastRenderedPageBreak)
 //!     w:tbl*            -> Block::Table(Table)
 //!        w:tblPr?      -> Option<TableProperties>
-//!                                 (tblStyle, tblW, jc, tblInd, tblLayout)
+//!                                 (tblStyle, cnfStyle, tblW, jc, tblCellSpacing,
+//!                                  tblInd, tblLayout, tblBorders, shd, tblCellMar)
 //!        w:tblGrid?    -> TableGrid (Vec<TableGridColumn>)
 //!        w:tr*          -> Vec<TableRow>
 //!           w:trPr?      -> Option<TableRowProperties>
-//!                                 (divId, gridBefore, gridAfter, wBefore,
-//!                                  wAfter, cantSplit, trHeight, tblHeader,
-//!                                  jc, hidden)
+//!                                 (cnfStyle, divId, gridBefore, gridAfter,
+//!                                  wBefore, wAfter, cantSplit, trHeight,
+//!                                  tblHeader, tblCellSpacing, jc, hidden)
 //!        w:tc*          -> Vec<TableCell>   (Vec<Block>, so tables nest)
 //!           w:tcPr?      -> Option<TableCellProperties>
-//!                                 (tcW, gridSpan, vMerge, vAlign)
+//!                                 (cnfStyle, tcW, gridSpan, vMerge, tcBorders,
+//!                                  shd, noWrap, tcMar, textDirection,
+//!                                  tcFitText, vAlign, hideMark, headers)
 //!           w:p/w:tbl+   -> Vec<Block>
 //!     w:sectPr?         -> Option<SectionProperties>   (footnotePr, endnotePr,
 //!                                                       type, pgSz, pgMar, paperSrc,
@@ -7752,8 +7764,8 @@ impl Document {
     /// Parse a WordprocessingML main document from XML.
     ///
     /// The XML is first validated against the RELAX NG schema for the given
-    /// conformance class, then mapped into the current model. Unsupported
-    /// content (for example a `w:tbl`) produces
+    /// conformance class, then mapped into the current model. Content that the
+    /// current model does not implement produces
     /// [`OOXMLPartError::UnsupportedContent`].
     pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         let root = validate_xml(PartName::WordprocessingMLMainDocument, conformance, xml)?;

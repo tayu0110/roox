@@ -1,15 +1,46 @@
 # roox - Office Open XML implementation for Rust.
 
 This crate reads and writes Office Open XML (OOXML) conforming to
-ISO/IEC 29500. It currently implements the Open Packaging Conventions
-(Part 2) layer: an OPC package model that can be read from and written to
-the ZIP-based archive format, with XML parts validated against RELAX NG
-schemas.
+ISO/IEC 29500. The implementation strategy is to start with a minimal
+subset and grow the specification coverage with each release.
 
-# Example
+Implemented so far:
+
+- Open Packaging Conventions (ISO/IEC 29500-2, Part 2):
+  [`Package`] — a ZIP-based OPC package model with content types and
+  relationships, with XML parts validated against RELAX NG schemas —
+  [`ContentTypes`], [`Relationships`], [`Part`], and the core properties
+  [`CoreProperties`] (including the [`W3CDTF`] date type).
+- WordprocessingML (ISO/IEC 29500-1, Clause 22): the
+  [WordprocessingML](https://docs.rs/roox/latest/roox/opc/struct.WordprocessingML.html)
+  OPC bridge (`word/document.xml`) and the main-document model in
+  [`roox::ooxml::wordprocessingml`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/index.html):
+  body blocks (paragraphs and nested tables), paragraph properties,
+  runs with the complete `w_EG_RunInnerContent` and `w_EG_RPrBase`
+  content (including DrawingML `w:drawing` shapes and pictures), and
+  section properties. Both strict and transitional conformance classes
+  are supported, validated against the embedded RELAX NG schemas.
+- DrawingML (`w:drawing` content): the
+  [Drawing](https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Drawing.html)
+  model with `wp:inline` and `wp:anchor` shapes and pictures; unmodeled
+  content is preserved losslessly as
+  [`roox::ooxml::drawingml::Fragment`](https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Fragment.html).
+
+## Example
+
 ```
 use roox::opc::Package;
 let base = anyxml::uri::URIString::parse("file:///example.opc").unwrap();
 let pkg = Package::new(&base).unwrap();
 ```
 
+[`Package`]: https://docs.rs/roox/latest/roox/opc/struct.Package.html
+[`ContentTypes`]: https://docs.rs/roox/latest/roox/opc/struct.ContentTypes.html
+[`Relationships`]: https://docs.rs/roox/latest/roox/opc/struct.Relationships.html
+[`Part`]: https://docs.rs/roox/latest/roox/opc/struct.Part.html
+[`CoreProperties`]: https://docs.rs/roox/latest/roox/opc/struct.CoreProperties.html
+[`W3CDTF`]: https://docs.rs/roox/latest/roox/opc/struct.W3CDTF.html
+[`roox::ooxml::wordprocessingml`]: https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/index.html
+[`roox::ooxml::Document`]: https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Document.html
+[`Drawing`]: https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Drawing.html
+[`roox::ooxml::drawingml::Fragment`]: https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Fragment.html
