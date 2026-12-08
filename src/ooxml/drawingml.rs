@@ -146,6 +146,7 @@ fn wp_el(doc: &Document, local: &str, ns: &Ns) -> XmlElement {
     doc.create_element(format!("wp:{local}").as_str(), Some(ns.wp.into()))
         .expect("wp element")
 }
+#[allow(unused)]
 fn dpct_el(doc: &Document, local: &str, ns: &Ns) -> XmlElement {
     doc.create_element(format!("dpct:{local}").as_str(), Some(ns.dpct.into()))
         .expect("dpct element")
@@ -159,6 +160,7 @@ fn set_wp(e: &mut XmlElement, local: &str, _ns: &str, value: &str) {
     e.set_attribute(local, None, Some(value))
         .expect("wp attribute");
 }
+#[allow(unused)]
 fn set_dpct(e: &mut XmlElement, local: &str, _ns: &str, value: &str) {
     e.set_attribute(local, None, Some(value))
         .expect("dpct attr");
@@ -366,9 +368,11 @@ impl Point2D {
             y: Coord::E(y),
         }
     }
+    #[allow(unused)]
     pub(crate) fn x(&self) -> &Coord {
         &self.x
     }
+    #[allow(unused)]
     pub(crate) fn y(&self) -> &Coord {
         &self.y
     }
@@ -401,9 +405,11 @@ impl PosSize2D {
             cy: PosCoord::E(cy),
         }
     }
+    #[allow(unused)]
     pub(crate) fn cx(&self) -> &PosCoord {
         &self.cx
     }
+    #[allow(unused)]
     pub(crate) fn cy(&self) -> &PosCoord {
         &self.cy
     }
@@ -441,6 +447,7 @@ impl Transform2D {
         let off = self.off.get_or_insert(Point2D::new(0, 0));
         off.x = Coord::E(x);
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             rot: attr_i64(el, ns.a, "rot"),
@@ -454,6 +461,7 @@ impl Transform2D {
                 .transpose()?,
         })
     }
+    #[allow(unused)]
     fn append(&self, e: &mut XmlElement, doc: &Document, ns: &Ns) {
         if let Some(v) = self.rot {
             set_a(e, "rot", ns.a, &v.to_string());
@@ -489,6 +497,7 @@ impl Ratio {
     pub fn new(n: i64, d: i64) -> Self {
         Self { n, d }
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             n: attr_req(el, ns.a, "n", "<ratio>")?
@@ -499,6 +508,7 @@ impl Ratio {
                 .map_err(|_| err("<ratio> d"))?,
         })
     }
+    #[allow(unused)]
     fn append(&self, e: &mut XmlElement, ns: &Ns) {
         set_a(e, "n", ns.a, &self.n.to_string());
         set_a(e, "d", ns.a, &self.d.to_string());
@@ -525,6 +535,7 @@ impl RelativeRect {
             b: Some(b.into()),
         }
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             l: attr(el, ns.a, "l"),
@@ -533,6 +544,7 @@ impl RelativeRect {
             b: attr(el, ns.a, "b"),
         })
     }
+    #[allow(unused)]
     fn append(&self, e: &mut XmlElement, ns: &Ns) {
         for (name, v) in [
             ("l", &self.l),
@@ -599,6 +611,7 @@ impl Color {
             .map(|(_, v)| v.as_str())
     }
 
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         match el.local_name().as_ref() {
             "srgbClr" | "schemeClr" | "sysClr" | "prstClr" | "hslClr" | "scrgbClr" => {}
@@ -625,6 +638,7 @@ impl Color {
         })
     }
 
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &Ns) {
         let mut e = a_el(doc, &self.kind, ns);
         for (local, value) in &self.attrs {
@@ -661,6 +675,7 @@ impl ExtLst {
     pub fn push(&mut self, ext: impl Into<Fragment>) {
         self.exts.push(ext.into());
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             exts: el
@@ -742,6 +757,7 @@ impl Hyperlink {
         })
     }
 
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &Ns) {
         self.append_with(parent, doc, ns, "hlinkClick");
     }
@@ -915,6 +931,7 @@ impl NonVisualShapeProps {
         Self::default()
     }
 
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             tx_box: attr_bool(el, ns.a, "txBox"),
@@ -926,6 +943,7 @@ impl NonVisualShapeProps {
                 .transpose()?,
         })
     }
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &Ns) {
         let mut e = a_el(doc, "cNvSpPr", ns);
         if let Some(v) = self.tx_box {
@@ -967,6 +985,7 @@ impl NonVisualShapeLocks {
         self.no_change_aspect = v;
     }
 
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             no_grp: attr_bool(el, ns.a, "noGrp"),
@@ -982,6 +1001,7 @@ impl NonVisualShapeLocks {
             no_text_edit: attr_bool(el, ns.a, "noTextEdit"),
         })
     }
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, _doc: &Document, ns: &Ns) {
         let mut e = a_el(_doc, "spLocks", ns);
         for (name, v) in [
@@ -1017,12 +1037,14 @@ impl NonVisualPictureProps {
     pub fn new() -> Self {
         Self::default()
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             prefer_relative_resize: attr_bool(el, ns.a, "preferRelativeResize"),
             pic_locks: child(el, ns.a, "picLocks").map(|e| Fragment::from_element(&e)),
         })
     }
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, _doc: &Document, ns: &Ns) {
         let mut e = a_el(_doc, "cNvPicPr", ns);
         if let Some(v) = self.prefer_relative_resize {
@@ -1051,11 +1073,13 @@ impl NonVisualGroupProps {
     pub fn new() -> Self {
         Self::default()
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             grp_sp_locks: child(el, ns.a, "grpSpLocks").map(|e| Fragment::from_element(&e)),
         })
     }
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, _doc: &Document, ns: &Ns) {
         let mut e = a_el(_doc, "cNvGrpSpPr", ns);
         if let Some(l) = &self.grp_sp_locks {
@@ -1076,12 +1100,14 @@ impl NonVisualGraphicFrameProps {
     pub fn new() -> Self {
         Self::default()
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             graphic_frame_locks: child(el, ns.a, "graphicFrameLocks")
                 .map(|e| Fragment::from_element(&e)),
         })
     }
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, _doc: &Document, ns: &Ns) {
         if let Some(l) = &self.graphic_frame_locks {
             let mut e = a_el(_doc, "cNvGraphicFramePr", ns);
@@ -1120,6 +1146,7 @@ impl Geometry2D {
             av_lst: None,
         }
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         if el.local_name().as_ref() == "prstGeom" {
             let prst = attr_req(el, ns.a, "prst", "<prstGeom>")?;
@@ -1131,6 +1158,7 @@ impl Geometry2D {
             Err(err(format!("unknown geometry <{}>", el.local_name())))
         }
     }
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &Ns) {
         match self {
             Self::Preset { prst, av_lst } => {
@@ -1173,6 +1201,7 @@ impl Fill {
     pub fn solid(color: Color) -> Self {
         Self::Solid(color)
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         match el.local_name().as_ref() {
             "noFill" => Ok(Self::No),
@@ -1194,6 +1223,7 @@ impl Fill {
             other => Err(err(format!("unknown fill <{other}>"))),
         }
     }
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &Ns) {
         match self {
             Self::No => parent
@@ -1236,11 +1266,13 @@ impl Blip {
             A_NS, R_NS,
         ))
     }
+    #[allow(unused)]
     fn build(el: &XmlElement, _ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             frag: Fragment::from_element(el),
         })
     }
+    #[allow(unused)]
     fn append_into(&self, parent: &mut XmlElement) {
         self.frag.append_into(parent);
     }
@@ -1258,6 +1290,7 @@ pub struct Drawing {
 
 /// A single shape inside `w:drawing`: an [`Inline`] or an [`Anchor`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum DrawingShape {
     /// An inline shape (`wp:inline`): flows with the text.
     Inline(Inline),

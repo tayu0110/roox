@@ -7543,6 +7543,7 @@ impl Table {
 /// Block-level content in a body or table cell: a paragraph (`w:p`) or a table
 /// (`w:tbl`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Block {
     /// A paragraph (`w:p`).
     Paragraph(Paragraph),
