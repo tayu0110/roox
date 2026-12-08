@@ -20,4 +20,4 @@ include = [
 
 [dependencies]
 anyxml = "=0.16.3"
-zip = "=9.1.3"
+zip = "=9.9.0"
