@@ -17,6 +17,7 @@
 //! # Reference
 //! - ISO/IEC 29500-1:2021, Part 1 (ECMA-376 Part 1)
 
+pub mod drawingml;
 pub mod error;
 pub mod part_name;
 pub mod resources;
@@ -24,6 +25,7 @@ pub mod schema;
 pub mod shared_types;
 pub mod wordprocessingml;
 
+pub use drawingml::Drawing;
 pub use error::OOXMLPartError;
 pub use part_name::{ConformanceClass, PartName};
 pub use schema::{parse_schema, validate_xml};

@@ -75,7 +75,7 @@ use crate::ooxml::shared_types::{
     ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber,
     ST_VerticalAlignRun, ST_VerticalJc,
 };
-use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, validate_xml};
+use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, drawingml, validate_xml};
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 
@@ -179,6 +179,12 @@ pub enum RunContent {
     YearLong,
     /// An annotation (comment) reference (`w:annotationRef`).
     AnnotationRef,
+    /// A drawing (DrawingML) shape or picture (`w:drawing`).
+    ///
+    /// Contains one or more inline or anchored DrawingML objects (an inline
+    /// picture, shape, or graphic frame, or an anchored / floating version of
+    /// them). See [`crate::ooxml::drawingml::Drawing`].
+    Drawing(drawingml::Drawing),
     /// A footnote reference marker inside a footnote (`w:footnoteRef`).
     FootnoteRef,
     /// An endnote reference marker inside an endnote (`w:endnoteRef`).
@@ -887,16 +893,18 @@ pub enum ObjectChild {
 
 /// An `w:object` element (`w_CT_Object`).
 ///
-/// `w:dxaOrig` and `w:dyaOrig` are optional original dimensions; the object
-/// child is optional (at most one of control / objectLink / objectEmbed /
-/// movie). The optional `w:drawing` child (DrawingML) is not modelled yet and
-/// will return an unsupported error when encountered.
+/// `w:dxaOrig` and `w:dyaOrig` are optional original dimensions; an optional
+/// `w:drawing` child (DrawingML) provides the visual representation of the
+/// object (e.g. an inline picture or shape); and the object child is optional
+/// (at most one of control / objectLink / objectEmbed / movie).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Object {
     /// `w:dxaOrig` — the original width in twips.
     dxa_orig: Option<ST_TwipsMeasure>,
     /// `w:dyaOrig` — the original height in twips.
     dya_orig: Option<ST_TwipsMeasure>,
+    /// The optional DrawingML representation (`w:drawing`).
+    drawing: Option<drawingml::Drawing>,
     /// The object child (one of control / objectLink / objectEmbed / movie).
     child: Option<ObjectChild>,
 }
@@ -923,6 +931,16 @@ impl Object {
     /// The original height, if set.
     pub fn dya_orig(&self) -> Option<&ST_TwipsMeasure> {
         self.dya_orig.as_ref()
+    }
+
+    /// The DrawingML representation, if present.
+    pub fn drawing(&self) -> Option<&drawingml::Drawing> {
+        self.drawing.as_ref()
+    }
+
+    /// Set the DrawingML representation, or `None` to clear.
+    pub fn set_drawing(&mut self, v: Option<drawingml::Drawing>) {
+        self.drawing = v;
     }
 
     /// The object child, if present.
@@ -954,6 +972,7 @@ impl Object {
             .transpose()?;
 
         let mut child = None;
+        let mut drawing = None;
         let mut cursor = el.first_element_child();
         while let Some(c) = cursor {
             if c.namespace_name().as_deref() != Some(expected_ns) {
@@ -982,9 +1001,7 @@ impl Object {
                     child = Some(ObjectChild::Movie(ST_RelationshipId::parse(&rid)?));
                 }
                 "drawing" => {
-                    return Err(unsupported(
-                        "w:object/w:drawing (DrawingML) is not supported (yet)",
-                    ));
+                    drawing = Some(drawingml::Drawing::build(&c, expected_ns)?);
                 }
                 other => {
                     return Err(unsupported(format!(
@@ -997,6 +1014,7 @@ impl Object {
         Ok(Self {
             dxa_orig,
             dya_orig,
+            drawing,
             child,
         })
     }
@@ -1009,6 +1027,13 @@ impl Object {
         if let Some(v) = self.dya_orig.as_ref() {
             e.set_attribute("w:dyaOrig", Some(ns), Some(v.format()))
                 .expect("w:dyaOrig");
+        }
+        if let Some(d) = self.drawing.as_ref() {
+            let mut de = doc
+                .create_element("w:drawing", Some(ns.into()))
+                .expect("w:drawing");
+            d.append(&mut de, doc, ns);
+            e.append_child(de).expect("append w:drawing");
         }
         if let Some(child) = self.child.as_ref() {
             match child {
@@ -3160,6 +3185,18 @@ impl Run {
         Self {
             properties: None,
             content: vec![RunContent::Object(object.into())],
+        }
+    }
+
+    /// A DrawingML shape or picture (`w:drawing`).
+    ///
+    /// The [`crate::ooxml::drawingml::Drawing`] must already carry at
+    /// least one inline or anchored shape. See
+    /// [`crate::ooxml::drawingml::Drawing`] for the supported content (inline
+    pub fn drawing(drawing: drawingml::Drawing) -> Self {
+        Self {
+            properties: None,
+            content: vec![RunContent::Drawing(drawing)],
         }
     }
 
@@ -8311,6 +8348,12 @@ impl Run {
                     content.push(RunContent::LastRenderedPageBreak);
                     cursor = child.next_element_sibling();
                 }
+                "drawing" => {
+                    let next = child.next_element_sibling();
+                    let d = drawingml::Drawing::build(&child, expected_ns)?;
+                    content.push(RunContent::Drawing(d));
+                    cursor = next;
+                }
                 other => {
                     return Err(unsupported(format!(
                         "run content <{other}> is not supported (yet)"
@@ -8496,6 +8539,13 @@ impl Run {
                 }
                 RunContent::LastRenderedPageBreak => {
                     emit_empty_run_element("w:lastRenderedPageBreak", el, doc, ns);
+                }
+                RunContent::Drawing(d) => {
+                    let mut e = doc
+                        .create_element("w:drawing", Some(ns.into()))
+                        .expect("w:drawing");
+                    d.append(&mut e, doc, ns);
+                    el.append_child(e).expect("append w:drawing");
                 }
             }
         }
@@ -11536,14 +11586,92 @@ mod tests {
         assert!(ObjectUpdateMode::parse("").is_err());
     }
 
+    fn test_picture_fragment(cx: u64, cy: u64) -> crate::ooxml::drawingml::Fragment {
+        use crate::ooxml::drawingml;
+        drawingml::Fragment::new(format!(
+            "<dpct:pic \
+             xmlns:dpct=\"http://purl.oclc.org/ooxml/drawingml/picture\" \
+             xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\" \
+             xmlns:r=\"http://purl.oclc.org/ooxml/officeDocument/relationships\"> \
+             <dpct:nvPicPr> \
+             <a:cNvPr id=\"2\" name=\"pic\"/> <a:cNvPicPr/> </dpct:nvPicPr> \
+             <a:blipFill><a:blip r:embed=\"rId9\"/></a:blipFill> \
+             <a:spPr> <a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm> \
+             <a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom> </a:spPr> \
+             </dpct:pic>"
+        ))
+    }
+
     #[test]
-    fn object_drawing_not_supported() {
-        // A w:object containing w:drawing is not modelled (DrawingML); parsing
-        // must be rejected (either by schema validation or our explicit error).
-        let xml = r#"<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main" xmlns:r="http://purl.oclc.org/ooxml/officeDocument/relationships"><w:body><w:p><w:r><w:object><w:drawing/></w:object></w:r></w:p></w:body></w:document>"#;
-        // Parsing a w:object/w:drawing must be rejected (DrawingML not modelled).
+    fn run_drawing_inline_round_trip_strict() {
+        // A `w:drawing` wrapping a `wp:inline` picture (`dpct:pic`), built
+        // through the public API, round-tripped losslessly.
+        use crate::ooxml::drawingml;
+
+        let pic = test_picture_fragment(100, 100);
+        let graphic = drawingml::Graphic::new("http://purl.oclc.org/ooxml/drawingml/picture", pic);
+        let mut doc_pr = drawingml::NonVisualDrawingProps::new(1, "doc");
+        doc_pr.set_descr(Some("a pic"));
+        let inline = drawingml::Inline::new(100, 100, doc_pr, graphic);
+        let drawing = drawingml::Drawing::with_shape(drawingml::DrawingShape::Inline(inline));
+
+        let mut p = Paragraph::new();
+        p.push_run(Run::drawing(drawing));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+        assert!(xml.contains("<w:drawing"), "w:drawing missing: {xml}");
+        assert!(xml.contains("wp:inline"), "wp:inline missing: {xml}");
+        assert!(xml.contains("dpct:pic"), "dpct:pic missing: {xml}");
+        assert!(xml.contains(r#"r:embed="rId9""#), "r:embed missing: {xml}");
+        // The docPr metadata must be on the wp:docPr element.
+        assert!(xml.contains("wp:docPr"), "wp:docPr missing: {xml}");
+        assert!(xml.contains(r#"name="doc""#), "docPr name missing: {xml}");
+        assert!(
+            xml.contains(r#"descr="a pic""#),
+            "docPr descr missing: {xml}"
+        );
+
+        // Round-trip: re-parse (schema-validated) and compare the shape.
         super::super::with_large_stack(move || {
-            assert!(Document::from_xml(xml, ConformanceClass::Strict).is_err());
+            let doc2 = Document::from_xml(&xml, ConformanceClass::Strict)
+                .expect("strict round-trip of w:drawing");
+            assert_eq!(doc2, doc, "drawing round-trip mismatch");
+        });
+    }
+
+    #[test]
+    fn run_drawing_anchor_round_trip_strict() {
+        // An anchored (floating) shape with an explicit position and wrap.
+        use crate::ooxml::drawingml;
+
+        let pic = test_picture_fragment(200, 200);
+        let graphic = drawingml::Graphic::new("http://purl.oclc.org/ooxml/drawingml/picture", pic);
+        let doc_pr = drawingml::NonVisualDrawingProps::new(1, "anchor");
+        let mut anchor = drawingml::Anchor::new(200, 200, doc_pr, graphic);
+        anchor.set_behind_doc(true);
+        anchor.set_allow_overlap(true);
+
+        let drawing = drawingml::Drawing::with_shape(drawingml::DrawingShape::Anchor(anchor));
+        let mut p = Paragraph::new();
+        p.push_run(Run::drawing(drawing));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(p);
+        let xml = doc.to_xml();
+
+        assert!(xml.contains("wp:anchor"), "wp:anchor missing: {xml}");
+        assert!(xml.contains("positionH"), "positionH missing: {xml}");
+        assert!(xml.contains("positionV"), "positionV missing: {xml}");
+        assert!(xml.contains("wrapSquare"), "wrapSquare missing: {xml}");
+        assert!(
+            xml.contains(r#"behindDoc="1""#) || xml.contains(r#"behindDoc="true""#),
+            "behindDoc missing: {xml}"
+        );
+
+        super::super::with_large_stack(move || {
+            let doc2 = Document::from_xml(&xml, ConformanceClass::Strict)
+                .expect("strict round-trip of wp:anchor");
+            assert_eq!(doc2, doc, "anchor round-trip mismatch");
         });
     }
 
