@@ -26,7 +26,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::wordprocessingml::{Document, Styles};
+use crate::ooxml::wordprocessingml::{Document, Numbering, Styles};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -40,6 +40,9 @@ pub const WORD_DOCUMENT_PART_NAME: &str = "word/document.xml";
 /// The styles part name of a WordprocessingML package.
 pub const WORD_STYLES_PART_NAME: &str = "word/styles.xml";
 
+/// The numbering part name of a WordprocessingML package.
+pub const WORD_NUMBERING_PART_NAME: &str = "word/numbering.xml";
+
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
@@ -47,6 +50,10 @@ pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML styles part.
 pub const WORDPROCESSINGML_STYLES_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml";
+
+/// The media type of a WordprocessingML numbering part.
+pub const WORDPROCESSINGML_NUMBERING_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -65,6 +72,15 @@ pub const STYLES_RELATIONSHIP_TYPE: &str =
 /// The styles relationship type that names the styles part (transitional).
 pub const STYLES_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
+
+/// The numbering relationship type that names the numbering part (strict).
+pub const NUMBERING_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/numbering";
+
+/// The numbering relationship type that names the numbering part
+/// (transitional).
+pub const NUMBERING_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
 
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
@@ -86,6 +102,11 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the styles part from the main
     /// document part when writing.
     styles_rid: String,
+    /// The numbering part model (`word/numbering.xml`).
+    numbering: Numbering,
+    /// The relationship `Id` used to reference the numbering part from the main
+    /// document part when writing.
+    numbering_rid: String,
 }
 
 impl WordprocessingML {
@@ -98,6 +119,8 @@ impl WordprocessingML {
             main_document_rid: "rId1".into(),
             styles: Styles::with_conformance(conformance),
             styles_rid: "rId2".into(),
+            numbering: Numbering::with_conformance(conformance),
+            numbering_rid: "rId3".into(),
         }
     }
 
@@ -142,6 +165,16 @@ impl WordprocessingML {
         &mut self.styles
     }
 
+    /// The numbering part model (`word/numbering.xml`).
+    pub fn numbering(&self) -> &Numbering {
+        &self.numbering
+    }
+
+    /// The numbering part model, mutably.
+    pub fn numbering_mut(&mut self) -> &mut Numbering {
+        &mut self.numbering
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -162,6 +195,7 @@ impl WordprocessingML {
 
         let xml = self.document.to_xml();
         let styles_xml = self.styles.to_xml();
+        let numbering_xml = self.numbering.to_xml();
 
         let mut package = Package::new(base_uri)?;
 
@@ -172,6 +206,10 @@ impl WordprocessingML {
         );
         content_types.set_override(WORD_DOCUMENT_PART_NAME, WORDPROCESSINGML_MAIN_MEDIA_TYPE);
         content_types.set_override(WORD_STYLES_PART_NAME, WORDPROCESSINGML_STYLES_MEDIA_TYPE);
+        content_types.set_override(
+            WORD_NUMBERING_PART_NAME,
+            WORDPROCESSINGML_NUMBERING_MEDIA_TYPE,
+        );
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -181,6 +219,10 @@ impl WordprocessingML {
         let styles_relationship_type = match self.conformance {
             ConformanceClass::Strict => STYLES_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => STYLES_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let numbering_relationship_type = match self.conformance {
+            ConformanceClass::Strict => NUMBERING_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => NUMBERING_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -192,13 +234,20 @@ impl WordprocessingML {
         )?);
         package.replace_root_relationships(root);
 
-        // The styles part is referenced from the main document part through a
-        // `styles` relationship, written in `word/_rels/document.xml.rels`.
+        // The styles and numbering parts are referenced from the main document
+        // part through their relationships, written in
+        // `word/_rels/document.xml.rels`.
         let mut document_rels = Relationships::new(base_uri, WORD_DOCUMENT_PART_NAME)?;
         document_rels.insert(Relationship::new(
             self.styles_rid.clone(),
             styles_relationship_type,
             "styles.xml",
+            RelationshipMode::Internal,
+        )?);
+        document_rels.insert(Relationship::new(
+            self.numbering_rid.clone(),
+            numbering_relationship_type,
+            "numbering.xml",
             RelationshipMode::Internal,
         )?);
         package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
@@ -216,6 +265,13 @@ impl WordprocessingML {
             styles_xml,
         );
         package.insert_part(styles_part);
+
+        let numbering_part = Part::new(
+            WORD_NUMBERING_PART_NAME,
+            Some(WORDPROCESSINGML_NUMBERING_MEDIA_TYPE),
+            numbering_xml,
+        );
+        package.insert_part(numbering_part);
 
         Ok(package)
     }
@@ -238,12 +294,15 @@ impl WordprocessingML {
         let xml = part.text()?;
         let document = Document::from_xml(xml, conformance)?;
         let styles = Self::resolve_styles_part(package, conformance)?;
+        let numbering = Self::resolve_numbering_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
             main_document_rid: "rId1".into(),
             styles: styles.unwrap_or_default(),
             styles_rid: "rId2".into(),
+            numbering: numbering.unwrap_or_default(),
+            numbering_rid: "rId3".into(),
         })
     }
 
@@ -302,6 +361,38 @@ impl WordprocessingML {
         let xml = part.text()?;
         let styles = Styles::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(styles))
+    }
+
+    /// Resolve the numbering part of a WordprocessingML package, using the main
+    /// document part's `numbering` relationship to find its part name. The
+    /// numbering part is optional; returns `Ok(None)` if no `numbering`
+    /// relationship or part is present.
+    fn resolve_numbering_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<Numbering>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_numbering = |r: &Relationship| {
+            r.r#type() == NUMBERING_RELATIONSHIP_TYPE
+                || r.r#type() == NUMBERING_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(numbering_rel) = rels.iter().find(|r| is_numbering(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(numbering_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let numbering = Numbering::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(numbering))
     }
 }
 
@@ -466,5 +557,85 @@ mod tests {
         ));
         let doc = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
         assert_eq!(doc.styles().styles().len(), 0);
+    }
+
+    #[test]
+    fn numbering_part_round_trip_strict() {
+        use crate::ooxml::ST_DecimalNumber;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        doc.numbering_mut().push_abstract_num(
+            crate::ooxml::wordprocessingml::AbstractNum::with_id(
+                ST_DecimalNumber::parse("1").unwrap(),
+            ),
+        );
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_NUMBERING_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_NUMBERING_PART_NAME)
+                == Some(WORDPROCESSINGML_NUMBERING_MEDIA_TYPE)
+        );
+
+        let doc2 = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.numbering().abstract_nums().len(), 1);
+        assert_eq!(
+            doc2.numbering().abstract_nums()[0]
+                .abstract_num_id()
+                .map(|v| v.as_i64()),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn numbering_part_round_trip_transitional() {
+        use crate::ooxml::ST_DecimalNumber;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        doc.numbering_mut().push_abstract_num(
+            crate::ooxml::wordprocessingml::AbstractNum::with_id(
+                ST_DecimalNumber::parse("2").unwrap(),
+            ),
+        );
+
+        let package = doc.to_package(&base).unwrap();
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(doc2.numbering().abstract_nums().len(), 1);
+    }
+
+    #[test]
+    fn package_without_numbering_part_reads_empty_numbering() {
+        use crate::opc::{ContentTypes, Package, Relationships};
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut package = Package::new(&base).unwrap();
+        package.replace_content_types(ContentTypes::default());
+        let mut root = Relationships::new(&base, "").unwrap();
+        root.insert(
+            Relationship::new(
+                "rId1",
+                OFFICE_DOCUMENT_RELATIONSHIP_TYPE,
+                WORD_DOCUMENT_PART_NAME,
+                RelationshipMode::Internal,
+            )
+            .unwrap(),
+        );
+        package.replace_root_relationships(root);
+        let doc_xml =
+            crate::ooxml::wordprocessingml::Document::with_conformance(ConformanceClass::Strict)
+                .to_xml();
+        package.insert_part(Part::new(
+            WORD_DOCUMENT_PART_NAME,
+            Some(WORDPROCESSINGML_MAIN_MEDIA_TYPE),
+            doc_xml,
+        ));
+        let doc = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc.numbering().abstract_nums().len(), 0);
     }
 }

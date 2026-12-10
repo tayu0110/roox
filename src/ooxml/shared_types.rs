@@ -2337,6 +2337,98 @@ impl From<ST_TblStyleOverrideType> for String {
     }
 }
 
+/// The multi-level type of an abstract numbering definition (ECMA-376
+/// 18.18.96 `w_ST_MultiLevelType`, used by `w:multiLevelType`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_MultiLevelType {
+    /// `singleLevel` — a single-level list.
+    SingleLevel,
+    /// `multilevel` — a multi-level list.
+    MultiLevel,
+    /// `hybridMultilevel` — a hybrid multi-level list.
+    HybridMultiLevel,
+}
+
+impl ST_MultiLevelType {
+    /// Parse an `ST_MultiLevelType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_MultiLevelType::*;
+        Ok(match s.trim() {
+            "singleLevel" => SingleLevel,
+            "multilevel" => MultiLevel,
+            "hybridMultilevel" => HybridMultiLevel,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::SingleLevel => "singleLevel",
+            Self::MultiLevel => "multilevel",
+            Self::HybridMultiLevel => "hybridMultilevel",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_MultiLevelType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_MultiLevelType> for String {
+    fn from(v: ST_MultiLevelType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The suffix that follows the number in a numbering level
+/// (ECMA-376 18.18.104 `w_ST_LevelSuffix`, used by `w:suff`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_LevelSuffix {
+    /// `tab` — a tab character.
+    Tab,
+    /// `space` — a space character.
+    Space,
+    /// `nothing` — no character.
+    Nothing,
+}
+
+impl ST_LevelSuffix {
+    /// Parse an `ST_LevelSuffix` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_LevelSuffix::*;
+        Ok(match s.trim() {
+            "tab" => Tab,
+            "space" => Space,
+            "nothing" => Nothing,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Tab => "tab",
+            Self::Space => "space",
+            Self::Nothing => "nothing",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_LevelSuffix {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_LevelSuffix> for String {
+    fn from(v: ST_LevelSuffix) -> Self {
+        v.format().to_string()
+    }
+}
+
 literal_type!(
     /// Horizontal alignment: `left`, `center`, `right`, `inside`, or `outside`.
     ST_XAlign

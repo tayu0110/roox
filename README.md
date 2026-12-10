@@ -25,7 +25,15 @@ Implemented so far:
   with [`Style`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Style.html),
   [`DocDefaults`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.DocDefaults.html),
   and
-  [`LatentStyles`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.LatentStyles.html).
+  [`LatentStyles`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.LatentStyles.html);
+  the numbering part (`word/numbering.xml`) is modelled as
+  [`Numbering`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Numbering.html)
+  with
+  [`AbstractNum`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.AbstractNum.html),
+  [`Lvl`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Lvl.html),
+  [`Num`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Num.html),
+  and
+  [`NumPicBullet`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.NumPicBullet.html).
 - DrawingML (`w:drawing` content): the
   [Drawing](https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Drawing.html)
   model with `wp:inline` and `wp:anchor` shapes and pictures; unmodeled

@@ -80,13 +80,13 @@ use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
     ST_Border, ST_ChapterSep, ST_CombineBrackets, ST_DecimalNumber, ST_DocGrid, ST_Em,
     ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
-    ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber, ST_MeasurementOrPercent, ST_Merge,
-    ST_NumberFormat, ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder,
-    ST_PageOrientation, ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber,
-    ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleType, ST_TblLayoutType,
-    ST_TblStyleOverrideType, ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale,
-    ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun,
-    ST_VerticalJc,
+    ST_LevelSuffix, ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber,
+    ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
+    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
+    ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
+    ST_SignedTwipsMeasure, ST_String, ST_StyleType, ST_TblLayoutType, ST_TblStyleOverrideType,
+    ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure,
+    ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc,
 };
 use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, drawingml, validate_xml};
 
@@ -9284,6 +9284,1590 @@ fn w_val_long_hex(el: &XmlElement, expected_ns: &str) -> Result<ST_LongHexNumber
     Err(unsupported("w:rsid requires a w:val of w_ST_LongHexNumber"))
 }
 
+/// Read the required `w:val` of a `w_CT_DecimalNumber` element
+/// (an [`ST_DecimalNumber`]).
+fn w_val_decimal_number(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_DecimalNumber, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_DecimalNumber::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:val requires a w:val of w_ST_DecimalNumber"))
+}
+
+/// Append an optional `w_CT_DecimalNumber` element (attribute `w:val`) with
+/// the given qualified name.
+fn append_decimal_number_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_DecimalNumber>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w_CT_DecimalNumber");
+        let val = v.to_string();
+        e.set_attribute("w:val", Some(ns), Some(&val))
+            .expect("w:val");
+        el.append_child(e).expect("append w_CT_DecimalNumber");
+    }
+}
+
+/// Read the required `w:val` of a `w_CT_Jc` element (an [`ST_Jc`]).
+fn w_val_jc(el: &XmlElement, expected_ns: &str) -> Result<ST_Jc, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_Jc::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:jc requires a w:val of w_ST_Jc"))
+}
+
+/// Read the required `w:val` of a `w_CT_LevelSuffix` element
+/// (an [`ST_LevelSuffix`]).
+fn w_val_level_suffix(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_LevelSuffix, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_LevelSuffix::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:suff requires a w:val of w_ST_LevelSuffix"))
+}
+
+/// Read the required `w:val` of a `w_CT_MultiLevelType` element
+/// (an [`ST_MultiLevelType`]).
+fn w_val_multi_level_type(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_MultiLevelType, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_MultiLevelType::parse(&attr.value());
+        }
+    }
+    Err(unsupported(
+        "w:multiLevelType requires a w:val of w_ST_MultiLevelType",
+    ))
+}
+
+/// A WordprocessingML numbering part (`w:numbering` element,
+/// `word/numbering.xml`; ECMA-376 18.6.27).
+///
+/// The model mirrors `w_CT_Numbering`: zero or more picture-bullet
+/// definitions ([`NumPicBullet`] / `w:numPicBullet`), zero or more abstract
+/// numbering definitions ([`AbstractNum`] / `w:abstractNum`), zero or more
+/// concrete numbering definitions ([`Num`] / `w:num`), and an optional
+/// `w:numIdMacAtCleanup`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Numbering {
+    conformance: ConformanceClass,
+    num_pic_bullets: Vec<NumPicBullet>,
+    abstract_nums: Vec<AbstractNum>,
+    nums: Vec<Num>,
+    num_id_mac_at_cleanup: Option<ST_DecimalNumber>,
+}
+
+impl Default for Numbering {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            num_pic_bullets: Vec::new(),
+            abstract_nums: Vec::new(),
+            nums: Vec::new(),
+            num_id_mac_at_cleanup: None,
+        }
+    }
+}
+
+impl Numbering {
+    /// Create an empty numbering part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty numbering part targeting the given conformance class.
+    /// The conformance class selects the namespace used by
+    /// [`Numbering::to_xml`].
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this numbering part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The picture-bullet definitions (`w:numPicBullet*`), in declaration
+    /// order.
+    pub fn num_pic_bullets(&self) -> &[NumPicBullet] {
+        &self.num_pic_bullets
+    }
+
+    /// The picture-bullet definitions, as a mutable slice.
+    pub fn num_pic_bullets_mut(&mut self) -> &mut Vec<NumPicBullet> {
+        &mut self.num_pic_bullets
+    }
+
+    /// Append a picture-bullet definition.
+    pub fn push_num_pic_bullet(&mut self, v: NumPicBullet) {
+        self.num_pic_bullets.push(v);
+    }
+
+    /// The picture-bullet definition with the given
+    /// `w:numPicBulletId`, if any.
+    pub fn num_pic_bullet_by_id(&self, num_pic_bullet_id: i64) -> Option<&NumPicBullet> {
+        self.num_pic_bullets.iter().find(|npb| {
+            npb.num_pic_bullet_id()
+                .is_some_and(|v| v.as_i64() == num_pic_bullet_id)
+        })
+    }
+
+    /// The abstract numbering definitions (`w:abstractNum*`), in declaration
+    /// order.
+    pub fn abstract_nums(&self) -> &[AbstractNum] {
+        &self.abstract_nums
+    }
+
+    /// The abstract numbering definitions, as a mutable slice.
+    pub fn abstract_nums_mut(&mut self) -> &mut Vec<AbstractNum> {
+        &mut self.abstract_nums
+    }
+
+    /// Append an abstract numbering definition.
+    pub fn push_abstract_num(&mut self, v: AbstractNum) {
+        self.abstract_nums.push(v);
+    }
+
+    /// The abstract numbering definition with the given `w:abstractNumId`, if
+    /// any.
+    pub fn abstract_num_by_id(&self, abstract_num_id: i64) -> Option<&AbstractNum> {
+        self.abstract_nums.iter().find(|an| {
+            an.abstract_num_id()
+                .is_some_and(|v| v.as_i64() == abstract_num_id)
+        })
+    }
+
+    /// The concrete numbering definitions (`w:num*`), in declaration order.
+    pub fn nums(&self) -> &[Num] {
+        &self.nums
+    }
+
+    /// The concrete numbering definitions, as a mutable slice.
+    pub fn nums_mut(&mut self) -> &mut Vec<Num> {
+        &mut self.nums
+    }
+
+    /// Append a concrete numbering definition.
+    pub fn push_num(&mut self, v: Num) {
+        self.nums.push(v);
+    }
+
+    /// The concrete numbering definition with the given `w:numId`, if any.
+    pub fn num_by_id(&self, num_id: i64) -> Option<&Num> {
+        self.nums
+            .iter()
+            .find(|n| n.num_id().is_some_and(|v| v.as_i64() == num_id))
+    }
+
+    /// The `w:numIdMacAtCleanup` value, if present.
+    pub fn num_id_mac_at_cleanup(&self) -> Option<ST_DecimalNumber> {
+        self.num_id_mac_at_cleanup
+    }
+
+    /// Set `w:numIdMacAtCleanup`, or `None` to clear.
+    pub fn set_num_id_mac_at_cleanup(&mut self, v: Option<ST_DecimalNumber>) {
+        self.num_id_mac_at_cleanup = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML numbering part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(
+            PartName::WordprocessingMLNumberingDefinitions,
+            conformance,
+            xml,
+        )?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    ///
+    /// Useful when a caller has already validated the XML (for example, an OPC
+    /// package reader that validates while unpacking).
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "numbering" {
+            return Err(unsupported(format!(
+                "expected <numbering> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "numbering root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut num_pic_bullets = Vec::new();
+        let mut abstract_nums = Vec::new();
+        let mut nums = Vec::new();
+        let mut num_id_mac_at_cleanup = None;
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:numbering>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "numPicBullet" => {
+                    num_pic_bullets.push(NumPicBullet::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "abstractNum" => {
+                    abstract_nums.push(AbstractNum::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "num" => {
+                    nums.push(Num::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numIdMacAtCleanup" => {
+                    if num_id_mac_at_cleanup.is_some() {
+                        return Err(unsupported(
+                            "w:numbering may contain at most one w:numIdMacAtCleanup",
+                        ));
+                    }
+                    num_id_mac_at_cleanup = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "numbering child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            conformance,
+            num_pic_bullets,
+            abstract_nums,
+            nums,
+            num_id_mac_at_cleanup,
+        })
+    }
+
+    /// Serialize the numbering part to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class.
+    /// Definitions that are not set are omitted.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:numbering", Some(ns.into()))
+            .expect("w:numbering");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for npb in &self.num_pic_bullets {
+            let mut e = doc
+                .create_element("w:numPicBullet", Some(ns.into()))
+                .expect("w:numPicBullet");
+            NumPicBullet::append(npb, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:numPicBullet");
+        }
+        for an in &self.abstract_nums {
+            let mut e = doc
+                .create_element("w:abstractNum", Some(ns.into()))
+                .expect("w:abstractNum");
+            AbstractNum::append(an, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:abstractNum");
+        }
+        for n in &self.nums {
+            let mut e = doc.create_element("w:num", Some(ns.into())).expect("w:num");
+            Num::append(n, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:num");
+        }
+        if let Some(v) = self.num_id_mac_at_cleanup {
+            append_decimal_number_el(&doc, "w:numIdMacAtCleanup", Some(v), &mut root, ns);
+        }
+        doc.append_child(root).expect("append w:numbering");
+        doc.to_string()
+    }
+}
+
+/// An abstract numbering definition (`w_CT_AbstractNum`): one
+/// `w:abstractNum` element of the numbering part.
+///
+/// Defines the number format, level text, and other properties of each level
+/// of a multi-level list, independent of any concrete list instance.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AbstractNum {
+    /// `w:abstractNumId` — the abstract numbering identifier (required).
+    abstract_num_id: Option<ST_DecimalNumber>,
+    /// `w:nsid` — the namespace ID of the numbering (a hex value).
+    nsid: Option<ST_LongHexNumber>,
+    /// `w:multiLevelType` — the multi-level type of this definition.
+    multi_level_type: Option<ST_MultiLevelType>,
+    /// `w:tmpl` — the template the numbering is based on.
+    tmpl: Option<ST_LongHexNumber>,
+    /// `w:name` — the display name of the numbering.
+    name: Option<ST_String>,
+    /// `w:styleLink` — the style link for the numbering.
+    style_link: Option<ST_String>,
+    /// `w:numStyleLink` — the numbering style link for the numbering.
+    num_style_link: Option<ST_String>,
+    /// `w:lvl*` — the level definitions of this abstract numbering.
+    lvl: Vec<Lvl>,
+}
+
+impl AbstractNum {
+    /// Create an empty abstract numbering definition (no
+    /// `w:abstractNumId`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create an abstract numbering definition with the given
+    /// `w:abstractNumId`.
+    pub fn with_id(abstract_num_id: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            abstract_num_id: Some(abstract_num_id.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The abstract numbering identifier (`w:abstractNumId`).
+    pub fn abstract_num_id(&self) -> Option<ST_DecimalNumber> {
+        self.abstract_num_id
+    }
+
+    /// Set the abstract numbering identifier, or `None` to clear.
+    pub fn set_abstract_num_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.abstract_num_id = v;
+    }
+
+    /// The namespace ID (`w:nsid`), if set.
+    pub fn nsid(&self) -> Option<&ST_LongHexNumber> {
+        self.nsid.as_ref()
+    }
+
+    /// Set the namespace ID, or `None` to clear.
+    pub fn set_nsid(&mut self, v: Option<ST_LongHexNumber>) {
+        self.nsid = v;
+    }
+
+    /// The multi-level type (`w:multiLevelType`), if set.
+    pub fn multi_level_type(&self) -> Option<ST_MultiLevelType> {
+        self.multi_level_type
+    }
+
+    /// Set the multi-level type, or `None` to clear.
+    pub fn set_multi_level_type(&mut self, v: Option<ST_MultiLevelType>) {
+        self.multi_level_type = v;
+    }
+
+    /// The template (`w:tmpl`), if set.
+    pub fn tmpl(&self) -> Option<&ST_LongHexNumber> {
+        self.tmpl.as_ref()
+    }
+
+    /// Set the template, or `None` to clear.
+    pub fn set_tmpl(&mut self, v: Option<ST_LongHexNumber>) {
+        self.tmpl = v;
+    }
+
+    /// The display name (`w:name`), if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the display name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<ST_String>) {
+        self.name = v;
+    }
+
+    /// The style link (`w:styleLink`), if set.
+    pub fn style_link(&self) -> Option<&ST_String> {
+        self.style_link.as_ref()
+    }
+
+    /// Set the style link, or `None` to clear.
+    pub fn set_style_link(&mut self, v: Option<ST_String>) {
+        self.style_link = v;
+    }
+
+    /// The numbering style link (`w:numStyleLink`), if set.
+    pub fn num_style_link(&self) -> Option<&ST_String> {
+        self.num_style_link.as_ref()
+    }
+
+    /// Set the numbering style link, or `None` to clear.
+    pub fn set_num_style_link(&mut self, v: Option<ST_String>) {
+        self.num_style_link = v;
+    }
+
+    /// The level definitions (`w:lvl*`), in declaration order.
+    pub fn lvl(&self) -> &[Lvl] {
+        &self.lvl
+    }
+
+    /// The level definitions, as a mutable slice.
+    pub fn lvl_mut(&mut self) -> &mut Vec<Lvl> {
+        &mut self.lvl
+    }
+
+    /// Append a level definition.
+    pub fn push_lvl(&mut self, v: Lvl) {
+        self.lvl.push(v);
+    }
+
+    /// The level definition for the given `w:ilvl`, if any.
+    pub fn lvl_by_ilvl(&self, ilvl: i64) -> Option<&Lvl> {
+        self.lvl
+            .iter()
+            .find(|l| l.ilvl().is_some_and(|v| v.as_i64() == ilvl))
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "abstractNum" {
+            return Err(unsupported(format!(
+                "expected <abstractNum> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let abstract_num_id = optional_w_attr(el, expected_ns, "abstractNumId")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut nsid = None;
+        let mut multi_level_type = None;
+        let mut tmpl = None;
+        let mut name = None;
+        let mut style_link = None;
+        let mut num_style_link = None;
+        let mut lvl = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:abstractNum>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "nsid" => {
+                    nsid = Some(w_val_long_hex(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "multiLevelType" => {
+                    multi_level_type = Some(w_val_multi_level_type(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tmpl" => {
+                    tmpl = Some(w_val_long_hex(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "name" => {
+                    name = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "styleLink" => {
+                    style_link = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numStyleLink" => {
+                    num_style_link = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvl" => {
+                    lvl.push(Lvl::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "abstractNum child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            abstract_num_id,
+            nsid,
+            multi_level_type,
+            tmpl,
+            name,
+            style_link,
+            num_style_link,
+            lvl,
+        })
+    }
+
+    fn append(an: &AbstractNum, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = an.abstract_num_id {
+            el.set_attribute("w:abstractNumId", Some(ns), Some(&v.to_string()))
+                .expect("w:abstractNumId");
+        }
+        if let Some(v) = &an.nsid {
+            let mut e = doc
+                .create_element("w:nsid", Some(ns.into()))
+                .expect("w:nsid");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:nsid val");
+            el.append_child(e).expect("append w:nsid");
+        }
+        if let Some(v) = an.multi_level_type {
+            let mut e = doc
+                .create_element("w:multiLevelType", Some(ns.into()))
+                .expect("w:multiLevelType");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:multiLevelType");
+        }
+        if let Some(v) = &an.tmpl {
+            let mut e = doc
+                .create_element("w:tmpl", Some(ns.into()))
+                .expect("w:tmpl");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:tmpl val");
+            el.append_child(e).expect("append w:tmpl");
+        }
+        append_w_ct_string_el(doc, "w:name", an.name.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:styleLink", an.style_link.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:numStyleLink", an.num_style_link.as_ref(), el, ns);
+        for l in &an.lvl {
+            let mut e = doc.create_element("w:lvl", Some(ns.into())).expect("w:lvl");
+            Lvl::append(l, &mut e, doc, ns);
+            el.append_child(e).expect("append w:lvl");
+        }
+    }
+}
+
+/// A level definition (`w_CT_Lvl`): one `w:lvl` element of an abstract
+/// numbering or a numbering-level override.
+///
+/// Defines the number format, level text, and other properties of a single
+/// level of a list.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Lvl {
+    /// `w:ilvl` — the level index (0-8) (required).
+    ilvl: Option<ST_DecimalNumber>,
+    /// `w:tplc` — the template ID of this level.
+    tplc: Option<ST_LongHexNumber>,
+    /// `w:tentative` — this level is tentative.
+    tentative: Option<ST_OnOff>,
+    /// `w:start` — the starting number of this level.
+    start: Option<ST_DecimalNumber>,
+    /// `w:numFmt` — the number format of this level.
+    num_fmt: Option<NumFmt>,
+    /// `w:lvlRestart` — the level at which this level restarts.
+    lvl_restart: Option<ST_DecimalNumber>,
+    /// `w:pStyle` — the paragraph style for this level.
+    p_style: Option<ST_String>,
+    /// `w:isLgl` — the number is displayed as legal (e.g. `1` not `one`).
+    is_lgl: Option<ST_OnOff>,
+    /// `w:suff` — the suffix after the number (tab, space, nothing).
+    suff: Option<ST_LevelSuffix>,
+    /// `w:lvlText` — the level text (the number format pattern).
+    lvl_text: Option<LevelText>,
+    /// `w:lvlPicBulletId` — the picture bullet for this level.
+    lvl_pic_bullet_id: Option<ST_DecimalNumber>,
+    /// `w:legacy` — the legacy numbering properties (transitional only).
+    legacy: Option<LvlLegacy>,
+    /// `w:lvlJc` — the alignment of the level.
+    lvl_jc: Option<ST_Jc>,
+    /// `w:pPr` — the paragraph properties of this level.
+    p_pr: Option<ParagraphProperties>,
+    /// `w:rPr` — the run properties of this level.
+    r_pr: Option<RunProperties>,
+}
+
+impl Lvl {
+    /// Create an empty level definition (no `w:ilvl`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a level definition with the given `w:ilvl`.
+    pub fn with_ilvl(ilvl: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            ilvl: Some(ilvl.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The level index (`w:ilvl`).
+    pub fn ilvl(&self) -> Option<ST_DecimalNumber> {
+        self.ilvl
+    }
+
+    /// Set the level index, or `None` to clear.
+    pub fn set_ilvl(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ilvl = v;
+    }
+
+    /// The template ID (`w:tplc`), if set.
+    pub fn tplc(&self) -> Option<&ST_LongHexNumber> {
+        self.tplc.as_ref()
+    }
+
+    /// Set the template ID, or `None` to clear.
+    pub fn set_tplc(&mut self, v: Option<ST_LongHexNumber>) {
+        self.tplc = v;
+    }
+
+    /// `w:tentative`, if set.
+    pub fn tentative(&self) -> Option<bool> {
+        self.tentative.map(|v| v.as_bool())
+    }
+
+    /// Set `w:tentative`, or `None` to clear.
+    pub fn set_tentative(&mut self, v: Option<bool>) {
+        self.tentative = v.map(ST_OnOff::from);
+    }
+
+    /// The starting number (`w:start`), if set.
+    pub fn start(&self) -> Option<ST_DecimalNumber> {
+        self.start
+    }
+
+    /// Set the starting number, or `None` to clear.
+    pub fn set_start(&mut self, v: Option<ST_DecimalNumber>) {
+        self.start = v;
+    }
+
+    /// The number format (`w:numFmt`), if set.
+    pub fn num_fmt(&self) -> Option<&NumFmt> {
+        self.num_fmt.as_ref()
+    }
+
+    /// Set the number format, or `None` to clear.
+    pub fn set_num_fmt(&mut self, v: Option<NumFmt>) {
+        self.num_fmt = v;
+    }
+
+    /// The restart level (`w:lvlRestart`), if set.
+    pub fn lvl_restart(&self) -> Option<ST_DecimalNumber> {
+        self.lvl_restart
+    }
+
+    /// Set the restart level, or `None` to clear.
+    pub fn set_lvl_restart(&mut self, v: Option<ST_DecimalNumber>) {
+        self.lvl_restart = v;
+    }
+
+    /// The paragraph style for this level (`w:pStyle`), if set.
+    pub fn p_style(&self) -> Option<&ST_String> {
+        self.p_style.as_ref()
+    }
+
+    /// Set the paragraph style, or `None` to clear.
+    pub fn set_p_style(&mut self, v: Option<ST_String>) {
+        self.p_style = v;
+    }
+
+    /// `w:isLgl`, if set.
+    pub fn is_lgl(&self) -> Option<bool> {
+        self.is_lgl.map(|v| v.as_bool())
+    }
+
+    /// Set `w:isLgl`, or `None` to clear.
+    pub fn set_is_lgl(&mut self, v: Option<bool>) {
+        self.is_lgl = v.map(ST_OnOff::from);
+    }
+
+    /// The suffix after the number (`w:suff`), if set.
+    pub fn suff(&self) -> Option<ST_LevelSuffix> {
+        self.suff
+    }
+
+    /// Set the suffix, or `None` to clear.
+    pub fn set_suff(&mut self, v: Option<ST_LevelSuffix>) {
+        self.suff = v;
+    }
+
+    /// The level text (`w:lvlText`), if set.
+    pub fn lvl_text(&self) -> Option<&LevelText> {
+        self.lvl_text.as_ref()
+    }
+
+    /// Set the level text, or `None` to clear.
+    pub fn set_lvl_text(&mut self, v: Option<LevelText>) {
+        self.lvl_text = v;
+    }
+
+    /// The picture bullet ID (`w:lvlPicBulletId`), if set.
+    pub fn lvl_pic_bullet_id(&self) -> Option<ST_DecimalNumber> {
+        self.lvl_pic_bullet_id
+    }
+
+    /// Set the picture bullet ID, or `None` to clear.
+    pub fn set_lvl_pic_bullet_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.lvl_pic_bullet_id = v;
+    }
+
+    /// The legacy numbering properties (`w:legacy`, transitional only), if
+    /// set.
+    pub fn legacy(&self) -> Option<&LvlLegacy> {
+        self.legacy.as_ref()
+    }
+
+    /// Set the legacy numbering properties, or `None` to clear.
+    pub fn set_legacy(&mut self, v: Option<LvlLegacy>) {
+        self.legacy = v;
+    }
+
+    /// The alignment of the level (`w:lvlJc`), if set.
+    pub fn lvl_jc(&self) -> Option<ST_Jc> {
+        self.lvl_jc
+    }
+
+    /// Set the alignment, or `None` to clear.
+    pub fn set_lvl_jc(&mut self, v: Option<ST_Jc>) {
+        self.lvl_jc = v;
+    }
+
+    /// The paragraph properties (`w:pPr`), if set.
+    pub fn p_pr(&self) -> Option<&ParagraphProperties> {
+        self.p_pr.as_ref()
+    }
+
+    /// Set the paragraph properties, or `None` to clear.
+    pub fn set_p_pr(&mut self, v: Option<ParagraphProperties>) {
+        self.p_pr = v;
+    }
+
+    /// The run properties (`w:rPr`), if set.
+    pub fn r_pr(&self) -> Option<&RunProperties> {
+        self.r_pr.as_ref()
+    }
+
+    /// Set the run properties, or `None` to clear.
+    pub fn set_r_pr(&mut self, v: Option<RunProperties>) {
+        self.r_pr = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "lvl" {
+            return Err(unsupported(format!(
+                "expected <lvl> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let ilvl = optional_w_attr(el, expected_ns, "ilvl")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let tplc = optional_w_attr(el, expected_ns, "tplc")
+            .map(|v| ST_LongHexNumber::parse(&v))
+            .transpose()?;
+        let tentative = optional_w_attr(el, expected_ns, "tentative")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let mut start = None;
+        let mut num_fmt = None;
+        let mut lvl_restart = None;
+        let mut p_style = None;
+        let mut is_lgl = None;
+        let mut suff = None;
+        let mut lvl_text = None;
+        let mut lvl_pic_bullet_id = None;
+        let mut legacy = None;
+        let mut lvl_jc = None;
+        let mut p_pr = None;
+        let mut r_pr = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:lvl>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "start" => {
+                    start = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numFmt" => {
+                    num_fmt = Some(NumFmt::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlRestart" => {
+                    lvl_restart = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pStyle" => {
+                    p_style = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "isLgl" => {
+                    is_lgl = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suff" => {
+                    suff = Some(w_val_level_suffix(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlText" => {
+                    lvl_text = Some(LevelText::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlPicBulletId" => {
+                    lvl_pic_bullet_id = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "legacy" => {
+                    legacy = Some(LvlLegacy::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlJc" => {
+                    lvl_jc = Some(w_val_jc(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pPr" => {
+                    if p_pr.is_some() {
+                        return Err(unsupported("w:lvl may contain at most one w:pPr"));
+                    }
+                    p_pr = Some(ParagraphProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rPr" => {
+                    if r_pr.is_some() {
+                        return Err(unsupported("w:lvl may contain at most one w:rPr"));
+                    }
+                    r_pr = Some(RunProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "lvl child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            ilvl,
+            tplc,
+            tentative,
+            start,
+            num_fmt,
+            lvl_restart,
+            p_style,
+            is_lgl,
+            suff,
+            lvl_text,
+            lvl_pic_bullet_id,
+            legacy,
+            lvl_jc,
+            p_pr,
+            r_pr,
+        })
+    }
+
+    fn append(l: &Lvl, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = l.ilvl {
+            el.set_attribute("w:ilvl", Some(ns), Some(&v.to_string()))
+                .expect("w:ilvl");
+        }
+        if let Some(v) = &l.tplc {
+            el.set_attribute("w:tplc", Some(ns), Some(&v.to_string()))
+                .expect("w:tplc");
+        }
+        set_optional_onoff(el, ns, "w:tentative", l.tentative);
+        append_decimal_number_el(doc, "w:start", l.start, el, ns);
+        if let Some(v) = &l.num_fmt {
+            let mut e = doc
+                .create_element("w:numFmt", Some(ns.into()))
+                .expect("w:numFmt");
+            NumFmt::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:numFmt");
+        }
+        append_decimal_number_el(doc, "w:lvlRestart", l.lvl_restart, el, ns);
+        append_w_ct_string_el(doc, "w:pStyle", l.p_style.as_ref(), el, ns);
+        append_style_flag_el(doc, "w:isLgl", l.is_lgl, el, ns);
+        if let Some(v) = l.suff {
+            let mut e = doc
+                .create_element("w:suff", Some(ns.into()))
+                .expect("w:suff");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:suff");
+        }
+        if let Some(v) = &l.lvl_text {
+            let mut e = doc
+                .create_element("w:lvlText", Some(ns.into()))
+                .expect("w:lvlText");
+            LevelText::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:lvlText");
+        }
+        append_decimal_number_el(doc, "w:lvlPicBulletId", l.lvl_pic_bullet_id, el, ns);
+        if let Some(v) = &l.legacy {
+            let mut e = doc
+                .create_element("w:legacy", Some(ns.into()))
+                .expect("w:legacy");
+            LvlLegacy::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:legacy");
+        }
+        if let Some(v) = l.lvl_jc {
+            let mut e = doc
+                .create_element("w:lvlJc", Some(ns.into()))
+                .expect("w:lvlJc");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:lvlJc");
+        }
+        if let Some(v) = &l.p_pr {
+            let mut e = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:pPr");
+        }
+        if let Some(v) = &l.r_pr {
+            let mut e = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:rPr");
+        }
+    }
+}
+
+/// A number format (`w_CT_NumFmt`): the `w:numFmt` element of a level
+/// definition, specifying the format of the level number.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NumFmt {
+    /// `w:val` — the number format.
+    val: Option<ST_NumberFormat>,
+    /// `w:format` — the format string (custom format).
+    format: Option<ST_String>,
+}
+
+impl NumFmt {
+    /// Create an empty number format.
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a number format with the given [`ST_NumberFormat`].
+    pub fn with_val(val: impl Into<ST_NumberFormat>) -> Self {
+        Self {
+            val: Some(val.into()),
+            format: None,
+        }
+    }
+
+    /// The number format (`w:val`).
+    pub fn val(&self) -> Option<&ST_NumberFormat> {
+        self.val.as_ref()
+    }
+
+    /// Set the number format, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<ST_NumberFormat>) {
+        self.val = v;
+    }
+
+    /// The format string (`w:format`), if set.
+    pub fn format(&self) -> Option<&ST_String> {
+        self.format.as_ref()
+    }
+
+    /// Set the format string, or `None` to clear.
+    pub fn set_format(&mut self, v: Option<ST_String>) {
+        self.format = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "numFmt" {
+            return Err(unsupported(format!(
+                "expected <numFmt> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let val = optional_w_attr(el, expected_ns, "val").map(ST_NumberFormat::new);
+        let format = optional_w_attr(el, expected_ns, "format").map(ST_String::new);
+        Ok(Self { val, format })
+    }
+
+    fn append(f: &NumFmt, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &f.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = &f.format {
+            el.set_attribute("w:format", Some(ns), Some(v.format()))
+                .expect("w:format");
+        }
+    }
+}
+
+/// A level text (`w_CT_LevelText`): the `w:lvlText` element of a level
+/// definition, specifying the text (pattern) that precedes the number.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LevelText {
+    /// `w:val` — the level text pattern.
+    val: Option<ST_String>,
+    /// `w:null` — the level text is null (the number is not displayed).
+    null: Option<ST_OnOff>,
+}
+
+impl LevelText {
+    /// Create an empty level text.
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a level text with the given pattern.
+    pub fn with_val(val: impl Into<ST_String>) -> Self {
+        Self {
+            val: Some(val.into()),
+            null: None,
+        }
+    }
+
+    /// The level text pattern (`w:val`).
+    pub fn val(&self) -> Option<&ST_String> {
+        self.val.as_ref()
+    }
+
+    /// Set the level text pattern, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<ST_String>) {
+        self.val = v;
+    }
+
+    /// `w:null`, if set.
+    pub fn null(&self) -> Option<bool> {
+        self.null.map(|v| v.as_bool())
+    }
+
+    /// Set `w:null`, or `None` to clear.
+    pub fn set_null(&mut self, v: Option<bool>) {
+        self.null = v.map(ST_OnOff::from);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "lvlText" {
+            return Err(unsupported(format!(
+                "expected <lvlText> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let val = optional_w_attr(el, expected_ns, "val").map(ST_String::new);
+        let null = optional_w_attr(el, expected_ns, "null")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self { val, null })
+    }
+
+    fn append(t: &LevelText, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &t.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = t.null {
+            el.set_attribute("w:null", Some(ns), Some(v.format()))
+                .expect("w:null");
+        }
+    }
+}
+
+/// The legacy numbering properties of a level definition
+/// (`w_CT_LvlLegacy`): the `w:legacy` element of a level (transitional
+/// conformance only).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LvlLegacy {
+    /// `w:legacy` — the legacy numbering is enabled.
+    legacy: Option<ST_OnOff>,
+    /// `w:legacySpace` — the legacy spacing after the number.
+    legacy_space: Option<ST_TwipsMeasure>,
+    /// `w:legacyIndent` — the legacy indentation of the number.
+    legacy_indent: Option<ST_SignedTwipsMeasure>,
+}
+
+impl LvlLegacy {
+    /// Create empty legacy numbering properties.
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// `w:legacy`, if set.
+    pub fn legacy(&self) -> Option<bool> {
+        self.legacy.map(|v| v.as_bool())
+    }
+
+    /// Set `w:legacy`, or `None` to clear.
+    pub fn set_legacy(&mut self, v: Option<bool>) {
+        self.legacy = v.map(ST_OnOff::from);
+    }
+
+    /// The legacy spacing (`w:legacySpace`), if set.
+    pub fn legacy_space(&self) -> Option<&ST_TwipsMeasure> {
+        self.legacy_space.as_ref()
+    }
+
+    /// Set the legacy spacing, or `None` to clear.
+    pub fn set_legacy_space(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.legacy_space = v;
+    }
+
+    /// The legacy indentation (`w:legacyIndent`), if set.
+    pub fn legacy_indent(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.legacy_indent.as_ref()
+    }
+
+    /// Set the legacy indentation, or `None` to clear.
+    pub fn set_legacy_indent(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.legacy_indent = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "legacy" {
+            return Err(unsupported(format!(
+                "expected <legacy> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let legacy = optional_w_attr(el, expected_ns, "legacy")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let legacy_space = optional_w_attr(el, expected_ns, "legacySpace")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let legacy_indent = optional_w_attr(el, expected_ns, "legacyIndent")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            legacy,
+            legacy_space,
+            legacy_indent,
+        })
+    }
+
+    fn append(l: &LvlLegacy, el: &mut XmlElement, ns: &str) {
+        set_optional_onoff(el, ns, "w:legacy", l.legacy);
+        if let Some(v) = &l.legacy_space {
+            el.set_attribute("w:legacySpace", Some(ns), Some(v.format()))
+                .expect("w:legacySpace");
+        }
+        if let Some(v) = &l.legacy_indent {
+            el.set_attribute("w:legacyIndent", Some(ns), Some(v.format()))
+                .expect("w:legacyIndent");
+        }
+    }
+}
+
+/// A numbering-level override (`w_CT_NumLvl`): one `w:lvlOverride` element
+/// of a concrete numbering definition, overriding a single level of the
+/// referenced abstract numbering.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NumLvl {
+    /// `w:ilvl` — the level index being overridden (required).
+    ilvl: Option<ST_DecimalNumber>,
+    /// `w:startOverride` — the starting number override for this level.
+    start_override: Option<ST_DecimalNumber>,
+    /// `w:lvl` — the full level definition override, if present.
+    lvl: Option<Lvl>,
+}
+
+impl NumLvl {
+    /// Create an empty numbering-level override (no `w:ilvl`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a numbering-level override for the given `w:ilvl`.
+    pub fn with_ilvl(ilvl: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            ilvl: Some(ilvl.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The level index being overridden (`w:ilvl`).
+    pub fn ilvl(&self) -> Option<ST_DecimalNumber> {
+        self.ilvl
+    }
+
+    /// Set the level index, or `None` to clear.
+    pub fn set_ilvl(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ilvl = v;
+    }
+
+    /// The starting number override (`w:startOverride`), if set.
+    pub fn start_override(&self) -> Option<ST_DecimalNumber> {
+        self.start_override
+    }
+
+    /// Set the starting number override, or `None` to clear.
+    pub fn set_start_override(&mut self, v: Option<ST_DecimalNumber>) {
+        self.start_override = v;
+    }
+
+    /// The full level definition override (`w:lvl`), if set.
+    pub fn lvl(&self) -> Option<&Lvl> {
+        self.lvl.as_ref()
+    }
+
+    /// Set the level definition override, or `None` to clear.
+    pub fn set_lvl(&mut self, v: Option<Lvl>) {
+        self.lvl = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "lvlOverride" {
+            return Err(unsupported(format!(
+                "expected <lvlOverride> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let ilvl = optional_w_attr(el, expected_ns, "ilvl")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut start_override = None;
+        let mut lvl = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:lvlOverride>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "startOverride" => {
+                    start_override = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvl" => {
+                    if lvl.is_some() {
+                        return Err(unsupported("w:lvlOverride may contain at most one w:lvl"));
+                    }
+                    lvl = Some(Lvl::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "lvlOverride child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            ilvl,
+            start_override,
+            lvl,
+        })
+    }
+
+    fn append(nl: &NumLvl, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = nl.ilvl {
+            el.set_attribute("w:ilvl", Some(ns), Some(&v.to_string()))
+                .expect("w:ilvl");
+        }
+        append_decimal_number_el(doc, "w:startOverride", nl.start_override, el, ns);
+        if let Some(v) = &nl.lvl {
+            let mut e = doc.create_element("w:lvl", Some(ns.into())).expect("w:lvl");
+            Lvl::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:lvl");
+        }
+    }
+}
+
+/// A concrete numbering definition (`w_CT_Num`): one `w:num` element of the
+/// numbering part, referencing an abstract numbering definition and optionally
+/// overriding individual levels.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Num {
+    /// `w:numId` — the numbering identifier (required).
+    num_id: Option<ST_DecimalNumber>,
+    /// `w:abstractNumId` — the referenced abstract numbering (required).
+    abstract_num_id: Option<ST_DecimalNumber>,
+    /// `w:lvlOverride*` — the level overrides of this numbering.
+    lvl_override: Vec<NumLvl>,
+}
+
+impl Num {
+    /// Create an empty concrete numbering definition (no `w:numId`; not valid
+    /// alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a concrete numbering definition with the given `w:numId`.
+    pub fn with_id(num_id: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            num_id: Some(num_id.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The numbering identifier (`w:numId`).
+    pub fn num_id(&self) -> Option<ST_DecimalNumber> {
+        self.num_id
+    }
+
+    /// Set the numbering identifier, or `None` to clear.
+    pub fn set_num_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.num_id = v;
+    }
+
+    /// The referenced abstract numbering (`w:abstractNumId`).
+    pub fn abstract_num_id(&self) -> Option<ST_DecimalNumber> {
+        self.abstract_num_id
+    }
+
+    /// Set the referenced abstract numbering, or `None` to clear.
+    pub fn set_abstract_num_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.abstract_num_id = v;
+    }
+
+    /// The level overrides (`w:lvlOverride*`), in declaration order.
+    pub fn lvl_override(&self) -> &[NumLvl] {
+        &self.lvl_override
+    }
+
+    /// The level overrides, as a mutable slice.
+    pub fn lvl_override_mut(&mut self) -> &mut Vec<NumLvl> {
+        &mut self.lvl_override
+    }
+
+    /// Append a level override.
+    pub fn push_lvl_override(&mut self, v: NumLvl) {
+        self.lvl_override.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "num" {
+            return Err(unsupported(format!(
+                "expected <num> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let num_id = optional_w_attr(el, expected_ns, "numId")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut abstract_num_id = None;
+        let mut lvl_override = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:num>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "abstractNumId" => {
+                    if abstract_num_id.is_some() {
+                        return Err(unsupported("w:num may contain at most one w:abstractNumId"));
+                    }
+                    abstract_num_id = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlOverride" => {
+                    lvl_override.push(NumLvl::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "num child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            num_id,
+            abstract_num_id,
+            lvl_override,
+        })
+    }
+
+    fn append(n: &Num, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = n.num_id {
+            el.set_attribute("w:numId", Some(ns), Some(&v.to_string()))
+                .expect("w:numId");
+        }
+        append_decimal_number_el(doc, "w:abstractNumId", n.abstract_num_id, el, ns);
+        for nl in &n.lvl_override {
+            let mut e = doc
+                .create_element("w:lvlOverride", Some(ns.into()))
+                .expect("w:lvlOverride");
+            NumLvl::append(nl, &mut e, doc, ns);
+            el.append_child(e).expect("append w:lvlOverride");
+        }
+    }
+}
+
+/// A picture-bullet definition (`w_CT_NumPicBullet`): one `w:numPicBullet`
+/// element of the numbering part, defining a picture bullet that a level can
+/// reference.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NumPicBullet {
+    /// `w:numPicBulletId` — the picture-bullet identifier (required).
+    num_pic_bullet_id: Option<ST_DecimalNumber>,
+    /// The picture (DrawingML drawing) used as the bullet.
+    drawing: Option<drawingml::Drawing>,
+}
+
+impl NumPicBullet {
+    /// Create an empty picture-bullet definition (no
+    /// `w:numPicBulletId`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a picture-bullet definition with the given
+    /// `w:numPicBulletId`.
+    pub fn with_id(num_pic_bullet_id: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            num_pic_bullet_id: Some(num_pic_bullet_id.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The picture-bullet identifier (`w:numPicBulletId`).
+    pub fn num_pic_bullet_id(&self) -> Option<ST_DecimalNumber> {
+        self.num_pic_bullet_id
+    }
+
+    /// Set the picture-bullet identifier, or `None` to clear.
+    pub fn set_num_pic_bullet_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.num_pic_bullet_id = v;
+    }
+
+    /// The picture used as the bullet, if set.
+    pub fn drawing(&self) -> Option<&drawingml::Drawing> {
+        self.drawing.as_ref()
+    }
+
+    /// Set the picture, or `None` to clear.
+    pub fn set_drawing(&mut self, v: Option<drawingml::Drawing>) {
+        self.drawing = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "numPicBullet" {
+            return Err(unsupported(format!(
+                "expected <numPicBullet> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let num_pic_bullet_id = optional_w_attr(el, expected_ns, "numPicBulletId")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut drawing = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:numPicBullet>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "drawing" => {
+                    if drawing.is_some() {
+                        return Err(unsupported(
+                            "w:numPicBullet may contain at most one w:drawing",
+                        ));
+                    }
+                    drawing = Some(drawingml::Drawing::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pict" => {
+                    return Err(unsupported(
+                        "w:pict (VML picture) in w:numPicBullet is not supported (yet)",
+                    ));
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "numPicBullet child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            num_pic_bullet_id,
+            drawing,
+        })
+    }
+
+    fn append(npb: &NumPicBullet, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = npb.num_pic_bullet_id {
+            el.set_attribute("w:numPicBulletId", Some(ns), Some(&v.to_string()))
+                .expect("w:numPicBulletId");
+        }
+        if let Some(v) = &npb.drawing {
+            let mut e = doc
+                .create_element("w:drawing", Some(ns.into()))
+                .expect("w:drawing");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:drawing");
+        }
+    }
+}
+
 /// A WordprocessingML main document (`w:document` element).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
@@ -13566,5 +15150,208 @@ mod tests {
             Styles::from_xml(&xml2, ConformanceClass::Strict).is_err()
         });
         assert!(err, "transitional styles must not validate as strict");
+    }
+
+    #[test]
+    fn numbering_round_trip_strict() {
+        use crate::ooxml::{
+            ST_DecimalNumber, ST_LevelSuffix, ST_MultiLevelType, ST_NumberFormat, ST_String,
+        };
+
+        // A picture-bullet definition (strict: w:drawing child only).
+        let mut npb = NumPicBullet::with_id(ST_DecimalNumber::parse("1").unwrap());
+        {
+            let graphic = crate::ooxml::drawingml::Graphic::new(
+                "http://purl.oclc.org/ooxml/drawingml/picture",
+                test_picture_fragment(50, 50),
+            );
+            let doc_pr = crate::ooxml::drawingml::NonVisualDrawingProps::new(1, "bullet");
+            let inline = crate::ooxml::drawingml::Inline::new(50, 50, doc_pr, graphic);
+            let drawing = crate::ooxml::drawingml::Drawing::with_shape(
+                crate::ooxml::drawingml::DrawingShape::Inline(inline),
+            );
+            npb.set_drawing(Some(drawing));
+        }
+
+        // An abstract numbering definition with two levels.
+        let mut an = AbstractNum::with_id(ST_DecimalNumber::parse("7").unwrap());
+        an.set_nsid(Some(ST_LongHexNumber::parse("00A30B4E").unwrap()));
+        an.set_multi_level_type(Some(ST_MultiLevelType::MultiLevel));
+        an.set_name(Some(ST_String::new("My Numbering")));
+        {
+            let mut lvl = Lvl::with_ilvl(ST_DecimalNumber::parse("0").unwrap());
+            lvl.set_start(Some(ST_DecimalNumber::parse("1").unwrap()));
+            lvl.set_num_fmt(Some(NumFmt::with_val(ST_NumberFormat::UPPER_ROMAN)));
+            lvl.set_lvl_text(Some(LevelText::with_val(ST_String::new("%1."))));
+            lvl.set_suff(Some(ST_LevelSuffix::Tab));
+            an.push_lvl(lvl);
+            let mut lvl = Lvl::with_ilvl(ST_DecimalNumber::parse("1").unwrap());
+            lvl.set_start(Some(ST_DecimalNumber::parse("1").unwrap()));
+            lvl.set_num_fmt(Some(NumFmt::with_val(ST_NumberFormat::LOWER_LETTER)));
+            lvl.set_lvl_text(Some(LevelText::with_val(ST_String::new("(%1)"))));
+            an.push_lvl(lvl);
+        }
+
+        // A concrete numbering definition referencing the abstract numbering,
+        // with one level override.
+        let mut n = Num::with_id(ST_DecimalNumber::parse("1").unwrap());
+        n.set_abstract_num_id(Some(ST_DecimalNumber::parse("7").unwrap()));
+        {
+            let mut nl = NumLvl::with_ilvl(ST_DecimalNumber::parse("0").unwrap());
+            nl.set_start_override(Some(ST_DecimalNumber::parse("5").unwrap()));
+            n.push_lvl_override(nl);
+        }
+
+        let mut numbering = Numbering::new();
+        numbering.set_num_id_mac_at_cleanup(Some(ST_DecimalNumber::parse("100").unwrap()));
+        numbering.push_num_pic_bullet(npb);
+        numbering.push_abstract_num(an);
+        numbering.push_num(n);
+
+        let xml = numbering.to_xml();
+        assert!(xml.contains("w:numPicBullet"), "{xml}");
+        assert!(xml.contains(r#"w:numPicBulletId="1""#), "{xml}");
+        assert!(xml.contains("w:abstractNum"), "{xml}");
+        assert!(xml.contains(r#"w:abstractNumId="7""#), "{xml}");
+        assert!(xml.contains("w:lvl"), "{xml}");
+        assert!(xml.contains(r#"w:ilvl="0""#), "{xml}");
+        assert!(xml.contains(r#"w:ilvl="1""#), "{xml}");
+        assert!(xml.contains("w:numFmt"), "{xml}");
+        assert!(xml.contains(r#"w:val="upperRoman""#), "{xml}");
+        assert!(xml.contains("w:lvlText"), "{xml}");
+        assert!(xml.contains(r#"w:val="(%1)""#), "{xml}");
+        assert!(xml.contains("w:num"), "{xml}");
+        assert!(xml.contains(r#"w:numId="1""#), "{xml}");
+        assert!(xml.contains("w:lvlOverride"), "{xml}");
+        assert!(xml.contains("w:startOverride"), "{xml}");
+        assert!(xml.contains("w:numIdMacAtCleanup"), "{xml}");
+
+        let xml2 = xml.clone();
+        let numbering2 = super::super::with_large_stack(move || {
+            Numbering::from_xml(&xml2, ConformanceClass::Strict).expect("numbering round-trip")
+        });
+        assert_eq!(numbering2.num_pic_bullets().len(), 1);
+        assert_eq!(
+            numbering2.num_pic_bullets()[0]
+                .num_pic_bullet_id()
+                .map(|v| v.as_i64()),
+            Some(1)
+        );
+        assert!(numbering2.num_pic_bullets()[0].drawing().is_some());
+        assert_eq!(numbering2.abstract_nums().len(), 1);
+        let an2 = numbering2.abstract_num_by_id(7).expect("abstractNum 7");
+        assert_eq!(
+            an2.abstract_num_id().map(|v| v.as_i64()),
+            Some(ST_DecimalNumber::parse("7").unwrap().as_i64())
+        );
+        assert_eq!(an2.multi_level_type(), Some(ST_MultiLevelType::MultiLevel));
+        assert_eq!(an2.name().map(|s| s.format()), Some("My Numbering"));
+        assert_eq!(an2.lvl().len(), 2);
+        assert_eq!(an2.lvl()[0].ilvl().map(|v| v.as_i64()), Some(0));
+        assert_eq!(
+            an2.lvl()[0].num_fmt().map(|f| f.val().map(|v| v.format())),
+            Some(Some(ST_NumberFormat::UPPER_ROMAN))
+        );
+        assert_eq!(an2.lvl()[0].suff(), Some(ST_LevelSuffix::Tab));
+        assert_eq!(
+            an2.lvl()[1].num_fmt().map(|f| f.val().map(|v| v.format())),
+            Some(Some(ST_NumberFormat::LOWER_LETTER))
+        );
+        assert_eq!(
+            an2.lvl()[0].lvl_text().map(|t| t.val().map(|s| s.format())),
+            Some(Some("%1."))
+        );
+        assert_eq!(numbering2.nums().len(), 1);
+        let n2 = numbering2.num_by_id(1).expect("num 1");
+        assert_eq!(n2.num_id().map(|v| v.as_i64()), Some(1));
+        assert_eq!(
+            n2.abstract_num_id().map(|v| v.as_i64()),
+            Some(ST_DecimalNumber::parse("7").unwrap().as_i64())
+        );
+        assert_eq!(n2.lvl_override().len(), 1);
+        assert_eq!(
+            n2.lvl_override()[0].start_override().map(|v| v.as_i64()),
+            Some(5)
+        );
+        assert_eq!(
+            numbering2.num_id_mac_at_cleanup().map(|v| v.as_i64()),
+            Some(100)
+        );
+    }
+
+    #[test]
+    fn numbering_round_trip_transitional() {
+        use crate::ooxml::{ST_DecimalNumber, ST_NumberFormat, ST_String};
+
+        let mut an = AbstractNum::with_id(ST_DecimalNumber::parse("1").unwrap());
+        {
+            let mut lvl = Lvl::with_ilvl(ST_DecimalNumber::parse("0").unwrap());
+            lvl.set_num_fmt(Some(NumFmt::with_val(ST_NumberFormat::DECIMAL)));
+            lvl.set_lvl_text(Some(LevelText::with_val(ST_String::new("%1."))));
+            an.push_lvl(lvl);
+        }
+
+        let mut numbering = Numbering::with_conformance(ConformanceClass::Transitional);
+        numbering.push_abstract_num(an);
+
+        let xml = numbering.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional numbering xml should use the 2006 namespace, got: {xml}"
+        );
+        let xml2 = xml.clone();
+        let numbering2 = super::super::with_large_stack(move || {
+            Numbering::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional numbering round-trip")
+        });
+        assert_eq!(numbering2.abstract_nums().len(), 1);
+        assert_eq!(numbering2.abstract_nums()[0].lvl().len(), 1);
+    }
+
+    #[test]
+    fn numbering_empty_round_trips() {
+        let numbering = Numbering::new();
+        let xml = numbering.to_xml();
+        let xml2 = xml.clone();
+        let numbering2 = super::super::with_large_stack(move || {
+            Numbering::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("empty numbering round-trip")
+        });
+        assert_eq!(numbering2.num_pic_bullets().len(), 0);
+        assert_eq!(numbering2.abstract_nums().len(), 0);
+        assert_eq!(numbering2.nums().len(), 0);
+        assert!(numbering2.num_id_mac_at_cleanup().is_none());
+    }
+
+    #[test]
+    fn numbering_strict_rejects_transitional_namespace() {
+        let mut transitional = Numbering::with_conformance(ConformanceClass::Transitional);
+        transitional.push_abstract_num(AbstractNum::with_id(ST_DecimalNumber::parse("1").unwrap()));
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Numbering::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional numbering must not validate as strict");
+    }
+
+    #[test]
+    fn numbering_strict_rejects_pict_child() {
+        // The transitional schema allows w:pict (a VML picture) in
+        // w:numPicBullet, but the strict schema does not, and the model rejects
+        // w:pict regardless.
+        let xml = "<w:numbering xmlns:w=\"http://purl.oclc.org/ooxml/wordprocessingml/main\"> \
+            <w:numPicBullet w:numPicBulletId=\"1\"> \
+            <w:pict xmlns:v=\"http://purl.oclc.org/ooxml/vml/main\"/> \
+            </w:numPicBullet> \
+            </w:numbering>";
+        let err = super::super::with_large_stack(move || {
+            Numbering::from_xml(xml, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "w:pict in w:numPicBullet must be rejected");
     }
 }
