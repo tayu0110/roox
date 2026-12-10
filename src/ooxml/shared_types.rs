@@ -99,6 +99,35 @@ impl From<i64> for ST_DecimalNumber {
     }
 }
 
+/// An eight-digit hexadecimal revision save ID (ECMA-376 18.18.94
+/// `w_ST_LongHexNumber`), e.g. `00A30B4E`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ST_LongHexNumber(Box<str>);
+
+impl ST_LongHexNumber {
+    /// Parse an `ST_LongHexNumber` value (exactly eight hexadecimal digits).
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s.len() == 8 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+            Ok(Self(s.into()))
+        } else {
+            err!(s)
+        }
+    }
+}
+
+impl std::fmt::Display for ST_LongHexNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<ST_LongHexNumber> for String {
+    fn from(v: ST_LongHexNumber) -> Self {
+        v.0.into_string()
+    }
+}
+
 /// An unsigned decimal integer (BPEL `xsd:unsignedLong`), e.g. `42`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ST_UnsignedDecimalNumber(u64);
@@ -2171,6 +2200,143 @@ impl From<ST_Highlight> for String {
         v.format().to_string()
     }
 }
+
+/// The type of a style (ECMA-376 18.18.107 `ST_StyleType`, used by
+/// `w:style@w:type`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_StyleType {
+    /// `paragraph` — a paragraph style (`w:pStyle`).
+    Paragraph,
+    /// `character` — a character style (`w:rStyle`).
+    Character,
+    /// `table` — a table style (`w:tblStyle`).
+    Table,
+    /// `numbering` — a numbering definition style.
+    Numbering,
+}
+
+impl ST_StyleType {
+    /// Parse an `ST_StyleType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_StyleType::*;
+        Ok(match s.trim() {
+            "paragraph" => Paragraph,
+            "character" => Character,
+            "table" => Table,
+            "numbering" => Numbering,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Paragraph => "paragraph",
+            Self::Character => "character",
+            Self::Table => "table",
+            Self::Numbering => "numbering",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_StyleType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_StyleType> for String {
+    fn from(v: ST_StyleType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The kind of table style override (ECMA-376 18.18.108
+/// `ST_TblStyleOverrideType`, used by `w:tblStylePr@w:type`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TblStyleOverrideType {
+    /// `wholeTable` — applies to the entire table.
+    WholeTable,
+    /// `firstRow` — applies to the first row.
+    FirstRow,
+    /// `lastRow` — applies to the last row.
+    LastRow,
+    /// `firstCol` — applies to the first column.
+    FirstCol,
+    /// `lastCol` — applies to the last column.
+    LastCol,
+    /// `band1Vert` — applies to odd vertical bands.
+    Band1Vert,
+    /// `band2Vert` — applies to even vertical bands.
+    Band2Vert,
+    /// `band1Horz` — applies to odd horizontal bands.
+    Band1Horz,
+    /// `band2Horz` — applies to even horizontal bands.
+    Band2Horz,
+    /// `neCell` — applies to the north-east cell.
+    NeCell,
+    /// `nwCell` — applies to the north-west cell.
+    NwCell,
+    /// `seCell` — applies to the south-east cell.
+    SeCell,
+    /// `swCell` — applies to the south-west cell.
+    SwCell,
+}
+
+impl ST_TblStyleOverrideType {
+    /// Parse an `ST_TblStyleOverrideType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TblStyleOverrideType::*;
+        Ok(match s.trim() {
+            "wholeTable" => WholeTable,
+            "firstRow" => FirstRow,
+            "lastRow" => LastRow,
+            "firstCol" => FirstCol,
+            "lastCol" => LastCol,
+            "band1Vert" => Band1Vert,
+            "band2Vert" => Band2Vert,
+            "band1Horz" => Band1Horz,
+            "band2Horz" => Band2Horz,
+            "neCell" => NeCell,
+            "nwCell" => NwCell,
+            "seCell" => SeCell,
+            "swCell" => SwCell,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::WholeTable => "wholeTable",
+            Self::FirstRow => "firstRow",
+            Self::LastRow => "lastRow",
+            Self::FirstCol => "firstCol",
+            Self::LastCol => "lastCol",
+            Self::Band1Vert => "band1Vert",
+            Self::Band2Vert => "band2Vert",
+            Self::Band1Horz => "band1Horz",
+            Self::Band2Horz => "band2Horz",
+            Self::NeCell => "neCell",
+            Self::NwCell => "nwCell",
+            Self::SeCell => "seCell",
+            Self::SwCell => "swCell",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TblStyleOverrideType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TblStyleOverrideType> for String {
+    fn from(v: ST_TblStyleOverrideType) -> Self {
+        v.format().to_string()
+    }
+}
+
 literal_type!(
     /// Horizontal alignment: `left`, `center`, `right`, `inside`, or `outside`.
     ST_XAlign

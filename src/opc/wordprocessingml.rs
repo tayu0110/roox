@@ -8,7 +8,10 @@
 //!   well-known `application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml`;
 //! - a relationship of type
 //!   `application/vnd.openxmlformats-officedocument.relationships.officeDocument`
-//!   from the package to that part.
+//!   from the package to that part;
+//! - the optional styles part `word/styles.xml`, whose media type is
+//!   `application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml`,
+//!   referenced from the main document part through a `styles` relationship.
 //!
 //! [`WordprocessingML::from_package`] resolves the main document part through
 //! the `officeDocument` relationship, validates it against the correct schema
@@ -23,7 +26,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::wordprocessingml::Document;
+use crate::ooxml::wordprocessingml::{Document, Styles};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -34,9 +37,16 @@ use crate::opc::{
 /// The main document part name of a WordprocessingML package.
 pub const WORD_DOCUMENT_PART_NAME: &str = "word/document.xml";
 
+/// The styles part name of a WordprocessingML package.
+pub const WORD_STYLES_PART_NAME: &str = "word/styles.xml";
+
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+
+/// The media type of a WordprocessingML styles part.
+pub const WORDPROCESSINGML_STYLES_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -47,6 +57,14 @@ pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
 /// corresponding `schemas.openxmlformats.org` URI.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+
+/// The styles relationship type that names the styles part (strict).
+pub const STYLES_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/styles";
+
+/// The styles relationship type that names the styles part (transitional).
+pub const STYLES_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
@@ -63,6 +81,11 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the main document part from the
     /// package (or a specific main document part) when writing.
     main_document_rid: String,
+    /// The styles part model (`word/styles.xml`).
+    styles: Styles,
+    /// The relationship `Id` used to reference the styles part from the main
+    /// document part when writing.
+    styles_rid: String,
 }
 
 impl WordprocessingML {
@@ -73,6 +96,8 @@ impl WordprocessingML {
             document: Document::with_conformance(conformance),
             conformance,
             main_document_rid: "rId1".into(),
+            styles: Styles::with_conformance(conformance),
+            styles_rid: "rId2".into(),
         }
     }
 
@@ -107,6 +132,16 @@ impl WordprocessingML {
         &mut self.document
     }
 
+    /// The styles part model (`word/styles.xml`).
+    pub fn styles(&self) -> &Styles {
+        &self.styles
+    }
+
+    /// The styles part model, mutably.
+    pub fn styles_mut(&mut self) -> &mut Styles {
+        &mut self.styles
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -126,6 +161,7 @@ impl WordprocessingML {
         }
 
         let xml = self.document.to_xml();
+        let styles_xml = self.styles.to_xml();
 
         let mut package = Package::new(base_uri)?;
 
@@ -135,11 +171,16 @@ impl WordprocessingML {
             "application/vnd.openxmlformats-package.relationships+xml",
         );
         content_types.set_override(WORD_DOCUMENT_PART_NAME, WORDPROCESSINGML_MAIN_MEDIA_TYPE);
+        content_types.set_override(WORD_STYLES_PART_NAME, WORDPROCESSINGML_STYLES_MEDIA_TYPE);
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
             ConformanceClass::Strict => OFFICE_DOCUMENT_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let styles_relationship_type = match self.conformance {
+            ConformanceClass::Strict => STYLES_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => STYLES_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -151,12 +192,30 @@ impl WordprocessingML {
         )?);
         package.replace_root_relationships(root);
 
+        // The styles part is referenced from the main document part through a
+        // `styles` relationship, written in `word/_rels/document.xml.rels`.
+        let mut document_rels = Relationships::new(base_uri, WORD_DOCUMENT_PART_NAME)?;
+        document_rels.insert(Relationship::new(
+            self.styles_rid.clone(),
+            styles_relationship_type,
+            "styles.xml",
+            RelationshipMode::Internal,
+        )?);
+        package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
+
         let part = Part::new(
             WORD_DOCUMENT_PART_NAME,
             Some(WORDPROCESSINGML_MAIN_MEDIA_TYPE),
             xml,
         );
         package.insert_part(part);
+
+        let styles_part = Part::new(
+            WORD_STYLES_PART_NAME,
+            Some(WORDPROCESSINGML_STYLES_MEDIA_TYPE),
+            styles_xml,
+        );
+        package.insert_part(styles_part);
 
         Ok(package)
     }
@@ -178,35 +237,71 @@ impl WordprocessingML {
         let part = Self::resolve_main_part(package)?;
         let xml = part.text()?;
         let document = Document::from_xml(xml, conformance)?;
+        let styles = Self::resolve_styles_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
             main_document_rid: "rId1".into(),
+            styles: styles.unwrap_or_default(),
+            styles_rid: "rId2".into(),
         })
     }
 
     /// Resolve the main document part of a WordprocessingML package, using the
     /// package's `officeDocument` relationship to find its part name.
     fn resolve_main_part(package: &crate::opc::Package) -> Result<&Part, PackageError> {
-        let root = package
-            .root_relationships()
-            .ok_or_else(|| PackageError::MissingRequiredPart("_rels/.rels".to_string()))?;
+        let part_name = Self::main_part_name(package).ok_or_else(|| {
+            PackageError::MissingRequiredPart(
+                "officeDocument relationship to the main document part".to_string(),
+            )
+        })?;
+        package.part(&part_name).ok_or_else(|| {
+            PackageError::MissingRequiredPart(format!("main document part: {part_name}"))
+        })
+    }
+
+    /// The resolved part name of the main document part, if the package's root
+    /// relationships name one through an `officeDocument` relationship.
+    fn main_part_name(package: &crate::opc::Package) -> Option<String> {
+        let root = package.root_relationships()?;
         let is_office = |r: &Relationship| {
             r.r#type() == OFFICE_DOCUMENT_RELATIONSHIP_TYPE
                 || r.r#type() == OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL
         };
-        let part_name = root
-            .iter()
-            .find(|r| is_office(r))
-            .and_then(|r| root.resolved(r).ok());
-        let Some(part_name) = part_name else {
-            return Err(PackageError::MissingRequiredPart(
-                "officeDocument relationship to the main document part".to_string(),
-            ));
+        let rel = root.iter().find(|r| is_office(r))?;
+        root.resolved(rel).ok()
+    }
+
+    /// Resolve the styles part of a WordprocessingML package, using the main
+    /// document part's `styles` relationship to find its part name. The styles
+    /// part is optional; returns `Ok(None)` if no `styles` relationship or part
+    /// is present.
+    fn resolve_styles_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<Styles>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
         };
-        package.part(&part_name).ok_or_else(|| {
-            PackageError::MissingRequiredPart(format!("main document part: {part_name}"))
-        })
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_styles = |r: &Relationship| {
+            r.r#type() == STYLES_RELATIONSHIP_TYPE
+                || r.r#type() == STYLES_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(styles_rel) = rels.iter().find(|r| is_styles(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(styles_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let styles = Styles::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(styles))
     }
 }
 
@@ -298,5 +393,78 @@ mod tests {
         // The main document part exists, but is not named by an officeDocument
         // relationship, so it must not be found.
         assert!(WordprocessingML::from_package(&package, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn styles_part_round_trip_strict() {
+        use crate::ooxml::{ST_String, ST_StyleType, wordprocessingml::Style};
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        let mut s = Style::with_identity(ST_StyleType::Paragraph, "MyStyle");
+        s.set_name(Some(ST_String::new("My Style")));
+        doc.styles_mut().push_style(s);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_STYLES_PART_NAME).is_some());
+        assert!(
+            package.content_types().media_type_of(WORD_STYLES_PART_NAME)
+                == Some(WORDPROCESSINGML_STYLES_MEDIA_TYPE)
+        );
+
+        let doc2 = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.styles().styles().len(), 1);
+        assert_eq!(
+            doc2.styles().style_by_id("MyStyle").unwrap().style_id(),
+            Some("MyStyle")
+        );
+    }
+
+    #[test]
+    fn styles_part_round_trip_transitional() {
+        use crate::ooxml::{ST_String, ST_StyleType, wordprocessingml::Style};
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        let mut s = Style::with_identity(ST_StyleType::Character, "Emphasis");
+        s.set_name(Some(ST_String::new("Emphasis")));
+        doc.styles_mut().push_style(s);
+
+        let package = doc.to_package(&base).unwrap();
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(doc2.styles().styles().len(), 1);
+        assert_eq!(doc2.styles().styles()[0].style_id(), Some("Emphasis"));
+    }
+
+    #[test]
+    fn package_without_styles_part_reads_empty_styles() {
+        use crate::opc::{ContentTypes, Package, Relationships};
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut package = Package::new(&base).unwrap();
+        package.replace_content_types(ContentTypes::default());
+        let mut root = Relationships::new(&base, "").unwrap();
+        root.insert(
+            Relationship::new(
+                "rId1",
+                OFFICE_DOCUMENT_RELATIONSHIP_TYPE,
+                WORD_DOCUMENT_PART_NAME,
+                RelationshipMode::Internal,
+            )
+            .unwrap(),
+        );
+        package.replace_root_relationships(root);
+        let doc_xml =
+            crate::ooxml::wordprocessingml::Document::with_conformance(ConformanceClass::Strict)
+                .to_xml();
+        package.insert_part(Part::new(
+            WORD_DOCUMENT_PART_NAME,
+            Some(WORDPROCESSINGML_MAIN_MEDIA_TYPE),
+            doc_xml,
+        ));
+        let doc = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc.styles().styles().len(), 0);
     }
 }

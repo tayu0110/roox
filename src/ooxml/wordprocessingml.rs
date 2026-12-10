@@ -80,12 +80,13 @@ use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
     ST_Border, ST_ChapterSep, ST_CombineBrackets, ST_DecimalNumber, ST_DocGrid, ST_Em,
     ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
-    ST_LineNumberRestart, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat,
-    ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
-    ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
-    ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TextDirection,
-    ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber,
-    ST_VerticalAlignRun, ST_VerticalJc,
+    ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber, ST_MeasurementOrPercent, ST_Merge,
+    ST_NumberFormat, ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder,
+    ST_PageOrientation, ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber,
+    ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleType, ST_TblLayoutType,
+    ST_TblStyleOverrideType, ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale,
+    ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun,
+    ST_VerticalJc,
 };
 use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, drawingml, validate_xml};
 
@@ -7699,6 +7700,1590 @@ impl Body {
     }
 }
 
+/// The styles part of a WordprocessingML document (`w:styles` element,
+/// `word/styles.xml`; ECMA-376 18.6.31).
+///
+/// The model mirrors `w_CT_Styles`: an optional [`DocDefaults`]
+/// (`w:docDefaults`), an optional [`LatentStyles`] (`w:latentStyles`), and a
+/// list of [`Style`] definitions (`w:style*`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Styles {
+    conformance: ConformanceClass,
+    doc_defaults: Option<DocDefaults>,
+    latent_styles: Option<LatentStyles>,
+    styles: Vec<Style>,
+}
+
+impl Default for Styles {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            doc_defaults: None,
+            latent_styles: None,
+            styles: Vec::new(),
+        }
+    }
+}
+
+impl Styles {
+    /// Create an empty styles part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty styles part targeting the given conformance class. The
+    /// conformance class selects the namespace used by [`Styles::to_xml`].
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this styles part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The document default properties (`w:docDefaults`), if present.
+    pub fn doc_defaults(&self) -> Option<&DocDefaults> {
+        self.doc_defaults.as_ref()
+    }
+
+    /// The document default properties, mutably.
+    pub fn doc_defaults_mut(&mut self) -> Option<&mut DocDefaults> {
+        self.doc_defaults.as_mut()
+    }
+
+    /// Set the document default properties, or `None` to clear.
+    pub fn set_doc_defaults(&mut self, v: Option<DocDefaults>) {
+        self.doc_defaults = v;
+    }
+
+    /// The latent style definitions (`w:latentStyles`), if present.
+    pub fn latent_styles(&self) -> Option<&LatentStyles> {
+        self.latent_styles.as_ref()
+    }
+
+    /// The latent style definitions, mutably.
+    pub fn latent_styles_mut(&mut self) -> Option<&mut LatentStyles> {
+        self.latent_styles.as_mut()
+    }
+
+    /// Set the latent style definitions, or `None` to clear.
+    pub fn set_latent_styles(&mut self, v: Option<LatentStyles>) {
+        self.latent_styles = v;
+    }
+
+    /// The style definitions (`w:style*`), in declaration order.
+    pub fn styles(&self) -> &[Style] {
+        &self.styles
+    }
+
+    /// The style definitions, as a mutable slice.
+    pub fn styles_mut(&mut self) -> &mut Vec<Style> {
+        &mut self.styles
+    }
+
+    /// Append a style definition.
+    pub fn push_style(&mut self, s: Style) {
+        self.styles.push(s);
+    }
+
+    /// The style definition with the given `w:styleId`, if any.
+    pub fn style_by_id(&self, style_id: &str) -> Option<&Style> {
+        self.styles.iter().find(|s| s.style_id() == Some(style_id))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML styles part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLStyleDefinitions, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    ///
+    /// Useful when a caller has already validated the XML (for example, an OPC
+    /// package reader that validates while unpacking).
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "styles" {
+            return Err(unsupported(format!(
+                "expected <styles> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "styles root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut doc_defaults = None;
+        let mut latent_styles = None;
+        let mut styles = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:styles>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "docDefaults" => {
+                    if doc_defaults.is_some() {
+                        return Err(unsupported(
+                            "w:styles may contain at most one w:docDefaults",
+                        ));
+                    }
+                    doc_defaults = Some(DocDefaults::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "latentStyles" => {
+                    if latent_styles.is_some() {
+                        return Err(unsupported(
+                            "w:styles may contain at most one w:latentStyles",
+                        ));
+                    }
+                    latent_styles = Some(LatentStyles::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "style" => {
+                    styles.push(Style::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "styles child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            conformance,
+            doc_defaults,
+            latent_styles,
+            styles,
+        })
+    }
+
+    /// Serialize the styles part to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class of the
+    /// underlying styles. Properties that are not set are omitted.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:styles", Some(ns.into()))
+            .expect("w:styles");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        if let Some(dd) = &self.doc_defaults {
+            let mut e = doc
+                .create_element("w:docDefaults", Some(ns.into()))
+                .expect("w:docDefaults");
+            DocDefaults::append(dd, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:docDefaults");
+        }
+        if let Some(ls) = &self.latent_styles {
+            let mut e = doc
+                .create_element("w:latentStyles", Some(ns.into()))
+                .expect("w:latentStyles");
+            LatentStyles::append(ls, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:latentStyles");
+        }
+        for s in &self.styles {
+            let mut e = doc
+                .create_element("w:style", Some(ns.into()))
+                .expect("w:style");
+            Style::append(s, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:style");
+        }
+        doc.append_child(root).expect("append w:styles");
+        doc.to_string()
+    }
+}
+
+/// The document default properties of a styles part (`w_CT_DocDefaults`):
+/// the default run properties (`w:rPrDefault`) and the default paragraph
+/// properties (`w:pPrDefault`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocDefaults {
+    r_pr_default: Option<RunProperties>,
+    p_pr_default: Option<ParagraphProperties>,
+}
+
+impl DocDefaults {
+    /// Create empty document defaults.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The default run properties (`w:rPrDefault/w:rPr`), if present.
+    pub fn r_pr_default(&self) -> Option<&RunProperties> {
+        self.r_pr_default.as_ref()
+    }
+
+    /// The default run properties, mutably.
+    pub fn r_pr_default_mut(&mut self) -> Option<&mut RunProperties> {
+        self.r_pr_default.as_mut()
+    }
+
+    /// Set the default run properties, or `None` to clear.
+    pub fn set_r_pr_default(&mut self, v: Option<RunProperties>) {
+        self.r_pr_default = v;
+    }
+
+    /// The default paragraph properties (`w:pPrDefault/w:pPr`), if present.
+    pub fn p_pr_default(&self) -> Option<&ParagraphProperties> {
+        self.p_pr_default.as_ref()
+    }
+
+    /// The default paragraph properties, mutably.
+    pub fn p_pr_default_mut(&mut self) -> Option<&mut ParagraphProperties> {
+        self.p_pr_default.as_mut()
+    }
+
+    /// Set the default paragraph properties, or `None` to clear.
+    pub fn set_p_pr_default(&mut self, v: Option<ParagraphProperties>) {
+        self.p_pr_default = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "docDefaults" {
+            return Err(unsupported(format!(
+                "expected w:docDefaults but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut r_pr_default = None;
+        let mut p_pr_default = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:docDefaults>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "rPrDefault" => {
+                    if r_pr_default.is_some() {
+                        return Err(unsupported(
+                            "w:docDefaults may contain at most one w:rPrDefault",
+                        ));
+                    }
+                    r_pr_default = build_wrapped_r_pr_child(&child, expected_ns)?;
+                    cursor = child.next_element_sibling();
+                }
+                "pPrDefault" => {
+                    if p_pr_default.is_some() {
+                        return Err(unsupported(
+                            "w:docDefaults may contain at most one w:pPrDefault",
+                        ));
+                    }
+                    p_pr_default = build_wrapped_p_pr_child(&child, expected_ns)?;
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "docDefaults child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            r_pr_default,
+            p_pr_default,
+        })
+    }
+
+    fn append(d: &DocDefaults, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(r_pr) = &d.r_pr_default {
+            let mut e = doc
+                .create_element("w:rPrDefault", Some(ns.into()))
+                .expect("w:rPrDefault");
+            let mut r_pr_el = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(r_pr, &mut r_pr_el, doc, ns);
+            e.append_child(r_pr_el).expect("append w:rPr");
+            el.append_child(e).expect("append w:rPrDefault");
+        }
+        if let Some(p_pr) = &d.p_pr_default {
+            let mut e = doc
+                .create_element("w:pPrDefault", Some(ns.into()))
+                .expect("w:pPrDefault");
+            let mut p_pr_el = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(p_pr, &mut p_pr_el, doc, ns);
+            e.append_child(p_pr_el).expect("append w:pPr");
+            el.append_child(e).expect("append w:pPrDefault");
+        }
+    }
+}
+
+/// Build a [`RunProperties`] or [`ParagraphProperties`] from a wrapper
+/// element (`w:rPrDefault` or `w:pPrDefault`) that contains exactly one
+/// property element with the given local name.
+fn build_wrapped_r_pr_child(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<Option<crate::ooxml::wordprocessingml::RunProperties>, OOXMLPartError> {
+    let mut cursor = el.first_element_child();
+    let mut result = None;
+    while let Some(child) = cursor {
+        if child.local_name().as_ref() == "rPr"
+            && child.namespace_name().as_deref() == Some(expected_ns)
+        {
+            if result.is_some() {
+                return Err(unsupported("duplicate w:rPr in wrapper element"));
+            }
+            result = Some(RunProperties::build(&child, expected_ns)?);
+        }
+        cursor = child.next_element_sibling();
+    }
+    Ok(result)
+}
+
+fn build_wrapped_p_pr_child(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<Option<crate::ooxml::wordprocessingml::ParagraphProperties>, OOXMLPartError> {
+    let mut cursor = el.first_element_child();
+    let mut result = None;
+    while let Some(child) = cursor {
+        if child.local_name().as_ref() == "pPr"
+            && child.namespace_name().as_deref() == Some(expected_ns)
+        {
+            if result.is_some() {
+                return Err(unsupported("duplicate w:pPr in wrapper element"));
+            }
+            result = Some(ParagraphProperties::build(&child, expected_ns)?);
+        }
+        cursor = child.next_element_sibling();
+    }
+    Ok(result)
+}
+
+/// A latent style definition (`w_CT_LsdException`): an override of the
+/// built-in latent style behaviour for the style named `w:name`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LsdException {
+    /// `w:name` — the style name this exception applies to (required).
+    name: Option<ST_String>,
+    /// `w:locked` — the style cannot be redefined.
+    locked: Option<ST_OnOff>,
+    /// `w:uiPriority` — the style's priority in the UI.
+    ui_priority: Option<ST_DecimalNumber>,
+    /// `w:semiHidden` — the style is hidden unless its contents are used.
+    semi_hidden: Option<ST_OnOff>,
+    /// `w:unhideWhenUsed` — the style is shown when used.
+    unhide_when_used: Option<ST_OnOff>,
+    /// `w:qFormat` — the style is shown in the style gallery.
+    q_format: Option<ST_OnOff>,
+}
+
+impl LsdException {
+    /// Create an empty latent-style exception (no `w:name`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// The style name this exception applies to (`w:name`).
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the style name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<ST_String>) {
+        self.name = v;
+    }
+
+    /// `w:locked`, if set.
+    pub fn locked(&self) -> Option<bool> {
+        self.locked.map(|v| v.as_bool())
+    }
+
+    /// Set `w:locked`, or `None` to clear.
+    pub fn set_locked(&mut self, v: Option<bool>) {
+        self.locked = v.map(ST_OnOff::from);
+    }
+
+    /// `w:uiPriority`, if set.
+    pub fn ui_priority(&self) -> Option<ST_DecimalNumber> {
+        self.ui_priority
+    }
+
+    /// Set `w:uiPriority`, or `None` to clear.
+    pub fn set_ui_priority(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ui_priority = v;
+    }
+
+    /// `w:semiHidden`, if set.
+    pub fn semi_hidden(&self) -> Option<bool> {
+        self.semi_hidden.map(|v| v.as_bool())
+    }
+
+    /// Set `w:semiHidden`, or `None` to clear.
+    pub fn set_semi_hidden(&mut self, v: Option<bool>) {
+        self.semi_hidden = v.map(ST_OnOff::from);
+    }
+
+    /// `w:unhideWhenUsed`, if set.
+    pub fn unhide_when_used(&self) -> Option<bool> {
+        self.unhide_when_used.map(|v| v.as_bool())
+    }
+
+    /// Set `w:unhideWhenUsed`, or `None` to clear.
+    pub fn set_unhide_when_used(&mut self, v: Option<bool>) {
+        self.unhide_when_used = v.map(ST_OnOff::from);
+    }
+
+    /// `w:qFormat`, if set.
+    pub fn q_format(&self) -> Option<bool> {
+        self.q_format.map(|v| v.as_bool())
+    }
+
+    /// Set `w:qFormat`, or `None` to clear.
+    pub fn set_q_format(&mut self, v: Option<bool>) {
+        self.q_format = v.map(ST_OnOff::from);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "lsdException" {
+            return Err(unsupported(format!(
+                "expected w:lsdException but got <{}>",
+                el.local_name()
+            )));
+        }
+        let name = optional_w_attr(el, expected_ns, "name").map(ST_String::new);
+        let locked = optional_w_attr(el, expected_ns, "locked")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let ui_priority = optional_w_attr(el, expected_ns, "uiPriority")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let semi_hidden = optional_w_attr(el, expected_ns, "semiHidden")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let unhide_when_used = optional_w_attr(el, expected_ns, "unhideWhenUsed")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let q_format = optional_w_attr(el, expected_ns, "qFormat")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            name,
+            locked,
+            ui_priority,
+            semi_hidden,
+            unhide_when_used,
+            q_format,
+        })
+    }
+
+    fn append(e: &LsdException, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(name) = &e.name {
+            el.set_attribute("w:name", Some(ns), Some(name.format()))
+                .expect("w:name");
+        }
+        set_optional_onoff(el, ns, "w:locked", e.locked);
+        if let Some(v) = e.ui_priority {
+            el.set_attribute("w:uiPriority", Some(ns), Some(&v.to_string()))
+                .expect("w:uiPriority");
+        }
+        set_optional_onoff(el, ns, "w:semiHidden", e.semi_hidden);
+        set_optional_onoff(el, ns, "w:unhideWhenUsed", e.unhide_when_used);
+        set_optional_onoff(el, ns, "w:qFormat", e.q_format);
+    }
+}
+
+/// The latent style definitions of a styles part (`w_CT_LatentStyles`).
+///
+/// Carries the six default attributes (`w:defLockedState`,
+/// `w:defUIPriority`, `w:defSemiHidden`, `w:defUnhideWhenUsed`,
+/// `w:defQFormat`, `w:count`) and the list of
+/// [`LsdException`] overrides.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LatentStyles {
+    def_locked_state: Option<ST_OnOff>,
+    def_ui_priority: Option<ST_DecimalNumber>,
+    def_semi_hidden: Option<ST_OnOff>,
+    def_unhide_when_used: Option<ST_OnOff>,
+    def_q_format: Option<ST_OnOff>,
+    count: Option<ST_DecimalNumber>,
+    lsd_exceptions: Vec<LsdException>,
+}
+
+impl LatentStyles {
+    /// Create empty latent style definitions.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `w:defLockedState`, if set.
+    pub fn def_locked_state(&self) -> Option<bool> {
+        self.def_locked_state.map(|v| v.as_bool())
+    }
+
+    /// Set `w:defLockedState`, or `None` to clear.
+    pub fn set_def_locked_state(&mut self, v: Option<bool>) {
+        self.def_locked_state = v.map(ST_OnOff::from);
+    }
+
+    /// `w:defUIPriority`, if set.
+    pub fn def_ui_priority(&self) -> Option<ST_DecimalNumber> {
+        self.def_ui_priority
+    }
+
+    /// Set `w:defUIPriority`, or `None` to clear.
+    pub fn set_def_ui_priority(&mut self, v: Option<ST_DecimalNumber>) {
+        self.def_ui_priority = v;
+    }
+
+    /// `w:defSemiHidden`, if set.
+    pub fn def_semi_hidden(&self) -> Option<bool> {
+        self.def_semi_hidden.map(|v| v.as_bool())
+    }
+
+    /// Set `w:defSemiHidden`, or `None` to clear.
+    pub fn set_def_semi_hidden(&mut self, v: Option<bool>) {
+        self.def_semi_hidden = v.map(ST_OnOff::from);
+    }
+
+    /// `w:defUnhideWhenUsed`, if set.
+    pub fn def_unhide_when_used(&self) -> Option<bool> {
+        self.def_unhide_when_used.map(|v| v.as_bool())
+    }
+
+    /// Set `w:defUnhideWhenUsed`, or `None` to clear.
+    pub fn set_def_unhide_when_used(&mut self, v: Option<bool>) {
+        self.def_unhide_when_used = v.map(ST_OnOff::from);
+    }
+
+    /// `w:defQFormat`, if set.
+    pub fn def_q_format(&self) -> Option<bool> {
+        self.def_q_format.map(|v| v.as_bool())
+    }
+
+    /// Set `w:defQFormat`, or `None` to clear.
+    pub fn set_def_q_format(&mut self, v: Option<bool>) {
+        self.def_q_format = v.map(ST_OnOff::from);
+    }
+
+    /// `w:count`, if set.
+    pub fn count(&self) -> Option<ST_DecimalNumber> {
+        self.count
+    }
+
+    /// Set `w:count`, or `None` to clear.
+    pub fn set_count(&mut self, v: Option<ST_DecimalNumber>) {
+        self.count = v;
+    }
+
+    /// The latent style exceptions (`w:lsdException*`), in declaration order.
+    pub fn lsd_exceptions(&self) -> &[LsdException] {
+        &self.lsd_exceptions
+    }
+
+    /// The latent style exceptions, as a mutable slice.
+    pub fn lsd_exceptions_mut(&mut self) -> &mut Vec<LsdException> {
+        &mut self.lsd_exceptions
+    }
+
+    /// Append a latent style exception.
+    pub fn push_lsd_exception(&mut self, e: LsdException) {
+        self.lsd_exceptions.push(e);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "latentStyles" {
+            return Err(unsupported(format!(
+                "expected w:latentStyles but got <{}>",
+                el.local_name()
+            )));
+        }
+        let def_locked_state = optional_w_attr(el, expected_ns, "defLockedState")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let def_ui_priority = optional_w_attr(el, expected_ns, "defUIPriority")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let def_semi_hidden = optional_w_attr(el, expected_ns, "defSemiHidden")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let def_unhide_when_used = optional_w_attr(el, expected_ns, "defUnhideWhenUsed")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let def_q_format = optional_w_attr(el, expected_ns, "defQFormat")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let count = optional_w_attr(el, expected_ns, "count")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut lsd_exceptions = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:latentStyles>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "lsdException" => {
+                    lsd_exceptions.push(LsdException::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "latentStyles child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            def_locked_state,
+            def_ui_priority,
+            def_semi_hidden,
+            def_unhide_when_used,
+            def_q_format,
+            count,
+            lsd_exceptions,
+        })
+    }
+
+    fn append(e: &LatentStyles, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_optional_onoff(el, ns, "w:defLockedState", e.def_locked_state);
+        if let Some(v) = e.def_ui_priority {
+            el.set_attribute("w:defUIPriority", Some(ns), Some(&v.to_string()))
+                .expect("w:defUIPriority");
+        }
+        set_optional_onoff(el, ns, "w:defSemiHidden", e.def_semi_hidden);
+        set_optional_onoff(el, ns, "w:defUnhideWhenUsed", e.def_unhide_when_used);
+        set_optional_onoff(el, ns, "w:defQFormat", e.def_q_format);
+        if let Some(v) = e.count {
+            el.set_attribute("w:count", Some(ns), Some(&v.to_string()))
+                .expect("w:count");
+        }
+        for ex in &e.lsd_exceptions {
+            let mut child = doc
+                .create_element("w:lsdException", Some(ns.into()))
+                .expect("w:lsdException");
+            LsdException::append(ex, &mut child, doc, ns);
+            el.append_child(child).expect("append w:lsdException");
+        }
+    }
+}
+
+/// A table style conditional property override (`w_CT_TblStylePr`): the
+/// paragraph, run, table, row, and cell properties that apply to a particular
+/// part of a table (a whole table, first/last row, banding, or corner cell)
+/// when the table style is applied.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableStyleProperties {
+    /// `w:type` — the kind of override (required).
+    t_type: Option<ST_TblStyleOverrideType>,
+    /// `w:pPr` — paragraph properties for the part.
+    p_pr: Option<ParagraphProperties>,
+    /// `w:rPr` — run properties for the part.
+    r_pr: Option<RunProperties>,
+    /// `w:tblPr` — table properties for the part.
+    tbl_pr: Option<TableProperties>,
+    /// `w:trPr` — row properties for the part.
+    tr_pr: Option<TableRowProperties>,
+    /// `w:tcPr` — cell properties for the part.
+    tc_pr: Option<TableCellProperties>,
+}
+
+impl TableStyleProperties {
+    /// Create an empty table-style override (no `w:type`; not valid alone).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The kind of override (`w:type`).
+    pub fn t_type(&self) -> Option<ST_TblStyleOverrideType> {
+        self.t_type
+    }
+
+    /// Set the kind of override, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<ST_TblStyleOverrideType>) {
+        self.t_type = v;
+    }
+
+    /// The paragraph properties (`w:pPr`), if set.
+    pub fn p_pr(&self) -> Option<&ParagraphProperties> {
+        self.p_pr.as_ref()
+    }
+
+    /// Set the paragraph properties, or `None` to clear.
+    pub fn set_p_pr(&mut self, v: Option<ParagraphProperties>) {
+        self.p_pr = v;
+    }
+
+    /// The run properties (`w:rPr`), if set.
+    pub fn r_pr(&self) -> Option<&RunProperties> {
+        self.r_pr.as_ref()
+    }
+
+    /// Set the run properties, or `None` to clear.
+    pub fn set_r_pr(&mut self, v: Option<RunProperties>) {
+        self.r_pr = v;
+    }
+
+    /// The table properties (`w:tblPr`), if set.
+    pub fn tbl_pr(&self) -> Option<&TableProperties> {
+        self.tbl_pr.as_ref()
+    }
+
+    /// Set the table properties, or `None` to clear.
+    pub fn set_tbl_pr(&mut self, v: Option<TableProperties>) {
+        self.tbl_pr = v;
+    }
+
+    /// The row properties (`w:trPr`), if set.
+    pub fn tr_pr(&self) -> Option<&TableRowProperties> {
+        self.tr_pr.as_ref()
+    }
+
+    /// Set the row properties, or `None` to clear.
+    pub fn set_tr_pr(&mut self, v: Option<TableRowProperties>) {
+        self.tr_pr = v;
+    }
+
+    /// The cell properties (`w:tcPr`), if set.
+    pub fn tc_pr(&self) -> Option<&TableCellProperties> {
+        self.tc_pr.as_ref()
+    }
+
+    /// Set the cell properties, or `None` to clear.
+    pub fn set_tc_pr(&mut self, v: Option<TableCellProperties>) {
+        self.tc_pr = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "tblStylePr" {
+            return Err(unsupported(format!(
+                "expected w:tblStylePr but got <{}>",
+                el.local_name()
+            )));
+        }
+        let t_type = optional_w_attr(el, expected_ns, "type")
+            .map(|v| ST_TblStyleOverrideType::parse(&v))
+            .transpose()?;
+        let mut p_pr = None;
+        let mut r_pr = None;
+        let mut tbl_pr = None;
+        let mut tr_pr = None;
+        let mut tc_pr = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:tblStylePr>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "pPr" => {
+                    if p_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:pPr"));
+                    }
+                    p_pr = Some(ParagraphProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rPr" => {
+                    if r_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:rPr"));
+                    }
+                    r_pr = Some(RunProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tblPr" => {
+                    if tbl_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:tblPr"));
+                    }
+                    tbl_pr = Some(TableProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "trPr" => {
+                    if tr_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:trPr"));
+                    }
+                    tr_pr = Some(TableRowProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tcPr" => {
+                    if tc_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:tcPr"));
+                    }
+                    tc_pr = Some(TableCellProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "tblStylePr child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            t_type,
+            p_pr,
+            r_pr,
+            tbl_pr,
+            tr_pr,
+            tc_pr,
+        })
+    }
+
+    fn append(
+        e: &TableStyleProperties,
+        el: &mut XmlElement,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) {
+        if let Some(v) = e.t_type {
+            el.set_attribute("w:type", Some(ns), Some(v.format()))
+                .expect("w:type");
+        }
+        if let Some(v) = &e.p_pr {
+            let mut child = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:pPr");
+        }
+        if let Some(v) = &e.r_pr {
+            let mut child = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:rPr");
+        }
+        if let Some(v) = &e.tbl_pr {
+            let mut child = doc
+                .create_element("w:tblPr", Some(ns.into()))
+                .expect("w:tblPr");
+            TableProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:tblPr");
+        }
+        if let Some(v) = &e.tr_pr {
+            let mut child = doc
+                .create_element("w:trPr", Some(ns.into()))
+                .expect("w:trPr");
+            TableRowProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:trPr");
+        }
+        if let Some(v) = &e.tc_pr {
+            let mut child = doc
+                .create_element("w:tcPr", Some(ns.into()))
+                .expect("w:tcPr");
+            TableCellProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:tcPr");
+        }
+    }
+}
+
+/// A style definition (`w_CT_Style`): one `w:style` element of the styles
+/// part.
+///
+/// The attribute members (`w:type`, `w:styleId`, `w:default`,
+/// `w:customStyle`) and the element members of `w_CT_Style` are modelled;
+/// `w:pPr`, `w:rPr`, `w:tblPr`, `w:trPr`, and `w:tcPr` reuse the main
+/// document's property types.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Style {
+    /// `w:type` — the style type.
+    t_type: Option<ST_StyleType>,
+    /// `w:styleId` — the style identifier.
+    style_id: Option<ST_String>,
+    /// `w:default` — this is the default style of its type.
+    default: Option<ST_OnOff>,
+    /// `w:customStyle` — the style is user-defined.
+    custom_style: Option<ST_OnOff>,
+    /// `w:name` — the style's display name.
+    name: Option<ST_String>,
+    /// `w:aliases` — comma-separated aliases.
+    aliases: Option<ST_String>,
+    /// `w:basedOn` — the style this style is based on.
+    based_on: Option<ST_String>,
+    /// `w:next` — the style to apply after this style.
+    next: Option<ST_String>,
+    /// `w:link` — the linked style (character style for a paragraph style).
+    link: Option<ST_String>,
+    /// `w:autoRedefine` — redefine all instances automatically.
+    auto_redefine: Option<ST_OnOff>,
+    /// `w:hidden` — the style is hidden.
+    hidden: Option<ST_OnOff>,
+    /// `w:uiPriority` — the style's priority in the UI.
+    ui_priority: Option<ST_DecimalNumber>,
+    /// `w:semiHidden` — the style is hidden unless its contents are used.
+    semi_hidden: Option<ST_OnOff>,
+    /// `w:unhideWhenUsed` — the style is shown when used.
+    unhide_when_used: Option<ST_OnOff>,
+    /// `w:qFormat` — the style is shown in the style gallery.
+    q_format: Option<ST_OnOff>,
+    /// `w:locked` — the style cannot be redefined.
+    locked: Option<ST_OnOff>,
+    /// `w:personal` — the style is a personal style.
+    personal: Option<ST_OnOff>,
+    /// `w:personalCompose` — the style is a personal reply style.
+    personal_compose: Option<ST_OnOff>,
+    /// `w:personalReply` — the style is a personal reply style.
+    personal_reply: Option<ST_OnOff>,
+    /// `w:rsid` — the revision save ID the style was created/last modified in.
+    rsid: Option<ST_LongHexNumber>,
+    /// `w:pPr` — paragraph properties of the style.
+    p_pr: Option<ParagraphProperties>,
+    /// `w:rPr` — run properties of the style.
+    r_pr: Option<RunProperties>,
+    /// `w:tblPr` — table properties of the style.
+    tbl_pr: Option<TableProperties>,
+    /// `w:trPr` — row properties of the style.
+    tr_pr: Option<TableRowProperties>,
+    /// `w:tcPr` — cell properties of the style.
+    tc_pr: Option<TableCellProperties>,
+    /// `w:tblStylePr*` — conditional table style overrides.
+    tbl_style_pr: Vec<TableStyleProperties>,
+}
+
+impl Style {
+    /// Create a style definition of the given type and id.
+    pub fn with_identity(t_type: ST_StyleType, style_id: impl Into<String>) -> Self {
+        Self {
+            t_type: Some(t_type),
+            style_id: Some(ST_String::new(style_id.into())),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The style type (`w:type`).
+    pub fn t_type(&self) -> Option<ST_StyleType> {
+        self.t_type
+    }
+
+    /// Set the style type, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<ST_StyleType>) {
+        self.t_type = v;
+    }
+
+    /// The style id (`w:styleId`).
+    pub fn style_id(&self) -> Option<&str> {
+        self.style_id.as_ref().map(|s| s.format())
+    }
+
+    /// Set the style id, or `None` to clear.
+    pub fn set_style_id(&mut self, v: Option<impl Into<String>>) {
+        self.style_id = v.map(|v| ST_String::new(v.into()));
+    }
+
+    /// `w:default`, if set.
+    pub fn default(&self) -> Option<bool> {
+        self.default.map(|v| v.as_bool())
+    }
+
+    /// Set `w:default`, or `None` to clear.
+    pub fn set_default(&mut self, v: Option<bool>) {
+        self.default = v.map(ST_OnOff::from);
+    }
+
+    /// `w:customStyle`, if set.
+    pub fn custom_style(&self) -> Option<bool> {
+        self.custom_style.map(|v| v.as_bool())
+    }
+
+    /// Set `w:customStyle`, or `None` to clear.
+    pub fn set_custom_style(&mut self, v: Option<bool>) {
+        self.custom_style = v.map(ST_OnOff::from);
+    }
+
+    /// The style's display name (`w:name`), if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the style's display name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<ST_String>) {
+        self.name = v;
+    }
+
+    /// The style aliases (`w:aliases`), if set.
+    pub fn aliases(&self) -> Option<&ST_String> {
+        self.aliases.as_ref()
+    }
+
+    /// Set the style aliases, or `None` to clear.
+    pub fn set_aliases(&mut self, v: Option<ST_String>) {
+        self.aliases = v;
+    }
+
+    /// The based-on style (`w:basedOn`), if set.
+    pub fn based_on(&self) -> Option<&ST_String> {
+        self.based_on.as_ref()
+    }
+
+    /// Set the based-on style, or `None` to clear.
+    pub fn set_based_on(&mut self, v: Option<ST_String>) {
+        self.based_on = v;
+    }
+
+    /// The next style (`w:next`), if set.
+    pub fn next(&self) -> Option<&ST_String> {
+        self.next.as_ref()
+    }
+
+    /// Set the next style, or `None` to clear.
+    pub fn set_next(&mut self, v: Option<ST_String>) {
+        self.next = v;
+    }
+
+    /// The linked style (`w:link`), if set.
+    pub fn link(&self) -> Option<&ST_String> {
+        self.link.as_ref()
+    }
+
+    /// Set the linked style, or `None` to clear.
+    pub fn set_link(&mut self, v: Option<ST_String>) {
+        self.link = v;
+    }
+
+    /// `w:autoRedefine`, if set.
+    pub fn auto_redefine(&self) -> Option<bool> {
+        self.auto_redefine.map(|v| v.as_bool())
+    }
+
+    /// Set `w:autoRedefine`, or `None` to clear.
+    pub fn set_auto_redefine(&mut self, v: Option<bool>) {
+        self.auto_redefine = v.map(ST_OnOff::from);
+    }
+
+    /// `w:hidden`, if set.
+    pub fn hidden(&self) -> Option<bool> {
+        self.hidden.map(|v| v.as_bool())
+    }
+
+    /// Set `w:hidden`, or `None` to clear.
+    pub fn set_hidden(&mut self, v: Option<bool>) {
+        self.hidden = v.map(ST_OnOff::from);
+    }
+
+    /// `w:uiPriority`, if set.
+    pub fn ui_priority(&self) -> Option<ST_DecimalNumber> {
+        self.ui_priority
+    }
+
+    /// Set `w:uiPriority`, or `None` to clear.
+    pub fn set_ui_priority(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ui_priority = v;
+    }
+
+    /// `w:semiHidden`, if set.
+    pub fn semi_hidden(&self) -> Option<bool> {
+        self.semi_hidden.map(|v| v.as_bool())
+    }
+
+    /// Set `w:semiHidden`, or `None` to clear.
+    pub fn set_semi_hidden(&mut self, v: Option<bool>) {
+        self.semi_hidden = v.map(ST_OnOff::from);
+    }
+
+    /// `w:unhideWhenUsed`, if set.
+    pub fn unhide_when_used(&self) -> Option<bool> {
+        self.unhide_when_used.map(|v| v.as_bool())
+    }
+
+    /// Set `w:unhideWhenUsed`, or `None` to clear.
+    pub fn set_unhide_when_used(&mut self, v: Option<bool>) {
+        self.unhide_when_used = v.map(ST_OnOff::from);
+    }
+
+    /// `w:qFormat`, if set.
+    pub fn q_format(&self) -> Option<bool> {
+        self.q_format.map(|v| v.as_bool())
+    }
+
+    /// Set `w:qFormat`, or `None` to clear.
+    pub fn set_q_format(&mut self, v: Option<bool>) {
+        self.q_format = v.map(ST_OnOff::from);
+    }
+
+    /// `w:locked`, if set.
+    pub fn locked(&self) -> Option<bool> {
+        self.locked.map(|v| v.as_bool())
+    }
+
+    /// Set `w:locked`, or `None` to clear.
+    pub fn set_locked(&mut self, v: Option<bool>) {
+        self.locked = v.map(ST_OnOff::from);
+    }
+
+    /// `w:personal`, if set.
+    pub fn personal(&self) -> Option<bool> {
+        self.personal.map(|v| v.as_bool())
+    }
+
+    /// Set `w:personal`, or `None` to clear.
+    pub fn set_personal(&mut self, v: Option<bool>) {
+        self.personal = v.map(ST_OnOff::from);
+    }
+
+    /// `w:personalCompose`, if set.
+    pub fn personal_compose(&self) -> Option<bool> {
+        self.personal_compose.map(|v| v.as_bool())
+    }
+
+    /// Set `w:personalCompose`, or `None` to clear.
+    pub fn set_personal_compose(&mut self, v: Option<bool>) {
+        self.personal_compose = v.map(ST_OnOff::from);
+    }
+
+    /// `w:personalReply`, if set.
+    pub fn personal_reply(&self) -> Option<bool> {
+        self.personal_reply.map(|v| v.as_bool())
+    }
+
+    /// Set `w:personalReply`, or `None` to clear.
+    pub fn set_personal_reply(&mut self, v: Option<bool>) {
+        self.personal_reply = v.map(ST_OnOff::from);
+    }
+
+    /// The revision save ID (`w:rsid`), if set.
+    pub fn rsid(&self) -> Option<&ST_LongHexNumber> {
+        self.rsid.as_ref()
+    }
+
+    /// Set the revision save ID, or `None` to clear.
+    pub fn set_rsid(&mut self, v: Option<ST_LongHexNumber>) {
+        self.rsid = v;
+    }
+
+    /// The paragraph properties (`w:pPr`), if set.
+    pub fn p_pr(&self) -> Option<&ParagraphProperties> {
+        self.p_pr.as_ref()
+    }
+
+    /// Set the paragraph properties, or `None` to clear.
+    pub fn set_p_pr(&mut self, v: Option<ParagraphProperties>) {
+        self.p_pr = v;
+    }
+
+    /// The run properties (`w:rPr`), if set.
+    pub fn r_pr(&self) -> Option<&RunProperties> {
+        self.r_pr.as_ref()
+    }
+
+    /// Set the run properties, or `None` to clear.
+    pub fn set_r_pr(&mut self, v: Option<RunProperties>) {
+        self.r_pr = v;
+    }
+
+    /// The table properties (`w:tblPr`), if set.
+    pub fn tbl_pr(&self) -> Option<&TableProperties> {
+        self.tbl_pr.as_ref()
+    }
+
+    /// Set the table properties, or `None` to clear.
+    pub fn set_tbl_pr(&mut self, v: Option<TableProperties>) {
+        self.tbl_pr = v;
+    }
+
+    /// The row properties (`w:trPr`), if set.
+    pub fn tr_pr(&self) -> Option<&TableRowProperties> {
+        self.tr_pr.as_ref()
+    }
+
+    /// Set the row properties, or `None` to clear.
+    pub fn set_tr_pr(&mut self, v: Option<TableRowProperties>) {
+        self.tr_pr = v;
+    }
+
+    /// The cell properties (`w:tcPr`), if set.
+    pub fn tc_pr(&self) -> Option<&TableCellProperties> {
+        self.tc_pr.as_ref()
+    }
+
+    /// Set the cell properties, or `None` to clear.
+    pub fn set_tc_pr(&mut self, v: Option<TableCellProperties>) {
+        self.tc_pr = v;
+    }
+
+    /// The conditional table style overrides (`w:tblStylePr*`), in declaration
+    /// order.
+    pub fn tbl_style_pr(&self) -> &[TableStyleProperties] {
+        &self.tbl_style_pr
+    }
+
+    /// The conditional table style overrides, as a mutable slice.
+    pub fn tbl_style_pr_mut(&mut self) -> &mut Vec<TableStyleProperties> {
+        &mut self.tbl_style_pr
+    }
+
+    /// Append a conditional table style override.
+    pub fn push_tbl_style_pr(&mut self, v: TableStyleProperties) {
+        self.tbl_style_pr.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "style" {
+            return Err(unsupported(format!(
+                "expected w:style but got <{}>",
+                el.local_name()
+            )));
+        }
+        let t_type = optional_w_attr(el, expected_ns, "type")
+            .map(|v| ST_StyleType::parse(&v))
+            .transpose()?;
+        let style_id = optional_w_attr(el, expected_ns, "styleId").map(ST_String::new);
+        let default = optional_w_attr(el, expected_ns, "default")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let custom_style = optional_w_attr(el, expected_ns, "customStyle")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let mut name = None;
+        let mut aliases = None;
+        let mut based_on = None;
+        let mut next = None;
+        let mut link = None;
+        let mut auto_redefine = None;
+        let mut hidden = None;
+        let mut ui_priority = None;
+        let mut semi_hidden = None;
+        let mut unhide_when_used = None;
+        let mut q_format = None;
+        let mut locked = None;
+        let mut personal = None;
+        let mut personal_compose = None;
+        let mut personal_reply = None;
+        let mut rsid = None;
+        let mut p_pr = None;
+        let mut r_pr = None;
+        let mut tbl_pr = None;
+        let mut tr_pr = None;
+        let mut tc_pr = None;
+        let mut tbl_style_pr = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:style>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "name" => {
+                    name = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "aliases" => {
+                    aliases = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "basedOn" => {
+                    based_on = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "next" => {
+                    next = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "link" => {
+                    link = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autoRedefine" => {
+                    auto_redefine = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "hidden" => {
+                    hidden = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "uiPriority" => {
+                    // w:uiPriority is w_CT_DecimalNumber = attribute w:val { w_ST_DecimalNumber }
+                    ui_priority = optional_w_attr(&child, expected_ns, "val")
+                        .map(|v| ST_DecimalNumber::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "semiHidden" => {
+                    semi_hidden = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "unhideWhenUsed" => {
+                    unhide_when_used = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "qFormat" => {
+                    q_format = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "locked" => {
+                    locked = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "personal" => {
+                    personal = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "personalCompose" => {
+                    personal_compose = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "personalReply" => {
+                    personal_reply = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rsid" => {
+                    rsid = Some(w_val_long_hex(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pPr" => {
+                    if p_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:pPr"));
+                    }
+                    p_pr = Some(ParagraphProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rPr" => {
+                    if r_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:rPr"));
+                    }
+                    r_pr = Some(RunProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tblPr" => {
+                    if tbl_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:tblPr"));
+                    }
+                    tbl_pr = Some(TableProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "trPr" => {
+                    if tr_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:trPr"));
+                    }
+                    tr_pr = Some(TableRowProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tcPr" => {
+                    if tc_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:tcPr"));
+                    }
+                    tc_pr = Some(TableCellProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tblStylePr" => {
+                    tbl_style_pr.push(TableStyleProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "style child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            t_type,
+            style_id,
+            default,
+            custom_style,
+            name,
+            aliases,
+            based_on,
+            next,
+            link,
+            auto_redefine,
+            hidden,
+            ui_priority,
+            semi_hidden,
+            unhide_when_used,
+            q_format,
+            locked,
+            personal,
+            personal_compose,
+            personal_reply,
+            rsid,
+            p_pr,
+            r_pr,
+            tbl_pr,
+            tr_pr,
+            tc_pr,
+            tbl_style_pr,
+        })
+    }
+
+    fn append(s: &Style, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = s.t_type {
+            el.set_attribute("w:type", Some(ns), Some(v.format()))
+                .expect("w:type");
+        }
+        if let Some(v) = &s.style_id {
+            el.set_attribute("w:styleId", Some(ns), Some(v.format()))
+                .expect("w:styleId");
+        }
+        set_optional_onoff(el, ns, "w:default", s.default);
+        set_optional_onoff(el, ns, "w:customStyle", s.custom_style);
+        append_w_ct_string_el(doc, "w:name", s.name.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:aliases", s.aliases.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:basedOn", s.based_on.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:next", s.next.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:link", s.link.as_ref(), el, ns);
+        append_style_flag_el(doc, "w:autoRedefine", s.auto_redefine, el, ns);
+        append_style_flag_el(doc, "w:hidden", s.hidden, el, ns);
+        if let Some(v) = s.ui_priority {
+            let mut e = doc
+                .create_element("w:uiPriority", Some(ns.into()))
+                .expect("w:uiPriority");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:uiPriority val");
+            el.append_child(e).expect("append w:uiPriority");
+        }
+        append_style_flag_el(doc, "w:semiHidden", s.semi_hidden, el, ns);
+        append_style_flag_el(doc, "w:unhideWhenUsed", s.unhide_when_used, el, ns);
+        append_style_flag_el(doc, "w:qFormat", s.q_format, el, ns);
+        append_style_flag_el(doc, "w:locked", s.locked, el, ns);
+        append_style_flag_el(doc, "w:personal", s.personal, el, ns);
+        append_style_flag_el(doc, "w:personalCompose", s.personal_compose, el, ns);
+        append_style_flag_el(doc, "w:personalReply", s.personal_reply, el, ns);
+        if let Some(v) = &s.rsid {
+            let mut e = doc
+                .create_element("w:rsid", Some(ns.into()))
+                .expect("w:rsid");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:rsid val");
+            el.append_child(e).expect("append w:rsid");
+        }
+        if let Some(v) = &s.p_pr {
+            let mut e = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:pPr");
+        }
+        if let Some(v) = &s.r_pr {
+            let mut e = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:rPr");
+        }
+        if let Some(v) = &s.tbl_pr {
+            let mut e = doc
+                .create_element("w:tblPr", Some(ns.into()))
+                .expect("w:tblPr");
+            TableProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tblPr");
+        }
+        if let Some(v) = &s.tr_pr {
+            let mut e = doc
+                .create_element("w:trPr", Some(ns.into()))
+                .expect("w:trPr");
+            TableRowProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:trPr");
+        }
+        if let Some(v) = &s.tc_pr {
+            let mut e = doc
+                .create_element("w:tcPr", Some(ns.into()))
+                .expect("w:tcPr");
+            TableCellProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tcPr");
+        }
+        for tsp in &s.tbl_style_pr {
+            let mut e = doc
+                .create_element("w:tblStylePr", Some(ns.into()))
+                .expect("w:tblStylePr");
+            TableStyleProperties::append(tsp, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tblStylePr");
+        }
+    }
+}
+
+/// Append an optional `w_CT_String` element (attribute `w:val`).
+fn append_w_ct_string_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<&ST_String>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w_CT_String");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w_CT_String");
+    }
+}
+
+/// Append an optional on/off style element (`w_CT_OnOff` with optional
+/// `w:val`; a bare element means on).
+fn append_style_flag_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_OnOff>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        append_onoff_el(doc, qname, &v, el, ns);
+    }
+}
+
+/// Read the required `w:val` of a `w_CT_LongHexNumber` element
+/// (an [`ST_LongHexNumber`]).
+fn w_val_long_hex(el: &XmlElement, expected_ns: &str) -> Result<ST_LongHexNumber, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_LongHexNumber::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:rsid requires a w:val of w_ST_LongHexNumber"))
+}
+
 /// A WordprocessingML main document (`w:document` element).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
@@ -11824,5 +13409,162 @@ mod tests {
                 "missing w:lid should be rejected"
             );
         });
+    }
+
+    #[test]
+    fn styles_round_trip_strict() {
+        use crate::ooxml::{ST_DecimalNumber, ST_String, ST_StyleType};
+
+        let mut styles = Styles::new();
+
+        // Document defaults: a run-properties default with bold.
+        let mut r_pr = RunProperties::new();
+        r_pr.set_bold(Some(true));
+        let mut dd = DocDefaults::new();
+        dd.set_r_pr_default(Some(r_pr));
+        styles.set_doc_defaults(Some(dd));
+
+        // Latent styles with one exception.
+        let mut ls = LatentStyles::new();
+        ls.set_count(Some(ST_DecimalNumber::parse("1").unwrap()));
+        ls.set_def_q_format(Some(true));
+        let mut e = LsdException::new();
+        e.set_name(Some(ST_String::new("heading 1")));
+        e.set_q_format(Some(true));
+        ls.push_lsd_exception(e);
+        styles.set_latent_styles(Some(ls));
+
+        // A paragraph style with name, basedOn, next, link, uiPriority, rsid,
+        // and pPr/rPr.
+        let mut s = Style::with_identity(ST_StyleType::Paragraph, "MyStyle");
+        s.set_name(Some(ST_String::new("My Style")));
+        s.set_based_on(Some(ST_String::new("Normal")));
+        s.set_next(Some(ST_String::new("NextStyle")));
+        s.set_link(Some(ST_String::new("MyCharStyle")));
+        s.set_ui_priority(Some(ST_DecimalNumber::parse("7").unwrap()));
+        s.set_default(Some(true));
+        s.set_custom_style(Some(false));
+        s.set_q_format(Some(true));
+        {
+            let mut p_pr = ParagraphProperties::new();
+            p_pr.set_p_style(Some(ST_String::new("Normal")));
+            s.set_p_pr(Some(p_pr));
+        }
+        {
+            let mut r_pr = RunProperties::new();
+            r_pr.set_bold(Some(true));
+            s.set_r_pr(Some(r_pr));
+        }
+        styles.push_style(s);
+
+        // A table style with a conditional tblStylePr override.
+        let mut ts = Style::with_identity(ST_StyleType::Table, "MyTable");
+        ts.set_name(Some(ST_String::new("My Table")));
+        let mut tsp = TableStyleProperties::new();
+        tsp.set_t_type(Some(ST_TblStyleOverrideType::FirstRow));
+        let mut r_pr = RunProperties::new();
+        r_pr.set_bold(Some(true));
+        tsp.set_r_pr(Some(r_pr));
+        ts.push_tbl_style_pr(tsp);
+        styles.push_style(ts);
+
+        let xml = styles.to_xml();
+        assert!(xml.contains("w:docDefaults"), "{xml}");
+        assert!(xml.contains("w:latentStyles"), "{xml}");
+        assert!(xml.contains("w:lsdException"), "{xml}");
+        assert!(xml.contains("w:styleId=\"MyStyle\""), "{xml}");
+        assert!(xml.contains("w:styleId=\"MyTable\""), "{xml}");
+        assert!(xml.contains("w:tblStylePr"), "{xml}");
+
+        let xml2 = xml.clone();
+        let styles2 = super::super::with_large_stack(move || {
+            Styles::from_xml(&xml2, ConformanceClass::Strict).expect("styles round-trip")
+        });
+        assert_eq!(styles2.styles().len(), 2);
+        let my = styles2.style_by_id("MyStyle").expect("MyStyle");
+        assert_eq!(my.t_type(), Some(ST_StyleType::Paragraph));
+        assert_eq!(my.style_id(), Some("MyStyle"));
+        assert_eq!(my.name().map(|s| s.format()), Some("My Style"));
+        assert_eq!(my.based_on().map(|s| s.format()), Some("Normal"));
+        assert_eq!(my.next().map(|s| s.format()), Some("NextStyle"));
+        assert_eq!(my.link().map(|s| s.format()), Some("MyCharStyle"));
+        assert_eq!(
+            my.ui_priority().map(|v| v.as_i64()),
+            Some(ST_DecimalNumber::parse("7").unwrap().as_i64())
+        );
+        assert_eq!(my.default(), Some(true));
+        assert_eq!(my.custom_style(), Some(false));
+        assert!(my.p_pr().is_some());
+        assert!(my.r_pr().is_some());
+        let tbl = styles2.style_by_id("MyTable").expect("MyTable");
+        assert_eq!(tbl.t_type(), Some(ST_StyleType::Table));
+        assert_eq!(tbl.tbl_style_pr.len(), 1);
+        assert_eq!(
+            tbl.tbl_style_pr[0].t_type(),
+            Some(ST_TblStyleOverrideType::FirstRow)
+        );
+        let dd = styles2.doc_defaults().expect("docDefaults");
+        assert!(dd.r_pr_default().is_some());
+        let ls = styles2.latent_styles().expect("latentStyles");
+        assert_eq!(ls.lsd_exceptions().len(), 1);
+        assert_eq!(
+            ls.lsd_exceptions()[0].name().map(|s| s.format()),
+            Some("heading 1")
+        );
+    }
+
+    #[test]
+    fn styles_round_trip_transitional() {
+        use crate::ooxml::{ST_String, ST_StyleType};
+
+        let mut styles = Styles::with_conformance(ConformanceClass::Transitional);
+        let mut s = Style::with_identity(ST_StyleType::Character, "Emphasis");
+        s.set_name(Some(ST_String::new("Emphasis")));
+        styles.push_style(s);
+
+        let xml = styles.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional styles xml should use the 2006 namespace, got: {xml}"
+        );
+        let xml2 = xml.clone();
+        let styles2 = super::super::with_large_stack(move || {
+            Styles::from_xml(&xml2, ConformanceClass::Transitional).expect("transitional styles")
+        });
+        assert_eq!(styles2.styles().len(), 1);
+        assert_eq!(styles2.styles()[0].style_id(), Some("Emphasis"));
+    }
+
+    #[test]
+    fn styles_empty_round_trips() {
+        let styles = Styles::new();
+        let xml = styles.to_xml();
+        let xml2 = xml.clone();
+        let styles2 = super::super::with_large_stack(move || {
+            Styles::from_xml(&xml2, ConformanceClass::Strict).expect("empty styles round-trip")
+        });
+        assert_eq!(styles2.styles().len(), 0);
+        assert!(styles2.doc_defaults().is_none());
+        assert!(styles2.latent_styles().is_none());
+    }
+
+    #[test]
+    fn styles_strict_rejects_transitional_namespace() {
+        use crate::ooxml::{ST_String, ST_StyleType};
+
+        let mut transitional = Styles::with_conformance(ConformanceClass::Transitional);
+        let mut s = Style::with_identity(ST_StyleType::Paragraph, "X");
+        s.set_name(Some(ST_String::new("X")));
+        transitional.push_style(s);
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Styles::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional styles must not validate as strict");
     }
 }

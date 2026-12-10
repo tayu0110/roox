@@ -19,7 +19,13 @@ Implemented so far:
   runs with the complete `w_EG_RunInnerContent` and `w_EG_RPrBase`
   content (including DrawingML `w:drawing` shapes and pictures), and
   section properties. Both strict and transitional conformance classes
-  are supported, validated against the embedded RELAX NG schemas.
+  are supported, validated against the embedded RELAX NG schemas. The
+  styles part (`word/styles.xml`) is modelled as
+  [`Styles`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Styles.html)
+  with [`Style`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Style.html),
+  [`DocDefaults`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.DocDefaults.html),
+  and
+  [`LatentStyles`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.LatentStyles.html).
 - DrawingML (`w:drawing` content): the
   [Drawing](https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Drawing.html)
   model with `wp:inline` and `wp:anchor` shapes and pictures; unmodeled
