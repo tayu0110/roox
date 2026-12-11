@@ -31,21 +31,23 @@ pub use part_name::{ConformanceClass, PartName};
 pub use schema::{parse_schema, validate_xml};
 pub use shared_types::{
     ST_Border, ST_CalendarType, ST_ChapterSep, ST_CombineBrackets, ST_ConformanceClass,
-    ST_DecimalNumber, ST_DocGrid, ST_Em, ST_FixedPercentage, ST_Guid, ST_HdrFtr, ST_HeightRule,
-    ST_HexColor, ST_HexColorRGB, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
-    ST_LevelSuffix, ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber,
-    ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
-    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation, ST_Panose,
-    ST_Percentage, ST_PositiveFixedPercentage, ST_PositivePercentage, ST_PositiveUniversalMeasure,
-    ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
-    ST_SignedTwipsMeasure, ST_String, ST_StyleType, ST_TblLayoutType, ST_TblStyleOverrideType,
-    ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure,
-    ST_Underline, ST_UniversalMeasure, ST_UnsignedDecimalNumber, ST_VerticalAlignRun,
-    ST_VerticalJc, ST_XAlign, ST_XmlName, ST_YAlign,
+    ST_DecimalNumber, ST_DocGrid, ST_EdnPos, ST_Em, ST_FixedPercentage, ST_FtnEdn, ST_FtnPos,
+    ST_Guid, ST_HdrFtr, ST_HeightRule, ST_HexColor, ST_HexColorRGB, ST_Highlight, ST_Hint,
+    ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix, ST_LineNumberRestart,
+    ST_LineSpacingRule, ST_LongHexNumber, ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType,
+    ST_NumberFormat, ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder,
+    ST_PageOrientation, ST_Panose, ST_Percentage, ST_PositiveFixedPercentage,
+    ST_PositivePercentage, ST_PositiveUniversalMeasure, ST_RelationshipId, ST_RestartNumber,
+    ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure,
+    ST_String, ST_StyleType, ST_TblLayoutType, ST_TblStyleOverrideType, ST_TblWidthType,
+    ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline,
+    ST_UniversalMeasure, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc, ST_XAlign,
+    ST_XmlName, ST_YAlign,
 };
 pub use wordprocessingml::{
-    AbstractNum, DocDefaults, LatentStyles, LevelText, LsdException, Lvl, LvlLegacy, Num, NumFmt,
-    NumLvl, NumPicBullet, Numbering, Style, Styles, TableStyleProperties,
+    AbstractNum, DocDefaults, Endnotes, FootnoteEndnote, Footnotes, LatentStyles, LevelText,
+    LsdException, Lvl, LvlLegacy, Num, NumFmt, NumLvl, NumPicBullet, Numbering, Style, Styles,
+    TableStyleProperties,
 };
 
 /// Content-part default namespaces for each conformance class, as specified by

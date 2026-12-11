@@ -72,13 +72,17 @@
 //! - ISO/IEC 29500-1:2021, Clause 22 (WordprocessingML)
 //! - ISO/IEC 29500-4:2021
 
+// The simple types retain their specification names (ECMA-376 `ST_*`) rather
+// than the conventional upper-camel-case Rust type names.
+#![allow(non_camel_case_types)]
+
 use anyxml::sax::XMLReader;
 use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
-    ST_Border, ST_ChapterSep, ST_CombineBrackets, ST_DecimalNumber, ST_DocGrid, ST_Em,
+    ST_Border, ST_ChapterSep, ST_CombineBrackets, ST_DecimalNumber, ST_DocGrid, ST_Em, ST_FtnEdn,
     ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
     ST_LevelSuffix, ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber,
     ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
@@ -10868,6 +10872,440 @@ impl NumPicBullet {
     }
 }
 
+/// A single footnote (`w:footnote` element) or endnote (`w:endnote` element)
+/// of a footnotes/endnotes part (`w_CT_FtnEdn`).
+///
+/// The attribute members are the optional `w:type` (`w_ST_FtnEdn`) and the
+/// required `w:id` (`w_ST_DecimalNumber`); the element members are the
+/// block-level content (`w_EG_BlockLevelElts+`), modelled as the existing
+/// [`Block`] type.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FootnoteEndnote {
+    /// `w:type` — the note type (separator, continuation, ...).
+    t_type: Option<ST_FtnEdn>,
+    /// `w:id` — the note identifier (required).
+    id: Option<ST_DecimalNumber>,
+    /// The block-level content of the note (paragraphs and tables).
+    blocks: Vec<Block>,
+}
+
+impl FootnoteEndnote {
+    /// Create a note with the given id and the given block content.
+    pub fn with_id(id: impl Into<ST_DecimalNumber>, blocks: Vec<Block>) -> Self {
+        Self {
+            t_type: None,
+            id: Some(id.into()),
+            blocks,
+        }
+    }
+
+    /// The note type (`w:type`), if set.
+    pub fn t_type(&self) -> Option<ST_FtnEdn> {
+        self.t_type
+    }
+
+    /// Set the note type, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<ST_FtnEdn>) {
+        self.t_type = v;
+    }
+
+    /// The note id (`w:id`).
+    pub fn id(&self) -> Option<ST_DecimalNumber> {
+        self.id
+    }
+
+    /// Set the note id, or `None` to clear.
+    pub fn set_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.id = v;
+    }
+
+    /// The block-level content of the note (paragraphs and tables).
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// The block-level content, as a mutable slice.
+    pub fn blocks_mut(&mut self) -> &mut Vec<Block> {
+        &mut self.blocks
+    }
+
+    /// Append a block to the note.
+    pub fn push_block(&mut self, b: Block) {
+        self.blocks.push(b);
+    }
+
+    /// Append a paragraph to the note.
+    pub fn push_paragraph(&mut self, p: Paragraph) {
+        self.blocks.push(Block::Paragraph(p));
+    }
+
+    /// Append a table to the note.
+    pub fn push_table(&mut self, t: Table) {
+        self.blocks.push(Block::Table(t));
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let t_type = optional_w_attr(el, expected_ns, "type")
+            .map(|v| ST_FtnEdn::parse(&v))
+            .transpose()?;
+        let id = optional_w_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let blocks = build_blocks(el, expected_ns, &[])?;
+        Ok(Self { t_type, id, blocks })
+    }
+
+    fn append(
+        n: &FootnoteEndnote,
+        el: &mut XmlElement,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+        prefix: &str,
+    ) {
+        if let Some(t_type) = n.t_type {
+            el.set_attribute("w:type", Some(ns), Some(t_type.format()))
+                .expect("w:type");
+        }
+        if let Some(id) = n.id {
+            el.set_attribute("w:id", Some(ns), Some(&id.to_string()))
+                .expect("w:id");
+        }
+        for b in &n.blocks {
+            let mut child = create_block_element(b, doc, ns);
+            append_block(b, &mut child, doc, ns, prefix);
+            el.append_child(child).expect("append block");
+        }
+    }
+}
+
+/// The footnotes part of a WordprocessingML document (`w:footnotes` element,
+/// `word/footnotes.xml`; ISO/IEC 29500-1 11.3.7).
+///
+/// The model mirrors `w_CT_Footnotes`: zero or more [`FootnoteEndnote`]
+/// definitions (`w:footnote*`), each holding block-level content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Footnotes {
+    conformance: ConformanceClass,
+    notes: Vec<FootnoteEndnote>,
+}
+
+impl Default for Footnotes {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            notes: Vec::new(),
+        }
+    }
+}
+
+impl Footnotes {
+    /// Create an empty footnotes part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty footnotes part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this footnotes part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The footnote definitions (`w:footnote*`), in declaration order.
+    pub fn notes(&self) -> &[FootnoteEndnote] {
+        &self.notes
+    }
+
+    /// The footnote definitions, as a mutable slice.
+    pub fn notes_mut(&mut self) -> &mut Vec<FootnoteEndnote> {
+        &mut self.notes
+    }
+
+    /// Append a footnote definition.
+    pub fn push_note(&mut self, n: FootnoteEndnote) {
+        self.notes.push(n);
+    }
+
+    /// The footnote with the given id, if any.
+    pub fn note_by_id(&self, id: i64) -> Option<&FootnoteEndnote> {
+        self.notes
+            .iter()
+            .find(|n| n.id.is_some_and(|v| v.as_i64() == id))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML footnotes part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLFootnotes, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "footnotes" {
+            return Err(unsupported(format!(
+                "expected <footnotes> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "footnotes root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut notes = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:footnotes>: <{}> is in {:?} but the footnotes namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "footnote" => {
+                    notes.push(FootnoteEndnote::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "footnotes child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { conformance, notes })
+    }
+
+    /// Serialize the footnotes part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:footnotes", Some(ns.into()))
+            .expect("w:footnotes");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for n in &self.notes {
+            let mut e = doc
+                .create_element("w:footnote", Some(ns.into()))
+                .expect("w:footnote");
+            FootnoteEndnote::append(n, &mut e, &doc, ns, prefix);
+            root.append_child(e).expect("append w:footnote");
+        }
+        doc.append_child(root).expect("append w:footnotes");
+        doc.to_string()
+    }
+}
+
+/// The endnotes part of a WordprocessingML document (`w:endnotes` element,
+/// `word/endnotes.xml`; ISO/IEC 29500-1 11.3.4).
+///
+/// The model mirrors `w_CT_Endnotes`: zero or more [`FootnoteEndnote`]
+/// definitions (`w:endnote*`), each holding block-level content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endnotes {
+    conformance: ConformanceClass,
+    notes: Vec<FootnoteEndnote>,
+}
+
+impl Default for Endnotes {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            notes: Vec::new(),
+        }
+    }
+}
+
+impl Endnotes {
+    /// Create an empty endnotes part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty endnotes part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this endnotes part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The endnote definitions (`w:endnote*`), in declaration order.
+    pub fn notes(&self) -> &[FootnoteEndnote] {
+        &self.notes
+    }
+
+    /// The endnote definitions, as a mutable slice.
+    pub fn notes_mut(&mut self) -> &mut Vec<FootnoteEndnote> {
+        &mut self.notes
+    }
+
+    /// Append an endnote definition.
+    pub fn push_note(&mut self, n: FootnoteEndnote) {
+        self.notes.push(n);
+    }
+
+    /// The endnote with the given id, if any.
+    pub fn note_by_id(&self, id: i64) -> Option<&FootnoteEndnote> {
+        self.notes
+            .iter()
+            .find(|n| n.id.is_some_and(|v| v.as_i64() == id))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML endnotes part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLEndnotes, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "endnotes" {
+            return Err(unsupported(format!(
+                "expected <endnotes> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "endnotes root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut notes = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:endnotes>: <{}> is in {:?} but the endnotes namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "endnote" => {
+                    notes.push(FootnoteEndnote::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "endnotes child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { conformance, notes })
+    }
+
+    /// Serialize the endnotes part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:endnotes", Some(ns.into()))
+            .expect("w:endnotes");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for n in &self.notes {
+            let mut e = doc
+                .create_element("w:endnote", Some(ns.into()))
+                .expect("w:endnote");
+            FootnoteEndnote::append(n, &mut e, &doc, ns, prefix);
+            root.append_child(e).expect("append w:endnote");
+        }
+        doc.append_child(root).expect("append w:endnotes");
+        doc.to_string()
+    }
+}
+
 /// A WordprocessingML main document (`w:document` element).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
@@ -15353,5 +15791,117 @@ mod tests {
             Numbering::from_xml(xml, ConformanceClass::Strict).is_err()
         });
         assert!(err, "w:pict in w:numPicBullet must be rejected");
+    }
+
+    #[test]
+    fn footnotes_round_trip_strict() {
+        let mut note = FootnoteEndnote::with_id(ST_DecimalNumber::parse("1").unwrap(), vec![]);
+        note.push_paragraph(Paragraph::text("The note text."));
+
+        let mut separator = FootnoteEndnote::with_id(ST_DecimalNumber::parse("0").unwrap(), vec![]);
+        separator.set_t_type(Some(ST_FtnEdn::Separator));
+        separator.push_paragraph(Paragraph::text("separator"));
+
+        let mut footnotes = Footnotes::new();
+        footnotes.push_note(separator);
+        footnotes.push_note(note);
+
+        let xml = footnotes.to_xml();
+        assert!(xml.contains("w:footnotes"), "{xml}");
+        assert!(xml.contains("w:footnote"), "{xml}");
+        assert!(xml.contains(r#"w:id="1""#), "{xml}");
+        assert!(xml.contains(r#"w:type="separator""#), "{xml}");
+        assert!(xml.contains("The note text."), "{xml}");
+
+        let xml2 = xml.clone();
+        let footnotes2 = super::super::with_large_stack(move || {
+            Footnotes::from_xml(&xml2, ConformanceClass::Strict).expect("footnotes round-trip")
+        });
+        assert_eq!(footnotes2.notes().len(), 2);
+        let note2 = footnotes2.note_by_id(1).expect("note 1");
+        assert_eq!(note2.id().map(|v| v.as_i64()), Some(1));
+        assert_eq!(note2.t_type(), None);
+        assert_eq!(note2.blocks().len(), 1);
+        let p = note2.blocks()[0]
+            .as_paragraph()
+            .expect("note block is a paragraph");
+        assert_eq!(p.runs().len(), 1);
+        match &p.runs()[0].content()[0] {
+            RunContent::Text(t) => assert_eq!(t.content(), "The note text."),
+            other => panic!("expected Text in note, got {other:?}"),
+        }
+        let sep2 = footnotes2.note_by_id(0).expect("separator note 0");
+        assert_eq!(sep2.t_type(), Some(ST_FtnEdn::Separator));
+    }
+
+    #[test]
+    fn footnotes_round_trip_transitional() {
+        let note = FootnoteEndnote::with_id(ST_DecimalNumber::parse("1").unwrap(), vec![]);
+        let mut footnotes = Footnotes::with_conformance(ConformanceClass::Transitional);
+        footnotes.push_note(note);
+
+        let xml = footnotes.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional footnotes xml should use the 2006 namespace, got: {xml}"
+        );
+        let xml2 = xml.clone();
+        let footnotes2 = super::super::with_large_stack(move || {
+            Footnotes::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional footnotes round-trip")
+        });
+        assert_eq!(footnotes2.notes().len(), 1);
+    }
+
+    #[test]
+    fn endnotes_round_trip_strict() {
+        let note = FootnoteEndnote::with_id(ST_DecimalNumber::parse("42").unwrap(), vec![]);
+        let mut endnotes = Endnotes::new();
+        endnotes.push_note(note);
+
+        let xml = endnotes.to_xml();
+        assert!(xml.contains("w:endnotes"), "{xml}");
+        assert!(xml.contains("w:endnote"), "{xml}");
+        assert!(xml.contains(r#"w:id="42""#), "{xml}");
+
+        let xml2 = xml.clone();
+        let endnotes2 = super::super::with_large_stack(move || {
+            Endnotes::from_xml(&xml2, ConformanceClass::Strict).expect("endnotes round-trip")
+        });
+        assert_eq!(endnotes2.notes().len(), 1);
+        assert_eq!(
+            endnotes2.note_by_id(42).unwrap().id().map(|v| v.as_i64()),
+            Some(42)
+        );
+    }
+
+    #[test]
+    fn endnotes_empty_round_trips() {
+        let endnotes = Endnotes::new();
+        let xml = endnotes.to_xml();
+        let xml2 = xml.clone();
+        let endnotes2 = super::super::with_large_stack(move || {
+            Endnotes::from_xml(&xml2, ConformanceClass::Strict).expect("empty endnotes round-trip")
+        });
+        assert_eq!(endnotes2.notes().len(), 0);
+    }
+
+    #[test]
+    fn footnotes_strict_rejects_transitional_namespace() {
+        let mut transitional = Footnotes::with_conformance(ConformanceClass::Transitional);
+        transitional.push_note(FootnoteEndnote::with_id(
+            ST_DecimalNumber::parse("1").unwrap(),
+            vec![],
+        ));
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Footnotes::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional footnotes must not validate as strict");
     }
 }

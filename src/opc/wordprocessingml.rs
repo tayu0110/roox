@@ -26,7 +26,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::wordprocessingml::{Document, Numbering, Styles};
+use crate::ooxml::wordprocessingml::{Document, Endnotes, Footnotes, Numbering, Styles};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -43,6 +43,12 @@ pub const WORD_STYLES_PART_NAME: &str = "word/styles.xml";
 /// The numbering part name of a WordprocessingML package.
 pub const WORD_NUMBERING_PART_NAME: &str = "word/numbering.xml";
 
+/// The footnotes part name of a WordprocessingML package.
+pub const WORD_FOOTNOTES_PART_NAME: &str = "word/footnotes.xml";
+
+/// The endnotes part name of a WordprocessingML package.
+pub const WORD_ENDNOTES_PART_NAME: &str = "word/endnotes.xml";
+
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
@@ -54,6 +60,14 @@ pub const WORDPROCESSINGML_STYLES_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML numbering part.
 pub const WORDPROCESSINGML_NUMBERING_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
+
+/// The media type of a WordprocessingML footnotes part.
+pub const WORDPROCESSINGML_FOOTNOTES_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
+
+/// The media type of a WordprocessingML endnotes part.
+pub const WORDPROCESSINGML_ENDNOTES_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -82,6 +96,24 @@ pub const NUMBERING_RELATIONSHIP_TYPE: &str =
 pub const NUMBERING_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
 
+/// The footnotes relationship type that names the footnotes part (strict).
+pub const FOOTNOTES_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/footnotes";
+
+/// The footnotes relationship type that names the footnotes part
+/// (transitional).
+pub const FOOTNOTES_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
+
+/// The endnotes relationship type that names the endnotes part (strict).
+pub const ENDNOTES_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/endnotes";
+
+/// The endnotes relationship type that names the endnotes part
+/// (transitional).
+pub const ENDNOTES_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes";
+
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
 /// Hold one to build, read, and write WordprocessingML content from and to an
@@ -107,6 +139,16 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the numbering part from the main
     /// document part when writing.
     numbering_rid: String,
+    /// The footnotes part model (`word/footnotes.xml`).
+    footnotes: Footnotes,
+    /// The relationship `Id` used to reference the footnotes part from the main
+    /// document part when writing.
+    footnotes_rid: String,
+    /// The endnotes part model (`word/endnotes.xml`).
+    endnotes: Endnotes,
+    /// The relationship `Id` used to reference the endnotes part from the main
+    /// document part when writing.
+    endnotes_rid: String,
 }
 
 impl WordprocessingML {
@@ -121,6 +163,10 @@ impl WordprocessingML {
             styles_rid: "rId2".into(),
             numbering: Numbering::with_conformance(conformance),
             numbering_rid: "rId3".into(),
+            footnotes: Footnotes::with_conformance(conformance),
+            footnotes_rid: "rId4".into(),
+            endnotes: Endnotes::with_conformance(conformance),
+            endnotes_rid: "rId5".into(),
         }
     }
 
@@ -175,6 +221,26 @@ impl WordprocessingML {
         &mut self.numbering
     }
 
+    /// The footnotes part model (`word/footnotes.xml`).
+    pub fn footnotes(&self) -> &Footnotes {
+        &self.footnotes
+    }
+
+    /// The footnotes part model, mutably.
+    pub fn footnotes_mut(&mut self) -> &mut Footnotes {
+        &mut self.footnotes
+    }
+
+    /// The endnotes part model (`word/endnotes.xml`).
+    pub fn endnotes(&self) -> &Endnotes {
+        &self.endnotes
+    }
+
+    /// The endnotes part model, mutably.
+    pub fn endnotes_mut(&mut self) -> &mut Endnotes {
+        &mut self.endnotes
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -196,6 +262,8 @@ impl WordprocessingML {
         let xml = self.document.to_xml();
         let styles_xml = self.styles.to_xml();
         let numbering_xml = self.numbering.to_xml();
+        let footnotes_xml = self.footnotes.to_xml();
+        let endnotes_xml = self.endnotes.to_xml();
 
         let mut package = Package::new(base_uri)?;
 
@@ -209,6 +277,14 @@ impl WordprocessingML {
         content_types.set_override(
             WORD_NUMBERING_PART_NAME,
             WORDPROCESSINGML_NUMBERING_MEDIA_TYPE,
+        );
+        content_types.set_override(
+            WORD_FOOTNOTES_PART_NAME,
+            WORDPROCESSINGML_FOOTNOTES_MEDIA_TYPE,
+        );
+        content_types.set_override(
+            WORD_ENDNOTES_PART_NAME,
+            WORDPROCESSINGML_ENDNOTES_MEDIA_TYPE,
         );
         package.replace_content_types(content_types);
 
@@ -224,6 +300,14 @@ impl WordprocessingML {
             ConformanceClass::Strict => NUMBERING_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => NUMBERING_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
+        let footnotes_relationship_type = match self.conformance {
+            ConformanceClass::Strict => FOOTNOTES_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => FOOTNOTES_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let endnotes_relationship_type = match self.conformance {
+            ConformanceClass::Strict => ENDNOTES_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => ENDNOTES_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
 
         let mut root = Relationships::new(base_uri, "")?;
         root.insert(Relationship::new(
@@ -234,8 +318,8 @@ impl WordprocessingML {
         )?);
         package.replace_root_relationships(root);
 
-        // The styles and numbering parts are referenced from the main document
-        // part through their relationships, written in
+        // The styles, numbering, footnotes, and endnotes parts are referenced
+        // from the main document part through their relationships, written in
         // `word/_rels/document.xml.rels`.
         let mut document_rels = Relationships::new(base_uri, WORD_DOCUMENT_PART_NAME)?;
         document_rels.insert(Relationship::new(
@@ -248,6 +332,18 @@ impl WordprocessingML {
             self.numbering_rid.clone(),
             numbering_relationship_type,
             "numbering.xml",
+            RelationshipMode::Internal,
+        )?);
+        document_rels.insert(Relationship::new(
+            self.footnotes_rid.clone(),
+            footnotes_relationship_type,
+            "footnotes.xml",
+            RelationshipMode::Internal,
+        )?);
+        document_rels.insert(Relationship::new(
+            self.endnotes_rid.clone(),
+            endnotes_relationship_type,
+            "endnotes.xml",
             RelationshipMode::Internal,
         )?);
         package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
@@ -273,6 +369,20 @@ impl WordprocessingML {
         );
         package.insert_part(numbering_part);
 
+        let footnotes_part = Part::new(
+            WORD_FOOTNOTES_PART_NAME,
+            Some(WORDPROCESSINGML_FOOTNOTES_MEDIA_TYPE),
+            footnotes_xml,
+        );
+        package.insert_part(footnotes_part);
+
+        let endnotes_part = Part::new(
+            WORD_ENDNOTES_PART_NAME,
+            Some(WORDPROCESSINGML_ENDNOTES_MEDIA_TYPE),
+            endnotes_xml,
+        );
+        package.insert_part(endnotes_part);
+
         Ok(package)
     }
 
@@ -295,6 +405,8 @@ impl WordprocessingML {
         let document = Document::from_xml(xml, conformance)?;
         let styles = Self::resolve_styles_part(package, conformance)?;
         let numbering = Self::resolve_numbering_part(package, conformance)?;
+        let footnotes = Self::resolve_footnotes_part(package, conformance)?;
+        let endnotes = Self::resolve_endnotes_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
@@ -303,6 +415,10 @@ impl WordprocessingML {
             styles_rid: "rId2".into(),
             numbering: numbering.unwrap_or_default(),
             numbering_rid: "rId3".into(),
+            footnotes: footnotes.unwrap_or_default(),
+            footnotes_rid: "rId4".into(),
+            endnotes: endnotes.unwrap_or_default(),
+            endnotes_rid: "rId5".into(),
         })
     }
 
@@ -393,6 +509,70 @@ impl WordprocessingML {
         let xml = part.text()?;
         let numbering = Numbering::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(numbering))
+    }
+
+    /// Resolve the footnotes part of a WordprocessingML package, using the main
+    /// document part's `footnotes` relationship to find its part name. The
+    /// footnotes part is optional; returns `Ok(None)` if no `footnotes`
+    /// relationship or part is present.
+    fn resolve_footnotes_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<Footnotes>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_footnotes = |r: &Relationship| {
+            r.r#type() == FOOTNOTES_RELATIONSHIP_TYPE
+                || r.r#type() == FOOTNOTES_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(footnotes_rel) = rels.iter().find(|r| is_footnotes(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(footnotes_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let footnotes = Footnotes::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(footnotes))
+    }
+
+    /// Resolve the endnotes part of a WordprocessingML package, using the main
+    /// document part's `endnotes` relationship to find its part name. The
+    /// endnotes part is optional; returns `Ok(None)` if no `endnotes`
+    /// relationship or part is present.
+    fn resolve_endnotes_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<Endnotes>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_endnotes = |r: &Relationship| {
+            r.r#type() == ENDNOTES_RELATIONSHIP_TYPE
+                || r.r#type() == ENDNOTES_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(endnotes_rel) = rels.iter().find(|r| is_endnotes(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(endnotes_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let endnotes = Endnotes::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(endnotes))
     }
 }
 
@@ -637,5 +817,127 @@ mod tests {
         ));
         let doc = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
         assert_eq!(doc.numbering().abstract_nums().len(), 0);
+    }
+
+    #[test]
+    fn footnotes_part_round_trip_strict() {
+        use crate::ooxml::ST_DecimalNumber;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        doc.footnotes_mut()
+            .push_note(crate::ooxml::wordprocessingml::FootnoteEndnote::with_id(
+                ST_DecimalNumber::parse("1").unwrap(),
+                vec![],
+            ));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_FOOTNOTES_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_FOOTNOTES_PART_NAME)
+                == Some(WORDPROCESSINGML_FOOTNOTES_MEDIA_TYPE)
+        );
+
+        let doc2 = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.footnotes().notes().len(), 1);
+        assert_eq!(
+            doc2.footnotes()
+                .note_by_id(1)
+                .unwrap()
+                .id()
+                .map(|v| v.as_i64()),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn endnotes_part_round_trip_strict() {
+        use crate::ooxml::ST_DecimalNumber;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        doc.endnotes_mut()
+            .push_note(crate::ooxml::wordprocessingml::FootnoteEndnote::with_id(
+                ST_DecimalNumber::parse("42").unwrap(),
+                vec![],
+            ));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_ENDNOTES_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_ENDNOTES_PART_NAME)
+                == Some(WORDPROCESSINGML_ENDNOTES_MEDIA_TYPE)
+        );
+
+        let doc2 = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.endnotes().notes().len(), 1);
+        assert_eq!(
+            doc2.endnotes()
+                .note_by_id(42)
+                .unwrap()
+                .id()
+                .map(|v| v.as_i64()),
+            Some(42)
+        );
+    }
+
+    #[test]
+    fn footnotes_part_round_trip_transitional() {
+        use crate::ooxml::ST_DecimalNumber;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        doc.footnotes_mut()
+            .push_note(crate::ooxml::wordprocessingml::FootnoteEndnote::with_id(
+                ST_DecimalNumber::parse("1").unwrap(),
+                vec![],
+            ));
+        doc.endnotes_mut()
+            .push_note(crate::ooxml::wordprocessingml::FootnoteEndnote::with_id(
+                ST_DecimalNumber::parse("1").unwrap(),
+                vec![],
+            ));
+
+        let package = doc.to_package(&base).unwrap();
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(doc2.footnotes().notes().len(), 1);
+        assert_eq!(doc2.endnotes().notes().len(), 1);
+    }
+
+    #[test]
+    fn package_without_footnotes_part_reads_empty_footnotes() {
+        use crate::opc::{ContentTypes, Package, Relationships};
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut package = Package::new(&base).unwrap();
+        package.replace_content_types(ContentTypes::default());
+        let mut root = Relationships::new(&base, "").unwrap();
+        root.insert(
+            Relationship::new(
+                "rId1",
+                OFFICE_DOCUMENT_RELATIONSHIP_TYPE,
+                WORD_DOCUMENT_PART_NAME,
+                RelationshipMode::Internal,
+            )
+            .unwrap(),
+        );
+        package.replace_root_relationships(root);
+        let doc_xml =
+            crate::ooxml::wordprocessingml::Document::with_conformance(ConformanceClass::Strict)
+                .to_xml();
+        package.insert_part(Part::new(
+            WORD_DOCUMENT_PART_NAME,
+            Some(WORDPROCESSINGML_MAIN_MEDIA_TYPE),
+            doc_xml,
+        ));
+        let doc = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc.footnotes().notes().len(), 0);
+        assert_eq!(doc.endnotes().notes().len(), 0);
     }
 }

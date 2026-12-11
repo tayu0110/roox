@@ -33,7 +33,15 @@ Implemented so far:
   [`Lvl`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Lvl.html),
   [`Num`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Num.html),
   and
-  [`NumPicBullet`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.NumPicBullet.html).
+  [`NumPicBullet`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.NumPicBullet.html);
+  the footnotes part (`word/footnotes.xml`) and the endnotes part
+  (`word/endnotes.xml`) are modelled as
+  [`Footnotes`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Footnotes.html)
+  and
+  [`Endnotes`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Endnotes.html),
+  both holding
+  [`FootnoteEndnote`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.FootnoteEndnote.html)
+  definitions (`w:footnote` / `w:endnote`) of block-level content.
 - DrawingML (`w:drawing` content): the
   [Drawing](https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Drawing.html)
   model with `wp:inline` and `wp:anchor` shapes and pictures; unmodeled

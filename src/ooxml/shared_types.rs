@@ -1454,6 +1454,21 @@ impl ST_NumberFormat {
         Self(s.into())
     }
 
+    /// Parse an `ST_NumberFormat` value, validating the literal against the
+    /// enumerated values of ECMA-376 18.18.88 `w_ST_NumberFormat`.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        match s.trim() {
+            Self::DECIMAL
+            | Self::UPPER_ROMAN
+            | Self::LOWER_ROMAN
+            | Self::UPPER_LETTER
+            | Self::LOWER_LETTER
+            | Self::ORDINAL_TEXT
+            | Self::CARDINAL_TEXT => Ok(Self(s.trim().into())),
+            other => err!(other),
+        }
+    }
+
     /// The literal form of this value.
     pub fn format(&self) -> &str {
         &self.0
@@ -2425,6 +2440,197 @@ impl std::fmt::Display for ST_LevelSuffix {
 
 impl From<ST_LevelSuffix> for String {
     fn from(v: ST_LevelSuffix) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The position of a footnote (`w_ST_FtnPos`, used by the `w:val` attribute of
+/// the `w:pos` child of footnote properties).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FtnPos {
+    /// `pageBottom` — the note is at the bottom of the page.
+    PageBottom,
+    /// `beneathText` — the note is beneath the text that references it.
+    BeneathText,
+    /// `sectEnd` — the note is at the end of the section.
+    SectEnd,
+    /// `docEnd` — the note is at the end of the document.
+    DocEnd,
+}
+
+impl ST_FtnPos {
+    /// Parse an `ST_FtnPos` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FtnPos::*;
+        Ok(match s.trim() {
+            "pageBottom" => PageBottom,
+            "beneathText" => BeneathText,
+            "sectEnd" => SectEnd,
+            "docEnd" => DocEnd,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::PageBottom => "pageBottom",
+            Self::BeneathText => "beneathText",
+            Self::SectEnd => "sectEnd",
+            Self::DocEnd => "docEnd",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FtnPos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FtnPos> for String {
+    fn from(v: ST_FtnPos) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The position of an endnote (`w_ST_EdnPos`, used by the `w:val` attribute of
+/// the `w:pos` child of endnote properties).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_EdnPos {
+    /// `sectEnd` — the note is at the end of the section.
+    SectEnd,
+    /// `docEnd` — the note is at the end of the document.
+    DocEnd,
+}
+
+impl ST_EdnPos {
+    /// Parse an `ST_EdnPos` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_EdnPos::*;
+        Ok(match s.trim() {
+            "sectEnd" => SectEnd,
+            "docEnd" => DocEnd,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::SectEnd => "sectEnd",
+            Self::DocEnd => "docEnd",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_EdnPos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_EdnPos> for String {
+    fn from(v: ST_EdnPos) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The restart behavior of a footnote/endnote numbering sequence
+/// (`w_ST_RestartNumber`, used by the `w:val` attribute of the `w:numRestart`
+/// child of note properties).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_RestartNumber {
+    /// `continuous` — the numbering is continuous across sections/pages.
+    Continuous,
+    /// `eachSect` — the numbering restarts at each section.
+    EachSect,
+    /// `eachPage` — the numbering restarts at each page.
+    EachPage,
+}
+
+impl ST_RestartNumber {
+    /// Parse an `ST_RestartNumber` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_RestartNumber::*;
+        Ok(match s.trim() {
+            "continuous" => Continuous,
+            "eachSect" => EachSect,
+            "eachPage" => EachPage,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Continuous => "continuous",
+            Self::EachSect => "eachSect",
+            Self::EachPage => "eachPage",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_RestartNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_RestartNumber> for String {
+    fn from(v: ST_RestartNumber) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The type of a footnote or endnote (`w_ST_FtnEdn`, used by the `w:type`
+/// attribute of `w:footnote` and `w:endnote`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FtnEdn {
+    /// `normal` — a regular (user-supplied) note.
+    Normal,
+    /// `separator` — the separator note between the body and the notes.
+    Separator,
+    /// `continuationSeparator` — the continuation separator between note
+    /// continuations.
+    ContinuationSeparator,
+    /// `continuationNotice` — the notice that the note content continues onto
+    /// the next page.
+    ContinuationNotice,
+}
+
+impl ST_FtnEdn {
+    /// Parse an `ST_FtnEdn` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FtnEdn::*;
+        Ok(match s.trim() {
+            "normal" => Normal,
+            "separator" => Separator,
+            "continuationSeparator" => ContinuationSeparator,
+            "continuationNotice" => ContinuationNotice,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Separator => "separator",
+            Self::ContinuationSeparator => "continuationSeparator",
+            Self::ContinuationNotice => "continuationNotice",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FtnEdn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FtnEdn> for String {
+    fn from(v: ST_FtnEdn) -> Self {
         v.format().to_string()
     }
 }
