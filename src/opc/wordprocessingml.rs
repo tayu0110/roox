@@ -26,7 +26,10 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::wordprocessingml::{Comments, Document, Endnotes, FontTable, Footnotes, HeaderFooter, Numbering, Settings, Styles};
+use crate::ooxml::wordprocessingml::{
+    Comments, Document, Endnotes, FontTable, Footnotes, HeaderFooter, Numbering, Settings,
+    Styles, WebSettings,
+};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -63,6 +66,9 @@ pub const WORD_FOOTER_PART_NAME: &str = "word/footer1.xml";
 
 /// The font table part name of a WordprocessingML package.
 pub const WORD_FONT_TABLE_PART_NAME: &str = "word/fontTable.xml";
+
+/// The Web Settings part name of a WordprocessingML package.
+pub const WORD_WEB_SETTINGS_PART_NAME: &str = "word/webSettings.xml";
 
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
@@ -103,6 +109,10 @@ pub const WORDPROCESSINGML_FOOTER_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML font table part.
 pub const WORDPROCESSINGML_FONT_TABLE_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml";
+
+/// The media type of a WordprocessingML Web Settings part.
+pub const WORDPROCESSINGML_WEB_SETTINGS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -189,10 +199,19 @@ pub const FOOTER_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
 pub const FONT_TABLE_RELATIONSHIP_TYPE: &str =
     "http://purl.oclc.org/ooxml/officeDocument/relationships/fontTable";
 
-/// The font table relationship type that names the font table part
-/// (transitional).
+/// The font table relationship type that names the font table part (transitional).
 pub const FONT_TABLE_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable";
+
+/// The Web Settings relationship type that names the Web Settings part
+/// (strict).
+pub const WEB_SETTINGS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/webSettings";
+
+/// The Web Settings relationship type that names the Web Settings part
+/// (transitional).
+pub const WEB_SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/webSettings";
 
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
@@ -254,6 +273,11 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the font table part from the main
     /// document part when writing.
     font_table_rid: String,
+    /// The Web Settings part model (`word/webSettings.xml`).
+    web_settings: WebSettings,
+    /// The relationship `Id` used to reference the Web Settings part from the
+    /// main document part when writing.
+    web_settings_rid: String,
 }
 
 impl WordprocessingML {
@@ -282,6 +306,8 @@ impl WordprocessingML {
             footer_rid: "rId9".into(),
             font_table: FontTable::with_conformance(conformance),
             font_table_rid: "rId10".into(),
+            web_settings: WebSettings::with_conformance(conformance),
+            web_settings_rid: "rId11".into(),
         }
     }
 
@@ -406,6 +432,16 @@ impl WordprocessingML {
         &mut self.font_table
     }
 
+    /// The Web Settings part model (`word/webSettings.xml`).
+    pub fn web_settings(&self) -> &WebSettings {
+        &self.web_settings
+    }
+
+    /// The Web Settings part model, mutably.
+    pub fn web_settings_mut(&mut self) -> &mut WebSettings {
+        &mut self.web_settings
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -477,6 +513,10 @@ impl WordprocessingML {
             WORD_FONT_TABLE_PART_NAME,
             WORDPROCESSINGML_FONT_TABLE_MEDIA_TYPE,
         );
+        content_types.set_override(
+            WORD_WEB_SETTINGS_PART_NAME,
+            WORDPROCESSINGML_WEB_SETTINGS_MEDIA_TYPE,
+        );
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -518,6 +558,10 @@ impl WordprocessingML {
         let font_table_relationship_type = match self.conformance {
             ConformanceClass::Strict => FONT_TABLE_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => FONT_TABLE_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let web_settings_relationship_type = match self.conformance {
+            ConformanceClass::Strict => WEB_SETTINGS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => WEB_SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -589,6 +633,12 @@ impl WordprocessingML {
             self.font_table_rid.clone(),
             font_table_relationship_type,
             "fontTable.xml",
+            RelationshipMode::Internal,
+        )?);
+        document_rels.insert(Relationship::new(
+            self.web_settings_rid.clone(),
+            web_settings_relationship_type,
+            "webSettings.xml",
             RelationshipMode::Internal,
         )?);
         package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
@@ -670,6 +720,14 @@ impl WordprocessingML {
         );
         package.insert_part(font_table_part);
 
+        let web_settings_xml = self.web_settings.to_xml();
+        let web_settings_part = Part::new(
+            WORD_WEB_SETTINGS_PART_NAME,
+            Some(WORDPROCESSINGML_WEB_SETTINGS_MEDIA_TYPE),
+            web_settings_xml,
+        );
+        package.insert_part(web_settings_part);
+
         Ok(package)
     }
 
@@ -699,6 +757,7 @@ impl WordprocessingML {
         let header = Self::resolve_header_part(package, conformance)?;
         let footer = Self::resolve_footer_part(package, conformance)?;
         let font_table = Self::resolve_font_table_part(package, conformance)?;
+        let web_settings = Self::resolve_web_settings_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
@@ -721,6 +780,8 @@ impl WordprocessingML {
             footer_rid: "rId9".into(),
             font_table: font_table.unwrap_or_default(),
             font_table_rid: "rId10".into(),
+            web_settings: web_settings.unwrap_or_default(),
+            web_settings_rid: "rId11".into(),
         })
     }
 
@@ -1035,6 +1096,38 @@ impl WordprocessingML {
         let xml = part.text()?;
         let font_table = FontTable::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(font_table))
+    }
+
+    /// Resolve the Web Settings part of a WordprocessingML package, using the
+    /// main document part's `webSettings` relationship to find its part name.
+    /// The Web Settings part is optional; returns `Ok(None)` if no
+    /// `webSettings` relationship or part is present.
+    fn resolve_web_settings_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<WebSettings>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_web_settings = |r: &Relationship| {
+            r.r#type() == WEB_SETTINGS_RELATIONSHIP_TYPE
+                || r.r#type() == WEB_SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(web_settings_rel) = rels.iter().find(|r| is_web_settings(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(web_settings_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let web_settings = WebSettings::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(web_settings))
     }
 }
 
@@ -1683,5 +1776,165 @@ mod tests {
         assert_eq!(doc2.font_table().fonts().len(), 1);
         let f = doc2.font_table().font_by_name("Times New Roman").unwrap();
         assert_eq!(f.sig().unwrap().usb0().to_string(), "00000001");
+    }
+
+    #[test]
+    fn web_settings_round_trip_strict() {
+        use crate::ooxml::{
+            ST_DecimalNumber, ST_FrameLayout, ST_FrameScrollbar, ST_HexColor, ST_OnOff,
+            ST_PixelsMeasure, ST_String, ST_TargetScreenSz,
+            wordprocessingml::{Div, Divs, Frame, Frameset, FramesetSplitbar, OptimizeForBrowser},
+        };
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        let mut frame = Frame::new();
+        frame.set_sz(Some(ST_String::new("100")));
+        frame.set_name(Some(ST_String::new("leftFrame")));
+        frame.set_title(Some(ST_String::new("Left")));
+        frame.set_mar_w(Some(ST_PixelsMeasure::from(10_u64)));
+        frame.set_mar_h(Some(ST_PixelsMeasure::from(20_u64)));
+        frame.set_scrollbar(Some(ST_FrameScrollbar::Off));
+        frame.set_no_resize_allowed(Some(ST_OnOff::parse("1").unwrap()));
+        frame.set_linked_to_file(Some(ST_OnOff::parse("0").unwrap()));
+
+        let mut splitbar = FramesetSplitbar::new();
+        splitbar.set_w(Some(crate::ooxml::ST_TwipsMeasure::twips(8_u64)));
+        splitbar.set_color(Some(ST_HexColor::parse("FF0000").unwrap()));
+        splitbar.set_no_border(Some(ST_OnOff::parse("1").unwrap()));
+        splitbar.set_flat_borders(Some(ST_OnOff::parse("0").unwrap()));
+
+        let mut frameset = Frameset::new();
+        frameset.set_sz(Some(ST_String::new("100%")));
+        frameset.set_frameset_splitbar(Some(splitbar));
+        frameset.set_frame_layout(Some(ST_FrameLayout::Cols));
+        frameset.set_title(Some(ST_String::new("main")));
+        frameset.push_frame(frame);
+
+        let mut div = Div::new(
+            ST_DecimalNumber::parse("1").unwrap(),
+            crate::ooxml::ST_SignedTwipsMeasure::twips(10_i64),
+            crate::ooxml::ST_SignedTwipsMeasure::twips(-10_i64),
+            crate::ooxml::ST_SignedTwipsMeasure::twips(0_i64),
+            crate::ooxml::ST_SignedTwipsMeasure::twips(5_i64),
+        );
+        div.set_block_quote(Some(ST_OnOff::parse("1").unwrap()));
+        let mut divs = Divs::new();
+        divs.push_div(div);
+
+        let mut optimize = OptimizeForBrowser::new(true);
+        optimize.set_target(Some(ST_String::new("IE4")));
+
+        let ws = doc.web_settings_mut();
+        ws.set_frameset(Some(frameset));
+        ws.set_divs(Some(divs));
+        ws.set_encoding(Some(ST_String::new("UTF-8")));
+        ws.set_optimize_for_browser(Some(optimize));
+        ws.set_allow_png(Some(ST_OnOff::parse("1").unwrap()));
+        ws.set_do_not_rely_on_css(Some(ST_OnOff::parse("0").unwrap()));
+        ws.set_do_not_save_as_single_file(Some(ST_OnOff::parse("1").unwrap()));
+        ws.set_do_not_organize_in_folder(Some(ST_OnOff::parse("0").unwrap()));
+        ws.set_do_not_use_long_file_names(Some(ST_OnOff::parse("1").unwrap()));
+        ws.set_pixels_per_inch(Some(ST_DecimalNumber::parse("96").unwrap()));
+        ws.set_target_screen_sz(Some(ST_TargetScreenSz::parse("1024x768").unwrap()));
+        ws.set_save_smart_tags_as_xml(Some(ST_OnOff::parse("0").unwrap()));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_WEB_SETTINGS_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_WEB_SETTINGS_PART_NAME)
+                == Some(WORDPROCESSINGML_WEB_SETTINGS_MEDIA_TYPE)
+        );
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Strict)
+        })
+        .unwrap();
+        let ws = doc2.web_settings();
+        let fs = ws.frameset().expect("frameset must round-trip");
+        assert_eq!(fs.sz().map(|v| v.format()), Some("100%"));
+        assert_eq!(fs.frame_layout(), Some(ST_FrameLayout::Cols));
+        assert_eq!(fs.title().map(|v| v.format()), Some("main"));
+        assert_eq!(fs.frames().len(), 1);
+        assert_eq!(
+            fs.frames()[0].sz().map(|v| v.format()),
+            Some("100")
+        );
+        assert_eq!(fs.frames()[0].name().map(|v| v.format()), Some("leftFrame"));
+        assert_eq!(
+            fs.frames()[0].mar_w().map(|v| v.as_u64()),
+            Some(10_u64)
+        );
+        assert_eq!(
+            fs.frames()[0].scrollbar(),
+            Some(ST_FrameScrollbar::Off)
+        );
+        let sb = fs.frameset_splitbar().expect("splitbar must round-trip");
+        assert_eq!(sb.w().map(String::from).as_deref(), Some("8"));
+        assert_eq!(sb.color().map(|v| v.format()), Some("FF0000"));
+        assert_eq!(sb.no_border().map(|v| v.as_bool()), Some(true));
+        assert_eq!(sb.flat_borders().map(|v| v.as_bool()), Some(false));
+
+        let divs = ws.divs().expect("divs must round-trip");
+        assert_eq!(divs.divisions().len(), 1);
+        let d = &divs.divisions()[0];
+        assert_eq!(d.id().as_i64(), 1);
+        assert_eq!(d.block_quote().map(|v| v.as_bool()), Some(true));
+        assert_eq!(d.mar_left().format(), "10");
+        assert_eq!(d.mar_right().format(), "-10");
+        assert_eq!(d.mar_top().format(), "0");
+        assert_eq!(d.mar_bottom().format(), "5");
+
+        assert_eq!(ws.encoding().map(|v| v.format()), Some("UTF-8"));
+        assert_eq!(
+            ws.optimize_for_browser().map(|v| v.val().as_bool()),
+            Some(true)
+        );
+        assert_eq!(
+            ws.optimize_for_browser().and_then(|v| v.target()).map(|v| v.format()),
+            Some("IE4")
+        );
+        assert_eq!(ws.allow_png().map(|v| v.as_bool()), Some(true));
+        assert_eq!(ws.do_not_rely_on_css().map(|v| v.as_bool()), Some(false));
+        assert_eq!(ws.do_not_save_as_single_file().map(|v| v.as_bool()), Some(true));
+        assert_eq!(ws.do_not_organize_in_folder().map(|v| v.as_bool()), Some(false));
+        assert_eq!(ws.do_not_use_long_file_names().map(|v| v.as_bool()), Some(true));
+        assert_eq!(ws.pixels_per_inch().map(|v| v.as_i64()), Some(96_i64));
+        assert_eq!(ws.target_screen_sz().map(|v| v.format()), Some("1024x768"));
+        assert_eq!(ws.save_smart_tags_as_xml().map(|v| v.as_bool()), Some(false));
+    }
+
+    #[test]
+    fn web_settings_round_trip_transitional() {
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        doc.web_settings_mut()
+            .set_rely_on_vml(Some(crate::ooxml::ST_OnOff::parse("1").unwrap()));
+        doc.web_settings_mut()
+            .set_allow_png(Some(crate::ooxml::ST_OnOff::parse("0").unwrap()));
+        doc.web_settings_mut()
+            .set_pixels_per_inch(Some(crate::ooxml::ST_DecimalNumber::parse("150").unwrap()));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_WEB_SETTINGS_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_WEB_SETTINGS_PART_NAME)
+                == Some(WORDPROCESSINGML_WEB_SETTINGS_MEDIA_TYPE)
+        );
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(
+            doc2.web_settings().rely_on_vml().map(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(doc2.web_settings().allow_png().map(|v| v.as_bool()), Some(false));
+        assert_eq!(doc2.web_settings().pixels_per_inch().map(|v| v.as_i64()), Some(150_i64));
     }
 }
