@@ -11308,6 +11308,319 @@ impl Endnotes {
         doc.to_string()
     }
 }
+
+/// A comment (`w:comment` element, the child of the comments part;
+/// `w_CT_Comment`).
+///
+/// A comment carries the track-change markup attributes (`w:id`, `w:author`,
+/// and the optional `w:date`) plus the optional `w:initials` attribute, and
+/// holds the block-level content of the comment body (`w_EG_BlockLevelElts*`,
+/// modelled as the existing [`Block`] type).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    /// `w:id` — the comment identifier (required, `w_CT_Markup`).
+    id: Option<ST_DecimalNumber>,
+    /// `w:author` — the comment author (required, `w_CT_TrackChange`).
+    author: Option<ST_String>,
+    /// `w:date` — the date the comment was made (optional, `w_ST_DateTime`).
+    date: Option<ST_String>,
+    /// `w:initials` — the comment author's initials (optional).
+    initials: Option<ST_String>,
+    /// The block-level content of the comment (paragraphs and tables).
+    blocks: Vec<Block>,
+}
+
+impl Comment {
+    /// Create a comment with the given id, author, and block content.
+    pub fn with_id(id: impl Into<ST_DecimalNumber>, author: impl Into<ST_String>, blocks: Vec<Block>) -> Self {
+        Self {
+            id: Some(id.into()),
+            author: Some(author.into()),
+            date: None,
+            initials: None,
+            blocks,
+        }
+    }
+
+    /// The comment id (`w:id`).
+    pub fn id(&self) -> Option<ST_DecimalNumber> {
+        self.id
+    }
+
+    /// Set the comment id, or `None` to clear.
+    pub fn set_id(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.id = v.map(Into::into);
+    }
+
+    /// The comment author (`w:author`).
+    pub fn author(&self) -> Option<&ST_String> {
+        self.author.as_ref()
+    }
+
+    /// Set the comment author, or `None` to clear.
+    pub fn set_author(&mut self, v: Option<impl Into<ST_String>>) {
+        self.author = v.map(Into::into);
+    }
+
+    /// The comment date (`w:date`), if set.
+    pub fn date(&self) -> Option<&ST_String> {
+        self.date.as_ref()
+    }
+
+    /// Set the comment date, or `None` to clear.
+    pub fn set_date(&mut self, v: Option<impl Into<ST_String>>) {
+        self.date = v.map(Into::into);
+    }
+
+    /// The comment author's initials (`w:initials`), if set.
+    pub fn initials(&self) -> Option<&ST_String> {
+        self.initials.as_ref()
+    }
+
+    /// Set the comment author's initials, or `None` to clear.
+    pub fn set_initials(&mut self, v: Option<impl Into<ST_String>>) {
+        self.initials = v.map(Into::into);
+    }
+
+    /// The block-level content of the comment (paragraphs and tables).
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// The block-level content, as a mutable slice.
+    pub fn blocks_mut(&mut self) -> &mut Vec<Block> {
+        &mut self.blocks
+    }
+
+    /// Append a block to the comment.
+    pub fn push_block(&mut self, b: Block) {
+        self.blocks.push(b);
+    }
+
+    /// Append a paragraph to the comment.
+    pub fn push_paragraph(&mut self, p: Paragraph) {
+        self.blocks.push(Block::Paragraph(p));
+    }
+
+    /// Append a table to the comment.
+    pub fn push_table(&mut self, t: Table) {
+        self.blocks.push(Block::Table(t));
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let id = optional_w_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let author = optional_w_attr(el, expected_ns, "author")
+            .map(ST_String::new);
+        let date = optional_w_attr(el, expected_ns, "date")
+            .map(ST_String::new);
+        let initials = optional_w_attr(el, expected_ns, "initials")
+            .map(ST_String::new);
+        let blocks = build_blocks(el, expected_ns, &[])?;
+        Ok(Self {
+            id,
+            author,
+            date,
+            initials,
+            blocks,
+        })
+    }
+
+    fn append(
+        c: &Comment,
+        el: &mut XmlElement,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+        _prefix: &str,
+    ) {
+        if let Some(id) = c.id {
+            el.set_attribute("w:id", Some(ns), Some(&id.to_string()))
+                .expect("w:id");
+        }
+        if let Some(author) = &c.author {
+            el.set_attribute("w:author", Some(ns), Some(author.format()))
+                .expect("w:author");
+        }
+        if let Some(date) = &c.date {
+            el.set_attribute("w:date", Some(ns), Some(date.format()))
+                .expect("w:date");
+        }
+        if let Some(initials) = &c.initials {
+            el.set_attribute("w:initials", Some(ns), Some(initials.format()))
+                .expect("w:initials");
+        }
+        for b in &c.blocks {
+            let mut child = create_block_element(b, doc, ns);
+            append_block(b, &mut child, doc, ns, _prefix);
+            el.append_child(child).expect("append block");
+        }
+    }
+}
+
+/// The comments part of a WordprocessingML document (`w:comments` element,
+/// `word/comments.xml`; ISO/IEC 29500-1 11.3.6).
+///
+/// The model mirrors `w_CT_Comments`: zero or more [`Comment`] definitions
+/// (`w:comment*`), each holding block-level content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comments {
+    conformance: ConformanceClass,
+    comments: Vec<Comment>,
+}
+
+impl Default for Comments {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            comments: Vec::new(),
+        }
+    }
+}
+
+impl Comments {
+    /// Create an empty comments part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty comments part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this comments part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The comment definitions (`w:comment*`), in declaration order.
+    pub fn comments(&self) -> &[Comment] {
+        &self.comments
+    }
+
+    /// The comment definitions, as a mutable slice.
+    pub fn comments_mut(&mut self) -> &mut Vec<Comment> {
+        &mut self.comments
+    }
+
+    /// Append a comment definition.
+    pub fn push_comment(&mut self, c: Comment) {
+        self.comments.push(c);
+    }
+
+    /// The comment with the given id, if any.
+    pub fn comment_by_id(&self, id: i64) -> Option<&Comment> {
+        self.comments
+            .iter()
+            .find(|c| c.id.is_some_and(|v| v.as_i64() == id))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML comments part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLComments, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "comments" {
+            return Err(unsupported(format!(
+                "expected <comments> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "comments root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut comments = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:comments>: <{}> is in {:?} but the comments namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "comment" => {
+                    comments.push(Comment::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "comments child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { conformance, comments })
+    }
+
+    /// Serialize the comments part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:comments", Some(ns.into()))
+            .expect("w:comments");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for c in &self.comments {
+            let mut e = doc
+                .create_element("w:comment", Some(ns.into()))
+                .expect("w:comment");
+            Comment::append(c, &mut e, &doc, ns, prefix);
+            root.append_child(e).expect("append w:comment");
+        }
+        doc.append_child(root).expect("append w:comments");
+        doc.to_string()
+    }
+}
 // BEGIN generated wml settings section
 /// ProofState (`w_CT_Proof`): the proofreading state of a document region
 /// (the `w:proofState` child of document settings).
@@ -23225,5 +23538,67 @@ mod tests {
             Settings::from_xml(&xml2, ConformanceClass::Strict).is_err()
         });
         assert!(err, "transitional settings must not validate as strict");
+    }
+
+    #[test]
+    fn comments_part_round_trips() {
+        let mut comments = Comments::new();
+        let mut c = Comment::with_id(ST_DecimalNumber::from(1), ST_String::new("Alice"), vec![]);
+        c.set_initials(Some(ST_String::new("A")));
+        c.set_date(Some(ST_String::new("2024-01-01T00:00:00")));
+        let mut p = Paragraph::text("comment text");
+        p.push_run(Run::with_content(vec![RunContent::Text(Text::new("text"))]));
+        c.push_paragraph(p);
+        comments.push_comment(c);
+
+        let xml = comments.to_xml();
+        assert!(xml.contains("<w:comment "), "comment element: {xml}");
+        assert!(xml.contains("w:id=\"1\""), "comment id: {xml}");
+        assert!(xml.contains("w:author=\"Alice\""), "comment author: {xml}");
+        assert!(xml.contains("w:initials=\"A\""), "comment initials: {xml}");
+
+        let xml2 = xml.clone();
+        let comments2 = super::super::with_large_stack(move || {
+            Comments::from_xml(&xml2, ConformanceClass::Strict).expect("comments round-trip")
+        });
+        assert_eq!(comments2.comments().len(), 1);
+        let c2 = comments2.comment_by_id(1).expect("comment 1");
+        assert_eq!(c2.id().map(|v| v.as_i64()), Some(1));
+        assert_eq!(c2.author().map(|a| a.format()), Some("Alice"));
+        assert_eq!(c2.initials().map(|i| i.format()), Some("A"));
+        assert_eq!(c2.date().map(|d| d.format()), Some("2024-01-01T00:00:00"));
+        assert_eq!(c2.blocks().len(), 1);
+        assert!(c2.blocks()[0].as_paragraph().is_some());
+    }
+
+    #[test]
+    fn comments_part_empty_round_trips() {
+        let comments = Comments::new();
+        let xml = comments.to_xml();
+        let xml2 = xml.clone();
+        let comments2 = super::super::with_large_stack(move || {
+            Comments::from_xml(&xml2, ConformanceClass::Strict).expect("empty comments round-trip")
+        });
+        assert_eq!(comments2.comments().len(), 0);
+    }
+
+    #[test]
+    fn comments_part_strict_rejects_transitional_namespace() {
+        let mut transitional = Comments::with_conformance(ConformanceClass::Transitional);
+        transitional.push_comment(Comment::with_id(
+            ST_DecimalNumber::from(1),
+            ST_String::new("Alice"),
+            vec![],
+        ));
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Comments::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional comments must not validate as strict");
     }
 }

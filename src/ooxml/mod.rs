@@ -47,12 +47,13 @@ pub use shared_types::{
     ST_WmlColorSchemeIndex, ST_XAlign, ST_XmlName, ST_YAlign, ST_Zoom,
 };
 pub use wordprocessingml::{
-    AbstractNum, Caption, ColorSchemeMapping, Compat, CompatSetting, DocDefaults, DocRsids, DocVar,
-    DocumentProtection, Endnotes, FootnoteEndnote, Footnotes, FtnEdnDocProps, FtnEdnSepRef,
-    Kinsoku, LatentStyles, LevelText, LsdException, Lvl, LvlLegacy, MailMerge, Num, NumFmt, NumLvl,
-    NumPicBullet, Numbering, Odso, OdsoFieldMapData, ProofState, ReadingModeInkLockDown,
-    SaveThroughXslt, Settings, SmartTagType, Style, StylePaneFormatFilter, Styles,
-    TableStyleProperties, ThemeFontLang, TrackChangesView, WriteProtection, WritingStyle, Zoom,
+    AbstractNum, Caption, ColorSchemeMapping, Comment, Comments, Compat, CompatSetting, DocDefaults,
+    DocRsids, DocVar, DocumentProtection, Endnotes, FootnoteEndnote, Footnotes, FtnEdnDocProps,
+    FtnEdnSepRef, Kinsoku, LatentStyles, LevelText, LsdException, Lvl, LvlLegacy, MailMerge, Num,
+    NumFmt, NumLvl, NumPicBullet, Numbering, Odso, OdsoFieldMapData, ProofState,
+    ReadingModeInkLockDown, SaveThroughXslt, Settings, SmartTagType, Style,
+    StylePaneFormatFilter, Styles, TableStyleProperties, ThemeFontLang, TrackChangesView,
+    WriteProtection, WritingStyle, Zoom,
 };
 
 /// Content-part default namespaces for each conformance class, as specified by
