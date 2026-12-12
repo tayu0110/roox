@@ -83,17 +83,19 @@ use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
     ST_Border, ST_CaptionPos, ST_ChapterSep, ST_CharacterSpacing, ST_CombineBrackets,
-    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_Em, ST_FtnEdn, ST_FontFamily, ST_Guid,
-    ST_HdrFtr, ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable,
-    ST_Lang, ST_LevelSuffix, ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber,
-    ST_MailMergeDataType, ST_MailMergeDest, ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType,
-    ST_MailMergeSourceType, ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat,
-    ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
-    ST_Panose, ST_Pitch, ST_Proof, ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber,
-    ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleSort, ST_StyleType,
-    ST_TblLayoutType, ST_TblStyleOverrideType, ST_TblWidthType, ST_TextDirection, ST_TextEffect,
-    ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber,
-    ST_VerticalAlignRun, ST_VerticalJc, ST_View, ST_WmlColorSchemeIndex, ST_Zoom,
+    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_Em, ST_FrameLayout, ST_FrameScrollbar,
+    ST_FtnEdn, ST_FontFamily, ST_Guid, ST_HdrFtr, ST_HeightRule, ST_HexColor, ST_Highlight,
+    ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix, ST_LineNumberRestart,
+    ST_LineSpacingRule, ST_LongHexNumber, ST_MailMergeDataType, ST_MailMergeDest,
+    ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
+    ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
+    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
+    ST_Panose, ST_Pitch, ST_PixelsMeasure, ST_Proof, ST_RelationshipId, ST_SectionMark, ST_Shd,
+    ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleSort,
+    ST_StyleType, ST_TargetScreenSz, ST_TblLayoutType, ST_TblStyleOverrideType, ST_TblWidthType,
+    ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline,
+    ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc, ST_View, ST_WmlColorSchemeIndex,
+    ST_Zoom,
 };
 use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, drawingml, validate_xml};
 
@@ -9384,6 +9386,163 @@ fn append_decimal_number_el(
     }
 }
 
+/// Read the optional `w:val` attribute of an element in the given namespace.
+fn w_val_optional_attr(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
+    optional_w_attr(el, expected_ns, name)
+}
+
+/// Append an optional element with an `r:id` attribute holding an
+/// [`ST_RelationshipId`] value.
+fn append_rel_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<&ST_RelationshipId>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:rel");
+        e.set_attribute("r:id", Some(r_ns_for(ns)), Some(v.format()))
+            .expect("r:id");
+        el.append_child(e).expect("append w:rel");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding a
+/// [`ST_PixelsMeasure`] value.
+fn append_pixels_measure_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_PixelsMeasure>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:pixels");
+        e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:pixels");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_FrameScrollbar`] value.
+fn append_scrollbar_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_FrameScrollbar>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:scrollbar");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:scrollbar");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_FrameLayout`] value.
+fn append_frame_layout_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_FrameLayout>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:frameLayout");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:frameLayout");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding a
+/// [`ST_TwipsMeasure`] value.
+fn append_twips_measure_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_TwipsMeasure>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:twips");
+        e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:twips");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_HexColor`] value.
+fn append_hexcolor_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<&ST_HexColor>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:color");
+        let val = v.to_string();
+        e.set_attribute("w:val", Some(ns), Some(&val))
+            .expect("w:val");
+        el.append_child(e).expect("append w:color");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_SignedTwipsMeasure`] value.
+fn append_signed_twips_measure_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: &ST_SignedTwipsMeasure,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    let mut e = doc.create_element(qname, Some(ns.into())).expect("w:signedTwips");
+    e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+        .expect("w:val");
+    el.append_child(e).expect("append w:signedTwips");
+}
+
+/// Append an optional element with a `w:val` attribute holding a border style
+/// name (a [`literal_type!` value, stored verbatim]).
+fn append_border_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<&ST_Border>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:border");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:border");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_TargetScreenSz`] value.
+fn append_target_screen_sz_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_TargetScreenSz>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:targetScreenSz");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:targetScreenSz");
+    }
+}
+
 /// Read the required `w:val` of a `w_CT_Jc` element (an [`ST_Jc`]).
 fn w_val_jc(el: &XmlElement, expected_ns: &str) -> Result<ST_Jc, OOXMLPartError> {
     for attr in el.attributes() {
@@ -12624,6 +12783,1362 @@ impl FontTable {
             root.append_child(e).expect("append w:font");
         }
         doc.append_child(root).expect("append w:fonts");
+        doc.to_string()
+    }
+}
+
+/// A frameset frame (`w:frame` child of `w:frameset`; `w_CT_Frame`).
+///
+/// A frame locates another WordprocessingML package (the frame content) through
+/// a relationship; the relationship is external per ISO/IEC 29500-1 §11.5.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frame {
+    /// `w:sz` child — the frame size (`w_CT_String`).
+    sz: Option<ST_String>,
+    /// `w:name` child — the frame name (`w_CT_String`).
+    name: Option<ST_String>,
+    /// `w:title` child — the frame title (`w_CT_String`).
+    title: Option<ST_String>,
+    /// `w:longDesc` child — the long description (`w_CT_Rel`).
+    long_desc: Option<ST_RelationshipId>,
+    /// `w:sourceFileName` child — the frame source (`w_CT_Rel`).
+    source_file_name: Option<ST_RelationshipId>,
+    /// `w:marW` child — the left/right margin in pixels.
+    mar_w: Option<ST_PixelsMeasure>,
+    /// `w:marH` child — the top/bottom margin in pixels.
+    mar_h: Option<ST_PixelsMeasure>,
+    /// `w:scrollbar` child — the scrollbar visibility.
+    scrollbar: Option<ST_FrameScrollbar>,
+    /// `w:noResizeAllowed` child — disallow resizing.
+    no_resize_allowed: Option<ST_OnOff>,
+    /// `w:linkedToFile` child — the frame is linked to its source file.
+    linked_to_file: Option<ST_OnOff>,
+}
+
+impl Frame {
+    /// Create an empty frame.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The frame size (`w:sz` child), if set.
+    pub fn sz(&self) -> Option<&ST_String> {
+        self.sz.as_ref()
+    }
+
+    /// The frame name (`w:name` child), if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// The frame title (`w:title` child), if set.
+    pub fn title(&self) -> Option<&ST_String> {
+        self.title.as_ref()
+    }
+
+    /// The long description (`w:longDesc` child), if set.
+    pub fn long_desc(&self) -> Option<&ST_RelationshipId> {
+        self.long_desc.as_ref()
+    }
+
+    /// The frame source (`w:sourceFileName` child), if set.
+    pub fn source_file_name(&self) -> Option<&ST_RelationshipId> {
+        self.source_file_name.as_ref()
+    }
+
+    /// The left/right margin (`w:marW` child), if set.
+    pub fn mar_w(&self) -> Option<ST_PixelsMeasure> {
+        self.mar_w
+    }
+
+    /// The top/bottom margin (`w:marH` child), if set.
+    pub fn mar_h(&self) -> Option<ST_PixelsMeasure> {
+        self.mar_h
+    }
+
+    /// The scrollbar visibility (`w:scrollbar` child), if set.
+    pub fn scrollbar(&self) -> Option<ST_FrameScrollbar> {
+        self.scrollbar
+    }
+
+    /// The no-resize-allowed flag (`w:noResizeAllowed` child), if set.
+    pub fn no_resize_allowed(&self) -> Option<ST_OnOff> {
+        self.no_resize_allowed
+    }
+
+    /// The linked-to-file flag (`w:linkedToFile` child), if set.
+    pub fn linked_to_file(&self) -> Option<ST_OnOff> {
+        self.linked_to_file
+    }
+
+    /// Set the frame size, or `None` to clear.
+    pub fn set_sz(&mut self, v: Option<impl Into<ST_String>>) {
+        self.sz = v.map(Into::into);
+    }
+
+    /// Set the frame name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// Set the frame title, or `None` to clear.
+    pub fn set_title(&mut self, v: Option<impl Into<ST_String>>) {
+        self.title = v.map(Into::into);
+    }
+
+    /// Set the long description, or `None` to clear.
+    pub fn set_long_desc(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.long_desc = v.map(Into::into);
+    }
+
+    /// Set the frame source, or `None` to clear.
+    pub fn set_source_file_name(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.source_file_name = v.map(Into::into);
+    }
+
+    /// Set the left/right margin, or `None` to clear.
+    pub fn set_mar_w(&mut self, v: Option<impl Into<ST_PixelsMeasure>>) {
+        self.mar_w = v.map(Into::into);
+    }
+
+    /// Set the top/bottom margin, or `None` to clear.
+    pub fn set_mar_h(&mut self, v: Option<impl Into<ST_PixelsMeasure>>) {
+        self.mar_h = v.map(Into::into);
+    }
+
+    /// Set the scrollbar visibility, or `None` to clear.
+    pub fn set_scrollbar(&mut self, v: Option<ST_FrameScrollbar>) {
+        self.scrollbar = v;
+    }
+
+    /// Set the no-resize-allowed flag, or `None` to clear.
+    pub fn set_no_resize_allowed(&mut self, v: Option<ST_OnOff>) {
+        self.no_resize_allowed = v;
+    }
+
+    /// Set the linked-to-file flag, or `None` to clear.
+    pub fn set_linked_to_file(&mut self, v: Option<ST_OnOff>) {
+        self.linked_to_file = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:frame>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "sz" => {
+                    this.sz = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "name" => {
+                    this.name = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "title" => {
+                    this.title = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "longDesc" => {
+                    this.long_desc = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                "sourceFileName" => {
+                    this.source_file_name = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                "marW" => {
+                    this.mar_w = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_PixelsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "marH" => {
+                    this.mar_h = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_PixelsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "scrollbar" => {
+                    this.scrollbar = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_FrameScrollbar::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "noResizeAllowed" => {
+                    this.no_resize_allowed = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "linkedToFile" => {
+                    this.linked_to_file = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings frame child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(f: &Frame, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        append_w_ct_string_el(doc, "w:sz", f.sz.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:name", f.name.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:title", f.title.as_ref(), el, ns);
+        append_rel_el(doc, "w:longDesc", f.long_desc.as_ref(), el, ns);
+        append_rel_el(doc, "w:sourceFileName", f.source_file_name.as_ref(), el, ns);
+        append_pixels_measure_el(doc, "w:marW", f.mar_w, el, ns);
+        append_pixels_measure_el(doc, "w:marH", f.mar_h, el, ns);
+        append_scrollbar_el(doc, "w:scrollbar", f.scrollbar, el, ns);
+        append_style_flag_el(doc, "w:noResizeAllowed", f.no_resize_allowed, el, ns);
+        append_style_flag_el(doc, "w:linkedToFile", f.linked_to_file, el, ns);
+    }
+}
+
+/// A frameset (`w:frameset` child of the Web Settings part; `w_CT_Frameset`).
+///
+/// A frameset locates and places other WordprocessingML packages (frames), or
+/// nests further framesets.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frameset {
+    /// `w:sz` child — the frameset size (`w_CT_String`).
+    sz: Option<ST_String>,
+    /// `w:framesetSplitbar` child — the split bar between frames.
+    frameset_splitbar: Option<FramesetSplitbar>,
+    /// `w:frameLayout` child — the layout of the frames.
+    frame_layout: Option<ST_FrameLayout>,
+    /// `w:title` child — the frameset title (`w_CT_String`).
+    title: Option<ST_String>,
+    /// Nested framesets (`w:frameset*`).
+    framesets: Vec<Frameset>,
+    /// Frames (`w:frame*`).
+    frames: Vec<Frame>,
+}
+
+impl Frameset {
+    /// Create an empty frameset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The frameset size (`w:sz` child), if set.
+    pub fn sz(&self) -> Option<&ST_String> {
+        self.sz.as_ref()
+    }
+
+    /// The frameset split bar (`w:framesetSplitbar` child), if set.
+    pub fn frameset_splitbar(&self) -> Option<&FramesetSplitbar> {
+        self.frameset_splitbar.as_ref()
+    }
+
+    /// The frame layout (`w:frameLayout` child), if set.
+    pub fn frame_layout(&self) -> Option<ST_FrameLayout> {
+        self.frame_layout
+    }
+
+    /// The frameset title (`w:title` child), if set.
+    pub fn title(&self) -> Option<&ST_String> {
+        self.title.as_ref()
+    }
+
+    /// The nested framesets, in declaration order.
+    pub fn framesets(&self) -> &[Frameset] {
+        &self.framesets
+    }
+
+    /// The nested framesets, as a mutable slice.
+    pub fn framesets_mut(&mut self) -> &mut Vec<Frameset> {
+        &mut self.framesets
+    }
+
+    /// The frames, in declaration order.
+    pub fn frames(&self) -> &[Frame] {
+        &self.frames
+    }
+
+    /// The frames, as a mutable slice.
+    pub fn frames_mut(&mut self) -> &mut Vec<Frame> {
+        &mut self.frames
+    }
+
+    /// Append a nested frameset.
+    pub fn push_frameset(&mut self, f: Frameset) {
+        self.framesets.push(f);
+    }
+
+    /// Append a frame.
+    pub fn push_frame(&mut self, f: Frame) {
+        self.frames.push(f);
+    }
+
+    /// Set the frameset size, or `None` to clear.
+    pub fn set_sz(&mut self, v: Option<impl Into<ST_String>>) {
+        self.sz = v.map(Into::into);
+    }
+
+    /// Set the frameset split bar, or `None` to clear.
+    pub fn set_frameset_splitbar(&mut self, v: Option<FramesetSplitbar>) {
+        self.frameset_splitbar = v;
+    }
+
+    /// Set the frame layout, or `None` to clear.
+    pub fn set_frame_layout(&mut self, v: Option<ST_FrameLayout>) {
+        self.frame_layout = v;
+    }
+
+    /// Set the frameset title, or `None` to clear.
+    pub fn set_title(&mut self, v: Option<impl Into<ST_String>>) {
+        self.title = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:frameset>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "sz" => {
+                    this.sz = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "framesetSplitbar" => {
+                    this.frameset_splitbar = Some(FramesetSplitbar::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "frameLayout" => {
+                    this.frame_layout = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_FrameLayout::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "title" => {
+                    this.title = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "frameset" => {
+                    this.framesets.push(Frameset::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "frame" => {
+                    this.frames.push(Frame::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings frameset child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(fs: &Frameset, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        append_w_ct_string_el(doc, "w:sz", fs.sz.as_ref(), el, ns);
+        if let Some(sb) = &fs.frameset_splitbar {
+            let mut e = doc
+                .create_element("w:framesetSplitbar", Some(ns.into()))
+                .expect("w:framesetSplitbar");
+            FramesetSplitbar::append(sb, &mut e, doc, ns);
+            el.append_child(e).expect("append w:framesetSplitbar");
+        }
+        append_frame_layout_el(doc, "w:frameLayout", fs.frame_layout, el, ns);
+        append_w_ct_string_el(doc, "w:title", fs.title.as_ref(), el, ns);
+        for fs2 in &fs.framesets {
+            let mut e = doc
+                .create_element("w:frameset", Some(ns.into()))
+                .expect("w:frameset");
+            Frameset::append(fs2, &mut e, doc, ns);
+            el.append_child(e).expect("append w:frameset");
+        }
+        for f in &fs.frames {
+            let mut e = doc
+                .create_element("w:frame", Some(ns.into()))
+                .expect("w:frame");
+            Frame::append(f, &mut e, doc, ns);
+            el.append_child(e).expect("append w:frame");
+        }
+    }
+}
+
+/// The split bar between frames in a frameset (`w:framesetSplitbar` child of
+/// `w:frameset`; `w_CT_FramesetSplitbar`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FramesetSplitbar {
+    /// `w:w` child — the split bar width in twips.
+    w: Option<ST_TwipsMeasure>,
+    /// `w:color` child — the split bar colour.
+    color: Option<ST_HexColor>,
+    /// `w:noBorder` child — hide the split bar border.
+    no_border: Option<ST_OnOff>,
+    /// `w:flatBorders` child — use flat borders.
+    flat_borders: Option<ST_OnOff>,
+}
+
+impl FramesetSplitbar {
+    /// Create an empty split bar.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The split bar width (`w:w` child), if set.
+    pub fn w(&self) -> Option<ST_TwipsMeasure> {
+        self.w.clone()
+    }
+
+    /// The split bar colour (`w:color` child), if set.
+    pub fn color(&self) -> Option<&ST_HexColor> {
+        self.color.as_ref()
+    }
+
+    /// The no-border flag (`w:noBorder` child), if set.
+    pub fn no_border(&self) -> Option<ST_OnOff> {
+        self.no_border
+    }
+
+    /// The flat-borders flag (`w:flatBorders` child), if set.
+    pub fn flat_borders(&self) -> Option<ST_OnOff> {
+        self.flat_borders
+    }
+
+    /// Set the split bar width, or `None` to clear.
+    pub fn set_w(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.w = v.map(Into::into);
+    }
+
+    /// Set the split bar colour, or `None` to clear.
+    pub fn set_color(&mut self, v: Option<impl Into<ST_HexColor>>) {
+        self.color = v.map(Into::into);
+    }
+
+    /// Set the no-border flag, or `None` to clear.
+    pub fn set_no_border(&mut self, v: Option<ST_OnOff>) {
+        self.no_border = v;
+    }
+
+    /// Set the flat-borders flag, or `None` to clear.
+    pub fn set_flat_borders(&mut self, v: Option<ST_OnOff>) {
+        self.flat_borders = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:framesetSplitbar>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "w" => {
+                    this.w = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "color" => {
+                    this.color = Some(w_val_hexcolor(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noBorder" => {
+                    this.no_border = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "flatBorders" => {
+                    this.flat_borders = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings splitbar child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(sb: &FramesetSplitbar, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        append_twips_measure_el(doc, "w:w", sb.w.clone(), el, ns);
+        append_hexcolor_el(doc, "w:color", sb.color.as_ref(), el, ns);
+        append_style_flag_el(doc, "w:noBorder", sb.no_border, el, ns);
+        append_style_flag_el(doc, "w:flatBorders", sb.flat_borders, el, ns);
+    }
+}
+
+/// A division (`w:div` child of `w:divs`; `w_CT_Div`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Div {
+    /// `w:id` attribute — the division identifier (required).
+    id: ST_DecimalNumber,
+    /// `w:blockQuote` child.
+    block_quote: Option<ST_OnOff>,
+    /// `w:bodyDiv` child.
+    body_div: Option<ST_OnOff>,
+    /// `w:marLeft` child — the left margin (required).
+    mar_left: ST_SignedTwipsMeasure,
+    /// `w:marRight` child — the right margin (required).
+    mar_right: ST_SignedTwipsMeasure,
+    /// `w:marTop` child — the top margin (required).
+    mar_top: ST_SignedTwipsMeasure,
+    /// `w:marBottom` child — the bottom margin (required).
+    mar_bottom: ST_SignedTwipsMeasure,
+    /// `w:divBdr` child — the division borders.
+    div_bdr: Option<DivBorders>,
+    /// Nested divisions (`w:divsChild*`).
+    divs_child: Vec<Divs>,
+}
+
+impl Div {
+    /// Create a division with the given identifier and margins.
+    pub fn new(
+        id: impl Into<ST_DecimalNumber>,
+        mar_left: impl Into<ST_SignedTwipsMeasure>,
+        mar_right: impl Into<ST_SignedTwipsMeasure>,
+        mar_top: impl Into<ST_SignedTwipsMeasure>,
+        mar_bottom: impl Into<ST_SignedTwipsMeasure>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            block_quote: None,
+            body_div: None,
+            mar_left: mar_left.into(),
+            mar_right: mar_right.into(),
+            mar_top: mar_top.into(),
+            mar_bottom: mar_bottom.into(),
+            div_bdr: None,
+            divs_child: Vec::new(),
+        }
+    }
+
+    /// The division identifier (`w:id`).
+    pub fn id(&self) -> &ST_DecimalNumber {
+        &self.id
+    }
+
+    /// The block-quote flag (`w:blockQuote` child), if set.
+    pub fn block_quote(&self) -> Option<ST_OnOff> {
+        self.block_quote
+    }
+
+    /// The body-division flag (`w:bodyDiv` child), if set.
+    pub fn body_div(&self) -> Option<ST_OnOff> {
+        self.body_div
+    }
+
+    /// The left margin (`w:marLeft` child).
+    pub fn mar_left(&self) -> &ST_SignedTwipsMeasure {
+        &self.mar_left
+    }
+
+    /// The right margin (`w:marRight` child).
+    pub fn mar_right(&self) -> &ST_SignedTwipsMeasure {
+        &self.mar_right
+    }
+
+    /// The top margin (`w:marTop` child).
+    pub fn mar_top(&self) -> &ST_SignedTwipsMeasure {
+        &self.mar_top
+    }
+
+    /// The bottom margin (`w:marBottom` child).
+    pub fn mar_bottom(&self) -> &ST_SignedTwipsMeasure {
+        &self.mar_bottom
+    }
+
+    /// The division borders (`w:divBdr` child), if set.
+    pub fn div_bdr(&self) -> Option<&DivBorders> {
+        self.div_bdr.as_ref()
+    }
+
+    /// The nested divisions, in declaration order.
+    pub fn divs_child(&self) -> &[Divs] {
+        &self.divs_child
+    }
+
+    /// Set the block-quote flag, or `None` to clear.
+    pub fn set_block_quote(&mut self, v: Option<ST_OnOff>) {
+        self.block_quote = v;
+    }
+
+    /// Set the body-division flag, or `None` to clear.
+    pub fn set_body_div(&mut self, v: Option<ST_OnOff>) {
+        self.body_div = v;
+    }
+
+    /// Set the left margin.
+    pub fn set_mar_left(&mut self, v: impl Into<ST_SignedTwipsMeasure>) {
+        self.mar_left = v.into();
+    }
+
+    /// Set the right margin.
+    pub fn set_mar_right(&mut self, v: impl Into<ST_SignedTwipsMeasure>) {
+        self.mar_right = v.into();
+    }
+
+    /// Set the top margin.
+    pub fn set_mar_top(&mut self, v: impl Into<ST_SignedTwipsMeasure>) {
+        self.mar_top = v.into();
+    }
+
+    /// Set the bottom margin.
+    pub fn set_mar_bottom(&mut self, v: impl Into<ST_SignedTwipsMeasure>) {
+        self.mar_bottom = v.into();
+    }
+
+    /// Set the division borders, or `None` to clear.
+    pub fn set_div_bdr(&mut self, v: Option<DivBorders>) {
+        self.div_bdr = v;
+    }
+
+    /// Append a nested division.
+    pub fn push_divs_child(&mut self, d: Divs) {
+        self.divs_child.push(d);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let id = optional_w_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?
+            .ok_or_else(|| unsupported("w:div requires w:id"))?;
+        let mut block_quote = None;
+        let mut body_div = None;
+        let mut mar_left = None;
+        let mut mar_right = None;
+        let mut mar_top = None;
+        let mut mar_bottom = None;
+        let mut div_bdr = None;
+        let mut divs_child = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:div>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "blockQuote" => {
+                    block_quote = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "bodyDiv" => {
+                    body_div = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "marLeft" => {
+                    mar_left = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "marRight" => {
+                    mar_right = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "marTop" => {
+                    mar_top = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "marBottom" => {
+                    mar_bottom = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "divBdr" => {
+                    div_bdr = Some(DivBorders::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "divsChild" => {
+                    divs_child.push(Divs::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings div child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        let mar_left = mar_left
+            .ok_or_else(|| unsupported("w:div requires w:marLeft"))?;
+        let mar_right = mar_right
+            .ok_or_else(|| unsupported("w:div requires w:marRight"))?;
+        let mar_top = mar_top.ok_or_else(|| unsupported("w:div requires w:marTop"))?;
+        let mar_bottom = mar_bottom.ok_or_else(|| unsupported("w:div requires w:marBottom"))?;
+        Ok(Self {
+            id,
+            block_quote,
+            body_div,
+            mar_left,
+            mar_right,
+            mar_top,
+            mar_bottom,
+            div_bdr,
+            divs_child,
+        })
+    }
+
+    fn append(d: &Div, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        el.set_attribute("w:id", Some(ns), Some(&d.id.to_string()))
+            .expect("w:id");
+        append_style_flag_el(doc, "w:blockQuote", d.block_quote, el, ns);
+        append_style_flag_el(doc, "w:bodyDiv", d.body_div, el, ns);
+        append_signed_twips_measure_el(doc, "w:marLeft", &d.mar_left, el, ns);
+        append_signed_twips_measure_el(doc, "w:marRight", &d.mar_right, el, ns);
+        append_signed_twips_measure_el(doc, "w:marTop", &d.mar_top, el, ns);
+        append_signed_twips_measure_el(doc, "w:marBottom", &d.mar_bottom, el, ns);
+        if let Some(bdr) = &d.div_bdr {
+            let mut e = doc
+                .create_element("w:divBdr", Some(ns.into()))
+                .expect("w:divBdr");
+            DivBorders::append(bdr, &mut e, doc, ns);
+            el.append_child(e).expect("append w:divBdr");
+        }
+        for dc in &d.divs_child {
+            let mut e = doc
+                .create_element("w:divsChild", Some(ns.into()))
+                .expect("w:divsChild");
+            Divs::append(dc, &mut e, doc, ns);
+            el.append_child(e).expect("append w:divsChild");
+        }
+    }
+}
+
+/// A division border (`w:divBdr` child of `w:div`; `w_CT_DivBdr`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DivBorders {
+    /// `w:top` child — the top border.
+    top: Option<ST_Border>,
+    /// `w:left` child — the left border.
+    left: Option<ST_Border>,
+    /// `w:bottom` child — the bottom border.
+    bottom: Option<ST_Border>,
+    /// `w:right` child — the right border.
+    right: Option<ST_Border>,
+}
+
+impl DivBorders {
+    /// Create empty division borders.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The top border, if set.
+    pub fn top(&self) -> Option<&ST_Border> {
+        self.top.as_ref()
+    }
+
+    /// The left border, if set.
+    pub fn left(&self) -> Option<&ST_Border> {
+        self.left.as_ref()
+    }
+
+    /// The bottom border, if set.
+    pub fn bottom(&self) -> Option<&ST_Border> {
+        self.bottom.as_ref()
+    }
+
+    /// The right border, if set.
+    pub fn right(&self) -> Option<&ST_Border> {
+        self.right.as_ref()
+    }
+
+    /// Set the top border, or `None` to clear.
+    pub fn set_top(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.top = v.map(Into::into);
+    }
+
+    /// Set the left border, or `None` to clear.
+    pub fn set_left(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.left = v.map(Into::into);
+    }
+
+    /// Set the bottom border, or `None` to clear.
+    pub fn set_bottom(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.bottom = v.map(Into::into);
+    }
+
+    /// Set the right border, or `None` to clear.
+    pub fn set_right(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.right = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:divBdr>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "top" => {
+                    this.top = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    cursor = child.next_element_sibling();
+                }
+                "left" => {
+                    this.left = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bottom" => {
+                    this.bottom = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    cursor = child.next_element_sibling();
+                }
+                "right" => {
+                    this.right = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings divBdr child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(bdr: &DivBorders, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        append_border_el(doc, "w:top", bdr.top.as_ref(), el, ns);
+        append_border_el(doc, "w:left", bdr.left.as_ref(), el, ns);
+        append_border_el(doc, "w:bottom", bdr.bottom.as_ref(), el, ns);
+        append_border_el(doc, "w:right", bdr.right.as_ref(), el, ns);
+    }
+}
+
+/// A list of divisions (`w:divs` element; `w_CT_Divs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Divs {
+    divisions: Vec<Div>,
+}
+
+impl Divs {
+    /// Create an empty division list.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The divisions, in declaration order.
+    pub fn divisions(&self) -> &[Div] {
+        &self.divisions
+    }
+
+    /// The divisions, as a mutable slice.
+    pub fn divisions_mut(&mut self) -> &mut Vec<Div> {
+        &mut self.divisions
+    }
+
+    /// Append a division.
+    pub fn push_div(&mut self, d: Div) {
+        self.divisions.push(d);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut divisions = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:divs>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "div" => {
+                    divisions.push(Div::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings divs child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { divisions })
+    }
+
+    fn append(d: &Divs, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for div in &d.divisions {
+            let mut e = doc.create_element("w:div", Some(ns.into())).expect("w:div");
+            Div::append(div, &mut e, doc, ns);
+            el.append_child(e).expect("append w:div");
+        }
+    }
+}
+
+/// The optimize-for-browser setting (`w:optimizeForBrowser` child of the Web
+/// Settings part; `w_CT_OptimizeForBrowser`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptimizeForBrowser {
+    /// The on/off value (`w:val`, default on).
+    val: ST_OnOff,
+    /// The optional `w:target` attribute.
+    target: Option<ST_String>,
+}
+
+impl OptimizeForBrowser {
+    /// Create the setting with the given value.
+    pub fn new(val: impl Into<ST_OnOff>) -> Self {
+        Self {
+            val: val.into(),
+            target: None,
+        }
+    }
+
+    /// The on/off value.
+    pub fn val(&self) -> ST_OnOff {
+        self.val
+    }
+
+    /// The optional target string.
+    pub fn target(&self) -> Option<&ST_String> {
+        self.target.as_ref()
+    }
+
+    /// Set the on/off value.
+    pub fn set_val(&mut self, v: impl Into<ST_OnOff>) {
+        self.val = v.into();
+    }
+
+    /// Set the target string, or `None` to clear.
+    pub fn set_target(&mut self, v: Option<impl Into<ST_String>>) {
+        self.target = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = w_val_onoff(el, expected_ns)?;
+        let target = optional_w_attr(el, expected_ns, "target").map(ST_String::new);
+        Ok(Self { val, target })
+    }
+
+    fn append(o: &OptimizeForBrowser, el: &mut XmlElement, ns: &str) {
+        el.set_attribute("w:val", Some(ns), Some(o.val.format()))
+            .expect("w:val");
+        if let Some(t) = &o.target {
+            el.set_attribute("w:target", Some(ns), Some(t.format()))
+                .expect("w:target");
+        }
+    }
+}
+
+/// The Web Settings part of a WordprocessingML document (`w:webSettings`
+/// element; `w_CT_WebSettings`).
+///
+/// The Web Settings part carries the web-specific output settings (frameset,
+/// divisions, encoding, browser optimization, and the various `doNot*` flags).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebSettings {
+    conformance: ConformanceClass,
+    /// The `w:frameset` child, if set.
+    frameset: Option<Frameset>,
+    /// The `w:divs` child, if set.
+    divs: Option<Divs>,
+    /// The `w:encoding` child, if set.
+    encoding: Option<ST_String>,
+    /// The `w:optimizeForBrowser` child, if set.
+    optimize_for_browser: Option<OptimizeForBrowser>,
+    /// The `w:relyOnVML` child (transitional only), if set.
+    rely_on_vml: Option<ST_OnOff>,
+    /// The `w:allowPNG` child, if set.
+    allow_png: Option<ST_OnOff>,
+    /// The `w:doNotRelyOnCSS` child, if set.
+    do_not_rely_on_css: Option<ST_OnOff>,
+    /// The `w:doNotSaveAsSingleFile` child, if set.
+    do_not_save_as_single_file: Option<ST_OnOff>,
+    /// The `w:doNotOrganizeInFolder` child, if set.
+    do_not_organize_in_folder: Option<ST_OnOff>,
+    /// The `w:doNotUseLongFileNames` child, if set.
+    do_not_use_long_file_names: Option<ST_OnOff>,
+    /// The `w:pixelsPerInch` child, if set.
+    pixels_per_inch: Option<ST_DecimalNumber>,
+    /// The `w:targetScreenSz` child, if set.
+    target_screen_sz: Option<ST_TargetScreenSz>,
+    /// The `w:saveSmartTagsAsXml` child, if set.
+    save_smart_tags_as_xml: Option<ST_OnOff>,
+}
+
+impl Default for WebSettings {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            frameset: None,
+            divs: None,
+            encoding: None,
+            optimize_for_browser: None,
+            rely_on_vml: None,
+            allow_png: None,
+            do_not_rely_on_css: None,
+            do_not_save_as_single_file: None,
+            do_not_organize_in_folder: None,
+            do_not_use_long_file_names: None,
+            pixels_per_inch: None,
+            target_screen_sz: None,
+            save_smart_tags_as_xml: None,
+        }
+    }
+}
+
+impl WebSettings {
+    /// Create an empty Web Settings part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty Web Settings part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The frameset, if set.
+    pub fn frameset(&self) -> Option<&Frameset> {
+        self.frameset.as_ref()
+    }
+
+    /// The divisions, if set.
+    pub fn divs(&self) -> Option<&Divs> {
+        self.divs.as_ref()
+    }
+
+    /// The encoding, if set.
+    pub fn encoding(&self) -> Option<&ST_String> {
+        self.encoding.as_ref()
+    }
+
+    /// The optimize-for-browser setting, if set.
+    pub fn optimize_for_browser(&self) -> Option<&OptimizeForBrowser> {
+        self.optimize_for_browser.as_ref()
+    }
+
+    /// The rely-on-VML flag (transitional only), if set.
+    pub fn rely_on_vml(&self) -> Option<ST_OnOff> {
+        self.rely_on_vml
+    }
+
+    /// The allow-PNG flag, if set.
+    pub fn allow_png(&self) -> Option<ST_OnOff> {
+        self.allow_png
+    }
+
+    /// The do-not-rely-on-CSS flag, if set.
+    pub fn do_not_rely_on_css(&self) -> Option<ST_OnOff> {
+        self.do_not_rely_on_css
+    }
+
+    /// The do-not-save-as-single-file flag, if set.
+    pub fn do_not_save_as_single_file(&self) -> Option<ST_OnOff> {
+        self.do_not_save_as_single_file
+    }
+
+    /// The do-not-organize-in-folder flag, if set.
+    pub fn do_not_organize_in_folder(&self) -> Option<ST_OnOff> {
+        self.do_not_organize_in_folder
+    }
+
+    /// The do-not-use-long-file-names flag, if set.
+    pub fn do_not_use_long_file_names(&self) -> Option<ST_OnOff> {
+        self.do_not_use_long_file_names
+    }
+
+    /// The pixels-per-inch value, if set.
+    pub fn pixels_per_inch(&self) -> Option<ST_DecimalNumber> {
+        self.pixels_per_inch
+    }
+
+    /// The target screen size, if set.
+    pub fn target_screen_sz(&self) -> Option<ST_TargetScreenSz> {
+        self.target_screen_sz
+    }
+
+    /// The save-smart-tags-as-XML flag, if set.
+    pub fn save_smart_tags_as_xml(&self) -> Option<ST_OnOff> {
+        self.save_smart_tags_as_xml
+    }
+
+    /// Set the frameset, or `None` to clear.
+    pub fn set_frameset(&mut self, v: Option<Frameset>) {
+        self.frameset = v;
+    }
+
+    /// Set the divisions, or `None` to clear.
+    pub fn set_divs(&mut self, v: Option<Divs>) {
+        self.divs = v;
+    }
+
+    /// Set the encoding, or `None` to clear.
+    pub fn set_encoding(&mut self, v: Option<impl Into<ST_String>>) {
+        self.encoding = v.map(Into::into);
+    }
+
+    /// Set the optimize-for-browser setting, or `None` to clear.
+    pub fn set_optimize_for_browser(&mut self, v: Option<OptimizeForBrowser>) {
+        self.optimize_for_browser = v;
+    }
+
+    /// Set the rely-on-VML flag, or `None` to clear.
+    pub fn set_rely_on_vml(&mut self, v: Option<ST_OnOff>) {
+        self.rely_on_vml = v;
+    }
+
+    /// Set the allow-PNG flag, or `None` to clear.
+    pub fn set_allow_png(&mut self, v: Option<ST_OnOff>) {
+        self.allow_png = v;
+    }
+
+    /// Set the do-not-rely-on-CSS flag, or `None` to clear.
+    pub fn set_do_not_rely_on_css(&mut self, v: Option<ST_OnOff>) {
+        self.do_not_rely_on_css = v;
+    }
+
+    /// Set the do-not-save-as-single-file flag, or `None` to clear.
+    pub fn set_do_not_save_as_single_file(&mut self, v: Option<ST_OnOff>) {
+        self.do_not_save_as_single_file = v;
+    }
+
+    /// Set the do-not-organize-in-folder flag, or `None` to clear.
+    pub fn set_do_not_organize_in_folder(&mut self, v: Option<ST_OnOff>) {
+        self.do_not_organize_in_folder = v;
+    }
+
+    /// Set the do-not-use-long-file-names flag, or `None` to clear.
+    pub fn set_do_not_use_long_file_names(&mut self, v: Option<ST_OnOff>) {
+        self.do_not_use_long_file_names = v;
+    }
+
+    /// Set the pixels-per-inch value, or `None` to clear.
+    pub fn set_pixels_per_inch(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.pixels_per_inch = v.map(Into::into);
+    }
+
+    /// Set the target screen size, or `None` to clear.
+    pub fn set_target_screen_sz(&mut self, v: Option<ST_TargetScreenSz>) {
+        self.target_screen_sz = v;
+    }
+
+    /// Set the save-smart-tags-as-XML flag, or `None` to clear.
+    pub fn set_save_smart_tags_as_xml(&mut self, v: Option<ST_OnOff>) {
+        self.save_smart_tags_as_xml = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML Web Settings part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLWebSettings, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "webSettings" {
+            return Err(unsupported(format!(
+                "expected <webSettings> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "webSettings root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut this = Self::with_conformance(conformance);
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:webSettings>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "frameset" => {
+                    this.frameset = Some(Frameset::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "divs" => {
+                    this.divs = Some(Divs::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "encoding" => {
+                    this.encoding = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "optimizeForBrowser" => {
+                    this.optimize_for_browser = Some(OptimizeForBrowser::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "relyOnVML" => {
+                    this.rely_on_vml = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "allowPNG" => {
+                    this.allow_png = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "doNotRelyOnCSS" => {
+                    this.do_not_rely_on_css = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "doNotSaveAsSingleFile" => {
+                    this.do_not_save_as_single_file = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "doNotOrganizeInFolder" => {
+                    this.do_not_organize_in_folder = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "doNotUseLongFileNames" => {
+                    this.do_not_use_long_file_names = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "pixelsPerInch" => {
+                    this.pixels_per_inch = w_val_decimal_number(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "targetScreenSz" => {
+                    this.target_screen_sz = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TargetScreenSz::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "saveSmartTagsAsXml" => {
+                    this.save_smart_tags_as_xml = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    /// Serialize the Web Settings part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:webSettings", Some(ns.into()))
+            .expect("w:webSettings");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        if let Some(fs) = &self.frameset {
+            let mut e = doc
+                .create_element("w:frameset", Some(ns.into()))
+                .expect("w:frameset");
+            Frameset::append(fs, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:frameset");
+        }
+        if let Some(divs) = &self.divs {
+            let mut e = doc
+                .create_element("w:divs", Some(ns.into()))
+                .expect("w:divs");
+            Divs::append(divs, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:divs");
+        }
+        append_w_ct_string_el(&doc, "w:encoding", self.encoding.as_ref(), &mut root, ns);
+        if let Some(o) = &self.optimize_for_browser {
+            let mut e = doc
+                .create_element("w:optimizeForBrowser", Some(ns.into()))
+                .expect("w:optimizeForBrowser");
+            OptimizeForBrowser::append(o, &mut e, ns);
+            root.append_child(e).expect("append w:optimizeForBrowser");
+        }
+        append_style_flag_el(&doc, "w:relyOnVML", self.rely_on_vml, &mut root, ns);
+        append_style_flag_el(&doc, "w:allowPNG", self.allow_png, &mut root, ns);
+        append_style_flag_el(&doc, "w:doNotRelyOnCSS", self.do_not_rely_on_css, &mut root, ns);
+        append_style_flag_el(&doc, "w:doNotSaveAsSingleFile", self.do_not_save_as_single_file, &mut root, ns);
+        append_style_flag_el(&doc, "w:doNotOrganizeInFolder", self.do_not_organize_in_folder, &mut root, ns);
+        append_style_flag_el(&doc, "w:doNotUseLongFileNames", self.do_not_use_long_file_names, &mut root, ns);
+        append_decimal_number_el(&doc, "w:pixelsPerInch", self.pixels_per_inch, &mut root, ns);
+        append_target_screen_sz_el(&doc, "w:targetScreenSz", self.target_screen_sz, &mut root, ns);
+        append_style_flag_el(&doc, "w:saveSmartTagsAsXml", self.save_smart_tags_as_xml, &mut root, ns);
+        doc.append_child(root).expect("append w:webSettings");
         doc.to_string()
     }
 }

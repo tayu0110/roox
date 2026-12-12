@@ -1337,6 +1337,139 @@ impl From<ST_FontFamily> for String {
     }
 }
 
+/// The scrollbar visibility of a frameset frame (ECMA-376 18.4.52
+/// ST_FrameScrollbar).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FrameScrollbar {
+    /// `on` — always show the scrollbar.
+    On,
+    /// `off` — never show the scrollbar.
+    Off,
+    /// `auto` — show the scrollbar when needed.
+    Auto,
+}
+
+impl ST_FrameScrollbar {
+    /// Parse an `ST_FrameScrollbar` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FrameScrollbar::*;
+        Ok(match s.trim() {
+            "on" => On,
+            "off" => Off,
+            "auto" => Auto,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FrameScrollbar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FrameScrollbar> for String {
+    fn from(v: ST_FrameScrollbar) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The layout of a frameset's frames (ECMA-376 18.4.51 ST_FrameLayout).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FrameLayout {
+    /// `rows` — the frames are laid out in rows.
+    Rows,
+    /// `cols` — the frames are laid out in columns.
+    Cols,
+    /// `none` — the frames have no particular layout.
+    None,
+}
+
+impl ST_FrameLayout {
+    /// Parse an `ST_FrameLayout` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FrameLayout::*;
+        Ok(match s.trim() {
+            "rows" => Rows,
+            "cols" => Cols,
+            "none" => None,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Rows => "rows",
+            Self::Cols => "cols",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FrameLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FrameLayout> for String {
+    fn from(v: ST_FrameLayout) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// A pixel measurement (ECMA-376 18.4.92 ST_PixelsMeasure): an unsigned
+/// decimal number of pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ST_PixelsMeasure(u64);
+
+impl ST_PixelsMeasure {
+    /// Parse an `ST_PixelsMeasure` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s.is_empty() || !s.chars().all(|c| c.is_ascii_digit()) {
+            return err!(s);
+        }
+        match s.parse::<u64>() {
+            Ok(n) => Ok(Self(n)),
+            Err(_) => err!(s),
+        }
+    }
+
+    /// The numeric value.
+    pub fn as_u64(&self) -> u64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for ST_PixelsMeasure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.to_string())
+    }
+}
+
+impl From<ST_PixelsMeasure> for String {
+    fn from(v: ST_PixelsMeasure) -> Self {
+        v.0.to_string()
+    }
+}
+
+impl From<u64> for ST_PixelsMeasure {
+    fn from(v: u64) -> Self {
+        Self(v)
+    }
+}
+
 /// The type of section break (ECMA-376 18.18.136 ST_SectionMark).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_SectionMark {
