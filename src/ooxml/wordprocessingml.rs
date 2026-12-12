@@ -83,17 +83,17 @@ use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
     ST_Border, ST_CaptionPos, ST_ChapterSep, ST_CharacterSpacing, ST_CombineBrackets,
-    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_Em, ST_FtnEdn, ST_HdrFtr, ST_HeightRule,
-    ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix,
-    ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber, ST_MailMergeDataType,
-    ST_MailMergeDest, ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
-    ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
-    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation, ST_Proof,
-    ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
-    ST_SignedTwipsMeasure, ST_String, ST_StyleSort, ST_StyleType, ST_TblLayoutType,
-    ST_TblStyleOverrideType, ST_TblWidthType, ST_TextDirection, ST_TextEffect, ST_TextScale,
-    ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber, ST_VerticalAlignRun,
-    ST_VerticalJc, ST_View, ST_WmlColorSchemeIndex, ST_Zoom,
+    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_Em, ST_FtnEdn, ST_FontFamily, ST_Guid,
+    ST_HdrFtr, ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable,
+    ST_Lang, ST_LevelSuffix, ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber,
+    ST_MailMergeDataType, ST_MailMergeDest, ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType,
+    ST_MailMergeSourceType, ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat,
+    ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
+    ST_Panose, ST_Pitch, ST_Proof, ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber,
+    ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleSort, ST_StyleType,
+    ST_TblLayoutType, ST_TblStyleOverrideType, ST_TblWidthType, ST_TextDirection, ST_TextEffect,
+    ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber,
+    ST_VerticalAlignRun, ST_VerticalJc, ST_View, ST_WmlColorSchemeIndex, ST_Zoom,
 };
 use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, drawingml, validate_xml};
 
@@ -11924,6 +11924,707 @@ impl HeaderFooter {
     /// Serialize the footer part to an XML string.
     pub fn to_footer_xml(&self) -> String {
         self.to_xml_with_local("ftr")
+    }
+}
+
+/// A font signature (`w:sig` child of `w:font`; `w_CT_FontSig`).
+///
+/// Six eight-digit hexadecimal attributes (`w:usb0`..`w:usb3`,
+/// `w:csb0`/`w:csb1`) describing the font's Unicode ranges and code-page
+/// coverage. All six attributes are required by the schema; unset fields
+/// default to `00000000`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontSig {
+    usb0: ST_LongHexNumber,
+    usb1: ST_LongHexNumber,
+    usb2: ST_LongHexNumber,
+    usb3: ST_LongHexNumber,
+    csb0: ST_LongHexNumber,
+    csb1: ST_LongHexNumber,
+}
+
+impl Default for FontSig {
+    fn default() -> Self {
+        let zero = ST_LongHexNumber::parse("00000000").expect("eight hex digits");
+        Self {
+            usb0: zero.clone(),
+            usb1: zero.clone(),
+            usb2: zero.clone(),
+            usb3: zero.clone(),
+            csb0: zero.clone(),
+            csb1: zero,
+        }
+    }
+}
+
+impl FontSig {
+    /// Create a font signature with all six values set to `00000000`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:usb0` value.
+    pub fn usb0(&self) -> &ST_LongHexNumber {
+        &self.usb0
+    }
+
+    /// The `w:usb1` value.
+    pub fn usb1(&self) -> &ST_LongHexNumber {
+        &self.usb1
+    }
+
+    /// The `w:usb2` value.
+    pub fn usb2(&self) -> &ST_LongHexNumber {
+        &self.usb2
+    }
+
+    /// The `w:usb3` value.
+    pub fn usb3(&self) -> &ST_LongHexNumber {
+        &self.usb3
+    }
+
+    /// The `w:csb0` value.
+    pub fn csb0(&self) -> &ST_LongHexNumber {
+        &self.csb0
+    }
+
+    /// The `w:csb1` value.
+    pub fn csb1(&self) -> &ST_LongHexNumber {
+        &self.csb1
+    }
+
+    /// Set the `w:usb0` value.
+    pub fn set_usb0(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.usb0 = v.into();
+    }
+
+    /// Set the `w:usb1` value.
+    pub fn set_usb1(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.usb1 = v.into();
+    }
+
+    /// Set the `w:usb2` value.
+    pub fn set_usb2(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.usb2 = v.into();
+    }
+
+    /// Set the `w:usb3` value.
+    pub fn set_usb3(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.usb3 = v.into();
+    }
+
+    /// Set the `w:csb0` value.
+    pub fn set_csb0(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.csb0 = v.into();
+    }
+
+    /// Set the `w:csb1` value.
+    pub fn set_csb1(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.csb1 = v.into();
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let parse = |name: &str| -> Result<ST_LongHexNumber, OOXMLPartError> {
+            match optional_w_attr(el, expected_ns, name) {
+                Some(v) => ST_LongHexNumber::parse(&v),
+                None => Ok(ST_LongHexNumber::parse("00000000").expect("eight hex digits")),
+            }
+        };
+        Ok(Self {
+            usb0: parse("usb0")?,
+            usb1: parse("usb1")?,
+            usb2: parse("usb2")?,
+            usb3: parse("usb3")?,
+            csb0: parse("csb0")?,
+            csb1: parse("csb1")?,
+        })
+    }
+
+    fn append(sig: &FontSig, el: &mut XmlElement, ns: &str) {
+        for (name, v) in [
+            ("usb0", sig.usb0()),
+            ("usb1", sig.usb1()),
+            ("usb2", sig.usb2()),
+            ("usb3", sig.usb3()),
+            ("csb0", sig.csb0()),
+            ("csb1", sig.csb1()),
+        ] {
+            el.set_attribute(&format!("w:{name}"), Some(ns), Some(v.to_string().as_str()))
+                .expect(name);
+        }
+    }
+}
+
+/// An embedded-font relationship (`w:embedRegular` etc. child of `w:font`;
+/// `w_CT_FontRel`).
+///
+/// Carries the relationship id (`r:id`) plus the optional `w:fontKey` GUID and
+/// `w:subsetted` flag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontRel {
+    rid: Option<ST_RelationshipId>,
+    font_key: Option<ST_Guid>,
+    subsetted: Option<ST_OnOff>,
+}
+
+impl FontRel {
+    /// Create an embedded-font relationship.
+    pub fn new(rid: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            rid: Some(rid.into()),
+            font_key: None,
+            subsetted: None,
+        }
+    }
+
+    /// The relationship id, if set.
+    pub fn rid(&self) -> Option<&ST_RelationshipId> {
+        self.rid.as_ref()
+    }
+
+    /// The `w:fontKey` GUID, if set.
+    pub fn font_key(&self) -> Option<&ST_Guid> {
+        self.font_key.as_ref()
+    }
+
+    /// The `w:subsetted` flag, if set.
+    pub fn subsetted(&self) -> Option<ST_OnOff> {
+        self.subsetted
+    }
+
+    /// Set the relationship id, or `None` to clear.
+    pub fn set_rid(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.rid = v.map(Into::into);
+    }
+
+    /// Set the `w:fontKey` GUID, or `None` to clear.
+    pub fn set_font_key(&mut self, v: Option<impl Into<ST_Guid>>) {
+        self.font_key = v.map(Into::into);
+    }
+
+    /// Set the `w:subsetted` flag, or `None` to clear.
+    pub fn set_subsetted(&mut self, v: Option<ST_OnOff>) {
+        self.subsetted = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let rid = relationship_attr(el)
+            .map(|v| ST_RelationshipId::parse(&v))
+            .transpose()?;
+        let font_key = optional_w_attr(el, expected_ns, "fontKey")
+            .map(|v| ST_Guid::parse(&v))
+            .transpose()?;
+        let subsetted = optional_w_attr(el, expected_ns, "subsetted")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            rid,
+            font_key,
+            subsetted,
+        })
+    }
+
+    fn append(rel: &FontRel, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(rid) = &rel.rid {
+            el.set_attribute("r:id", Some(r_ns_for(ns)), Some(rid.format()))
+                .expect("r:id");
+        }
+        if let Some(k) = &rel.font_key {
+            el.set_attribute("w:fontKey", Some(ns), Some(k.format()))
+                .expect("w:fontKey");
+        }
+        if let Some(s) = rel.subsetted {
+            el.set_attribute("w:subsetted", Some(ns), Some(s.format()))
+                .expect("w:subsetted");
+        }
+        let _ = doc;
+    }
+}
+
+/// A font definition in the font table (`w:font` element, the child of the
+/// font table part; `w_CT_Font`).
+///
+/// The only required attribute is `w:name`; every child element is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Font {
+    /// `w:name` — the font's name (required).
+    name: Option<ST_String>,
+    /// `w:altName` child (`w_CT_String` — the `w:val` attribute).
+    alt_name: Option<ST_String>,
+    /// `w:panose1` child (`w:val` attribute, ten hex digits).
+    panose1: Option<ST_Panose>,
+    /// `w:charset` child (`w:characterSet` attribute, `s_ST_String`).
+    charset: Option<ST_String>,
+    /// `w:family` child (`w:val` attribute).
+    family: Option<ST_FontFamily>,
+    /// `w:notTrueType` child (`w:val` attribute, `w_CT_OnOff`).
+    not_true_type: Option<ST_OnOff>,
+    /// `w:pitch` child (`w:val` attribute).
+    pitch: Option<ST_Pitch>,
+    /// `w:sig` child (six `w:usb`/`w:csb` attributes).
+    sig: Option<FontSig>,
+    /// `w:embedRegular` child.
+    embed_regular: Option<FontRel>,
+    /// `w:embedBold` child.
+    embed_bold: Option<FontRel>,
+    /// `w:embedItalic` child.
+    embed_italic: Option<FontRel>,
+    /// `w:embedBoldItalic` child.
+    embed_bold_italic: Option<FontRel>,
+}
+
+impl Font {
+    /// Create a font definition with the given name.
+    pub fn with_name(name: impl Into<ST_String>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..Self::default()
+        }
+    }
+
+    /// The font name, if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// The alternate font name (`w:altName` child), if set.
+    pub fn alt_name(&self) -> Option<&ST_String> {
+        self.alt_name.as_ref()
+    }
+
+    /// The Panose identifier (`w:panose1` child), if set.
+    pub fn panose1(&self) -> Option<&ST_Panose> {
+        self.panose1.as_ref()
+    }
+
+    /// The character set (`w:charset` child), if set.
+    pub fn charset(&self) -> Option<&ST_String> {
+        self.charset.as_ref()
+    }
+
+    /// The font family (`w:family` child), if set.
+    pub fn family(&self) -> Option<ST_FontFamily> {
+        self.family
+    }
+
+    /// The not-TrueType flag (`w:notTrueType` child), if set.
+    pub fn not_true_type(&self) -> Option<ST_OnOff> {
+        self.not_true_type
+    }
+
+    /// The pitch (`w:pitch` child), if set.
+    pub fn pitch(&self) -> Option<ST_Pitch> {
+        self.pitch
+    }
+
+    /// The font signature (`w:sig` child), if set.
+    pub fn sig(&self) -> Option<&FontSig> {
+        self.sig.as_ref()
+    }
+
+    /// The regular-weight embedded font (`w:embedRegular` child), if set.
+    pub fn embed_regular(&self) -> Option<&FontRel> {
+        self.embed_regular.as_ref()
+    }
+
+    /// The bold-weight embedded font (`w:embedBold` child), if set.
+    pub fn embed_bold(&self) -> Option<&FontRel> {
+        self.embed_bold.as_ref()
+    }
+
+    /// The italic-weight embedded font (`w:embedItalic` child), if set.
+    pub fn embed_italic(&self) -> Option<&FontRel> {
+        self.embed_italic.as_ref()
+    }
+
+    /// The bold-italic-weight embedded font (`w:embedBoldItalic` child), if
+    /// set.
+    pub fn embed_bold_italic(&self) -> Option<&FontRel> {
+        self.embed_bold_italic.as_ref()
+    }
+
+    /// Set the font name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// Set the alternate font name, or `None` to clear.
+    pub fn set_alt_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.alt_name = v.map(Into::into);
+    }
+
+    /// Set the Panose identifier, or `None` to clear.
+    pub fn set_panose1(&mut self, v: Option<impl Into<ST_Panose>>) {
+        self.panose1 = v.map(Into::into);
+    }
+
+    /// Set the character set, or `None` to clear.
+    pub fn set_charset(&mut self, v: Option<impl Into<ST_String>>) {
+        self.charset = v.map(Into::into);
+    }
+
+    /// Set the font family, or `None` to clear.
+    pub fn set_family(&mut self, v: Option<ST_FontFamily>) {
+        self.family = v;
+    }
+
+    /// Set the not-TrueType flag, or `None` to clear.
+    pub fn set_not_true_type(&mut self, v: Option<ST_OnOff>) {
+        self.not_true_type = v;
+    }
+
+    /// Set the pitch, or `None` to clear.
+    pub fn set_pitch(&mut self, v: Option<ST_Pitch>) {
+        self.pitch = v;
+    }
+
+    /// Set the font signature, or `None` to clear.
+    pub fn set_sig(&mut self, v: Option<FontSig>) {
+        self.sig = v;
+    }
+
+    /// Set the regular-weight embedded font, or `None` to clear.
+    pub fn set_embed_regular(&mut self, v: Option<FontRel>) {
+        self.embed_regular = v;
+    }
+
+    /// Set the bold-weight embedded font, or `None` to clear.
+    pub fn set_embed_bold(&mut self, v: Option<FontRel>) {
+        self.embed_bold = v;
+    }
+
+    /// Set the italic-weight embedded font, or `None` to clear.
+    pub fn set_embed_italic(&mut self, v: Option<FontRel>) {
+        self.embed_italic = v;
+    }
+
+    /// Set the bold-italic-weight embedded font, or `None` to clear.
+    pub fn set_embed_bold_italic(&mut self, v: Option<FontRel>) {
+        self.embed_bold_italic = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut name = None;
+        let mut alt_name = None;
+        let mut panose1 = None;
+        let mut charset = None;
+        let mut family = None;
+        let mut not_true_type = None;
+        let mut pitch = None;
+        let mut sig = None;
+        let mut embed_regular = None;
+        let mut embed_bold = None;
+        let mut embed_italic = None;
+        let mut embed_bold_italic = None;
+        if let Some(v) = optional_w_attr(el, expected_ns, "name") {
+            name = Some(ST_String::new(v));
+        }
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:font>: <{}> is in {:?} but the font-table namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "altName" => {
+                    alt_name = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "panose1" => {
+                    panose1 = optional_w_attr(&child, expected_ns, "val")
+                        .map(|v| ST_Panose::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "charset" => {
+                    charset = optional_w_attr(&child, expected_ns, "characterSet")
+                        .map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "family" => {
+                    family = optional_w_attr(&child, expected_ns, "val")
+                        .map(|v| ST_FontFamily::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "notTrueType" => {
+                    not_true_type = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pitch" => {
+                    pitch = optional_w_attr(&child, expected_ns, "val")
+                        .map(|v| ST_Pitch::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "sig" => {
+                    sig = Some(FontSig::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedRegular" => {
+                    embed_regular = Some(FontRel::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedBold" => {
+                    embed_bold = Some(FontRel::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedItalic" => {
+                    embed_italic = Some(FontRel::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedBoldItalic" => {
+                    embed_bold_italic = Some(FontRel::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "font-table font child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            name,
+            alt_name,
+            panose1,
+            charset,
+            family,
+            not_true_type,
+            pitch,
+            sig,
+            embed_regular,
+            embed_bold,
+            embed_italic,
+            embed_bold_italic,
+        })
+    }
+
+    fn append(f: &Font, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(name) = &f.name {
+            el.set_attribute("w:name", Some(ns), Some(name.format()))
+                .expect("w:name");
+        }
+        if let Some(alt) = &f.alt_name {
+            let mut e = doc.create_element("w:altName", Some(ns.into())).expect("w:altName");
+            e.set_attribute("w:val", Some(ns), Some(alt.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:altName");
+        }
+        if let Some(panose) = &f.panose1 {
+            let mut e = doc.create_element("w:panose1", Some(ns.into())).expect("w:panose1");
+            e.set_attribute("w:val", Some(ns), Some(panose.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:panose1");
+        }
+        if let Some(charset) = &f.charset {
+            let mut e = doc.create_element("w:charset", Some(ns.into())).expect("w:charset");
+            e.set_attribute("w:characterSet", Some(ns), Some(charset.format()))
+                .expect("w:characterSet");
+            el.append_child(e).expect("append w:charset");
+        }
+        if let Some(family) = f.family {
+            let mut e = doc.create_element("w:family", Some(ns.into())).expect("w:family");
+            e.set_attribute("w:val", Some(ns), Some(family.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:family");
+        }
+        if let Some(nott) = f.not_true_type {
+            let mut e = doc.create_element("w:notTrueType", Some(ns.into())).expect("w:notTrueType");
+            e.set_attribute("w:val", Some(ns), Some(nott.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:notTrueType");
+        }
+        if let Some(pitch) = f.pitch {
+            let mut e = doc.create_element("w:pitch", Some(ns.into())).expect("w:pitch");
+            e.set_attribute("w:val", Some(ns), Some(pitch.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:pitch");
+        }
+        if let Some(sig) = &f.sig {
+            let mut e = doc.create_element("w:sig", Some(ns.into())).expect("w:sig");
+            FontSig::append(sig, &mut e, ns);
+            el.append_child(e).expect("append w:sig");
+        }
+        for (rel, qname) in [
+            (&f.embed_regular, "w:embedRegular"),
+            (&f.embed_bold, "w:embedBold"),
+            (&f.embed_italic, "w:embedItalic"),
+            (&f.embed_bold_italic, "w:embedBoldItalic"),
+        ] {
+            if let Some(rel) = rel {
+                let mut e = doc.create_element(qname, Some(ns.into())).expect(qname);
+                FontRel::append(rel, &mut e, doc, ns);
+                el.append_child(e).expect(qname);
+            }
+        }
+    }
+}
+
+/// The font table part of a WordprocessingML document (`w:fonts` element;
+/// `w_CT_FontsList`).
+///
+/// The model mirrors `w_CT_FontsList`: a sequence of `w:font` definitions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontTable {
+    conformance: ConformanceClass,
+    fonts: Vec<Font>,
+}
+
+impl Default for FontTable {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            fonts: Vec::new(),
+        }
+    }
+}
+
+impl FontTable {
+    /// Create an empty font table.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty font table targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this font table targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The font definitions (`w:font*`), in declaration order.
+    pub fn fonts(&self) -> &[Font] {
+        &self.fonts
+    }
+
+    /// The font definitions, as a mutable slice.
+    pub fn fonts_mut(&mut self) -> &mut Vec<Font> {
+        &mut self.fonts
+    }
+
+    /// Append a font definition.
+    pub fn push_font(&mut self, f: Font) {
+        self.fonts.push(f);
+    }
+
+    /// The font with the given name, if any.
+    pub fn font_by_name(&self, name: &str) -> Option<&Font> {
+        self.fonts
+            .iter()
+            .find(|f| f.name.as_ref().is_some_and(|v| v.format() == name))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML font table part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLFontTable, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "fonts" {
+            return Err(unsupported(format!(
+                "expected <fonts> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "fonts root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut fonts = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:fonts>: <{}> is in {:?} but the font-table namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "font" => {
+                    fonts.push(Font::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "font-table child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { conformance, fonts })
+    }
+
+    /// Serialize the font table part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:fonts", Some(ns.into()))
+            .expect("w:fonts");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for f in &self.fonts {
+            let mut e = doc
+                .create_element("w:font", Some(ns.into()))
+                .expect("w:font");
+            Font::append(f, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:font");
+        }
+        doc.append_child(root).expect("append w:fonts");
+        doc.to_string()
     }
 }
 // BEGIN generated wml settings section

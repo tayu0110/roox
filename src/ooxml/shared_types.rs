@@ -1235,6 +1235,108 @@ impl From<ST_HdrFtr> for String {
     }
 }
 
+/// The pitch of a font in the font table (ECMA-376 18.4.6 ST_Pitch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_Pitch {
+    /// `fixed` — every character occupies the same width.
+    Fixed,
+    /// `variable` — characters may have different widths.
+    Variable,
+    /// `default` — the consumer decides.
+    Default_,
+}
+
+impl ST_Pitch {
+    /// Parse an `ST_Pitch` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Pitch::*;
+        Ok(match s.trim() {
+            "fixed" => Fixed,
+            "variable" => Variable,
+            "default" => Default_,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Variable => "variable",
+            Self::Default_ => "default",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Pitch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Pitch> for String {
+    fn from(v: ST_Pitch) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The family of a font in the font table (ECMA-376 18.4.9 ST_FontFamily).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FontFamily {
+    /// `decorative` — decorative fonts.
+    Decorative,
+    /// `modern` — modern fonts (fixed pitch and square serifs).
+    Modern,
+    /// `roman` — Roman fonts (serifed).
+    Roman,
+    /// `script` — script fonts (cursive).
+    Script,
+    /// `swiss` — Swiss fonts (sans-serif).
+    Swiss,
+    /// `auto` — the consumer decides.
+    Auto,
+}
+
+impl ST_FontFamily {
+    /// Parse an `ST_FontFamily` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FontFamily::*;
+        Ok(match s.trim() {
+            "decorative" => Decorative,
+            "modern" => Modern,
+            "roman" => Roman,
+            "script" => Script,
+            "swiss" => Swiss,
+            "auto" => Auto,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Decorative => "decorative",
+            Self::Modern => "modern",
+            Self::Roman => "roman",
+            Self::Script => "script",
+            Self::Swiss => "swiss",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FontFamily {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FontFamily> for String {
+    fn from(v: ST_FontFamily) -> Self {
+        v.format().to_string()
+    }
+}
+
 /// The type of section break (ECMA-376 18.18.136 ST_SectionMark).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_SectionMark {
