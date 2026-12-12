@@ -49,7 +49,8 @@ pub use shared_types::{
 pub use wordprocessingml::{
     AbstractNum, Caption, ColorSchemeMapping, Comment, Comments, Compat, CompatSetting, DocDefaults,
     DocRsids, DocVar, DocumentProtection, Endnotes, FootnoteEndnote, Footnotes, FtnEdnDocProps,
-    FtnEdnSepRef, Kinsoku, LatentStyles, LevelText, LsdException, Lvl, LvlLegacy, MailMerge, Num,
+    FtnEdnSepRef, HeaderFooter, HeaderFooterReference, Kinsoku, LatentStyles, LevelText, LsdException,
+    Lvl, LvlLegacy, MailMerge, Num,
     NumFmt, NumLvl, NumPicBullet, Numbering, Odso, OdsoFieldMapData, ProofState,
     ReadingModeInkLockDown, SaveThroughXslt, Settings, SmartTagType, Style,
     StylePaneFormatFilter, Styles, TableStyleProperties, ThemeFontLang, TrackChangesView,
