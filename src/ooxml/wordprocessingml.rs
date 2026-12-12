@@ -83,19 +83,20 @@ use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
     ST_Border, ST_CaptionPos, ST_ChapterSep, ST_CharacterSpacing, ST_CombineBrackets,
-    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_Em, ST_FrameLayout, ST_FrameScrollbar,
-    ST_FtnEdn, ST_FontFamily, ST_Guid, ST_HdrFtr, ST_HeightRule, ST_HexColor, ST_Highlight,
-    ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix, ST_LineNumberRestart,
-    ST_LineSpacingRule, ST_LongHexNumber, ST_MailMergeDataType, ST_MailMergeDest,
-    ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
+    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_DropCap, ST_Em, ST_FrameLayout,
+    ST_FrameScrollbar, ST_FtnEdn, ST_FontFamily, ST_Guid, ST_HAnchor, ST_HdrFtr, ST_HeightRule,
+    ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix,
+    ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber, ST_MailMergeDataType,
+    ST_MailMergeDest, ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
     ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
     ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
     ST_Panose, ST_Pitch, ST_PixelsMeasure, ST_Proof, ST_RelationshipId, ST_SectionMark, ST_Shd,
     ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleSort,
-    ST_StyleType, ST_TargetScreenSz, ST_TblLayoutType, ST_TblStyleOverrideType, ST_TblWidthType,
-    ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline,
-    ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc, ST_View, ST_WmlColorSchemeIndex,
-    ST_Zoom,
+    ST_StyleType, ST_TabJc, ST_TabTlc, ST_TargetScreenSz, ST_TblLayoutType,
+    ST_TblStyleOverrideType, ST_TblWidthType, ST_TextAlignment, ST_TextDirection, ST_TextEffect,
+    ST_TextScale, ST_TextboxTightWrap, ST_Theme, ST_TwipsMeasure, ST_Underline,
+    ST_UnsignedDecimalNumber, ST_VAnchor, ST_VerticalAlignRun, ST_VerticalJc, ST_View,
+    ST_WmlColorSchemeIndex, ST_Wrap, ST_XAlign, ST_YAlign, ST_Zoom,
 };
 use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, drawingml, validate_xml};
 
@@ -2758,14 +2759,40 @@ pub struct ParagraphProperties {
     keep_lines: Option<ST_OnOff>,
     /// `w:pageBreakBefore` — break the page before this paragraph.
     page_break_before: Option<ST_OnOff>,
+    /// `w:framePr` — text-frame positioning properties.
+    frame_pr: Option<FrameProperties>,
     /// `w:widowControl` — control widows/orphans (default on).
     widow_control: Option<ST_OnOff>,
+    /// `w:numPr` — paragraph-numbering properties.
+    num_pr: Option<Numbering>,
     /// `w:suppressLineNumbers` — do not show this paragraph in line-numbering.
     suppress_line_numbers: Option<ST_OnOff>,
-    /// `w:bidi` — paragraph flows right-to-left (Arabic/Hebrew).
-    bidi: Option<ST_OnOff>,
+    /// `w:pBdr` — paragraph borders.
+    p_bdr: Option<ParagraphBorders>,
+    /// `w:shd` — paragraph shading.
+    shd: Option<Shading>,
+    /// `w:tabs` — custom tab stops.
+    tabs: Option<Tabs>,
+    /// `w:suppressAutoHyphens` — suppress automatic hyphenation.
+    suppress_auto_hyphens: Option<ST_OnOff>,
+    /// `w:kinsoku` — East-Asian line-breaking control.
+    kinsoku: Option<ST_OnOff>,
     /// `w:wordWrap` — allow word-wrap (default on).
     word_wrap: Option<ST_OnOff>,
+    /// `w:overflowPunct` — allow punctuation to overflow.
+    overflow_punct: Option<ST_OnOff>,
+    /// `w:topLinePunct` — top-line punctuation control.
+    top_line_punct: Option<ST_OnOff>,
+    /// `w:autoSpaceDE` — automatic spacing for East-Asian.
+    auto_space_de: Option<ST_OnOff>,
+    /// `w:autoSpaceDN` — automatic spacing for digits/numbers.
+    auto_space_dn: Option<ST_OnOff>,
+    /// `w:bidi` — paragraph flows right-to-left (Arabic/Hebrew).
+    bidi: Option<ST_OnOff>,
+    /// `w:adjustRightInd` — adjust the right indent.
+    adjust_right_ind: Option<ST_OnOff>,
+    /// `w:snapToGrid` — snap to the document grid.
+    snap_to_grid: Option<ST_OnOff>,
     /// `w:spacing` — vertical spacing around the paragraph and line height.
     spacing: Option<Spacing>,
     /// `w:ind` — indentation of the paragraph.
@@ -2773,10 +2800,24 @@ pub struct ParagraphProperties {
     /// `w:contextualSpacing` — suppress space before first/after last lines
     /// of a block of paragraphs.
     contextual_spacing: Option<ST_OnOff>,
+    /// `w:mirrorIndents` — mirror the indentation.
+    mirror_indents: Option<ST_OnOff>,
+    /// `w:suppressOverlap` — suppress frame overlap.
+    suppress_overlap: Option<ST_OnOff>,
     /// `w:jc` — alignment (justify).
     jc: Option<ST_Jc>,
+    /// `w:textDirection` — paragraph text direction.
+    text_direction: Option<ST_TextDirection>,
+    /// `w:textAlignment` — paragraph text alignment.
+    text_alignment: Option<ST_TextAlignment>,
+    /// `w:textboxTightWrap` — text-box tight wrapping.
+    textbox_tight_wrap: Option<ST_TextboxTightWrap>,
     /// `w:outlineLvl` — outline level for navigation panes.
     outline_lvl: Option<ST_DecimalNumber>,
+    /// `w:divId` — division ID.
+    div_id: Option<ST_DecimalNumber>,
+    /// `w:cnfStyle` — conditional-formatting style.
+    cnf_style: Option<ST_String>,
     /// `w:pPrChange` — the tracked change to the paragraph properties.
     ppr_change: Option<TrackedChange>,
 }
@@ -2926,6 +2967,206 @@ impl ParagraphProperties {
     pub fn set_ppr_change(&mut self, v: Option<TrackedChange>) {
         self.ppr_change = v;
     }
+
+    /// Text-frame positioning properties (`w:framePr`), if set.
+    pub fn frame_pr(&self) -> Option<&FrameProperties> {
+        self.frame_pr.as_ref()
+    }
+
+    /// Set text-frame positioning properties, or `None` to clear.
+    pub fn set_frame_pr(&mut self, v: Option<FrameProperties>) {
+        self.frame_pr = v;
+    }
+
+    /// Paragraph-numbering properties (`w:numPr`), if set.
+    pub fn num_pr(&self) -> Option<&Numbering> {
+        self.num_pr.as_ref()
+    }
+
+    /// Set paragraph-numbering properties, or `None` to clear.
+    pub fn set_num_pr(&mut self, v: Option<Numbering>) {
+        self.num_pr = v;
+    }
+
+    /// Paragraph borders (`w:pBdr`), if set.
+    pub fn p_bdr(&self) -> Option<&ParagraphBorders> {
+        self.p_bdr.as_ref()
+    }
+
+    /// Set paragraph borders, or `None` to clear.
+    pub fn set_p_bdr(&mut self, v: Option<ParagraphBorders>) {
+        self.p_bdr = v;
+    }
+
+    /// Paragraph shading (`w:shd`), if set.
+    pub fn shd(&self) -> Option<&Shading> {
+        self.shd.as_ref()
+    }
+
+    /// Set paragraph shading, or `None` to clear.
+    pub fn set_shd(&mut self, v: Option<Shading>) {
+        self.shd = v;
+    }
+
+    /// Custom tab stops (`w:tabs`), if set.
+    pub fn tabs(&self) -> Option<&Tabs> {
+        self.tabs.as_ref()
+    }
+
+    /// Set custom tab stops, or `None` to clear.
+    pub fn set_tabs(&mut self, v: Option<Tabs>) {
+        self.tabs = v;
+    }
+
+    /// Suppress automatic hyphenation (`w:suppressAutoHyphens`), if set.
+    pub fn suppress_auto_hyphens(&self) -> Option<bool> {
+        self.suppress_auto_hyphens.map(|v| v.as_bool())
+    }
+
+    /// Set suppress-automatic-hyphenation, or `None` to clear.
+    pub fn set_suppress_auto_hyphens(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_auto_hyphens = v.map(Into::into);
+    }
+
+    /// East-Asian line-breaking control (`w:kinsoku`), if set.
+    pub fn kinsoku(&self) -> Option<bool> {
+        self.kinsoku.map(|v| v.as_bool())
+    }
+
+    /// Set kinsoku, or `None` to clear.
+    pub fn set_kinsoku(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.kinsoku = v.map(Into::into);
+    }
+
+    /// Allow punctuation to overflow (`w:overflowPunct`), if set.
+    pub fn overflow_punct(&self) -> Option<bool> {
+        self.overflow_punct.map(|v| v.as_bool())
+    }
+
+    /// Set overflow-punctuation, or `None` to clear.
+    pub fn set_overflow_punct(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.overflow_punct = v.map(Into::into);
+    }
+
+    /// Top-line punctuation control (`w:topLinePunct`), if set.
+    pub fn top_line_punct(&self) -> Option<bool> {
+        self.top_line_punct.map(|v| v.as_bool())
+    }
+
+    /// Set top-line-punctuation, or `None` to clear.
+    pub fn set_top_line_punct(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.top_line_punct = v.map(Into::into);
+    }
+
+    /// Automatic spacing for East-Asian (`w:autoSpaceDE`), if set.
+    pub fn auto_space_de(&self) -> Option<bool> {
+        self.auto_space_de.map(|v| v.as_bool())
+    }
+
+    /// Set auto-space-DE, or `None` to clear.
+    pub fn set_auto_space_de(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.auto_space_de = v.map(Into::into);
+    }
+
+    /// Automatic spacing for digits/numbers (`w:autoSpaceDN`), if set.
+    pub fn auto_space_dn(&self) -> Option<bool> {
+        self.auto_space_dn.map(|v| v.as_bool())
+    }
+
+    /// Set auto-space-DN, or `None` to clear.
+    pub fn set_auto_space_dn(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.auto_space_dn = v.map(Into::into);
+    }
+
+    /// Adjust the right indent (`w:adjustRightInd`), if set.
+    pub fn adjust_right_ind(&self) -> Option<bool> {
+        self.adjust_right_ind.map(|v| v.as_bool())
+    }
+
+    /// Set adjust-right-indent, or `None` to clear.
+    pub fn set_adjust_right_ind(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.adjust_right_ind = v.map(Into::into);
+    }
+
+    /// Snap to the document grid (`w:snapToGrid`), if set.
+    pub fn snap_to_grid(&self) -> Option<bool> {
+        self.snap_to_grid.map(|v| v.as_bool())
+    }
+
+    /// Set snap-to-grid, or `None` to clear.
+    pub fn set_snap_to_grid(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.snap_to_grid = v.map(Into::into);
+    }
+
+    /// Mirror the indentation (`w:mirrorIndents`), if set.
+    pub fn mirror_indents(&self) -> Option<bool> {
+        self.mirror_indents.map(|v| v.as_bool())
+    }
+
+    /// Set mirror-indents, or `None` to clear.
+    pub fn set_mirror_indents(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.mirror_indents = v.map(Into::into);
+    }
+
+    /// Suppress frame overlap (`w:suppressOverlap`), if set.
+    pub fn suppress_overlap(&self) -> Option<bool> {
+        self.suppress_overlap.map(|v| v.as_bool())
+    }
+
+    /// Set suppress-overlap, or `None` to clear.
+    pub fn set_suppress_overlap(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_overlap = v.map(Into::into);
+    }
+
+    /// Paragraph text direction (`w:textDirection`), if set.
+    pub fn text_direction(&self) -> Option<ST_TextDirection> {
+        self.text_direction
+    }
+
+    /// Set paragraph text direction, or `None` to clear.
+    pub fn set_text_direction(&mut self, v: Option<ST_TextDirection>) {
+        self.text_direction = v;
+    }
+
+    /// Paragraph text alignment (`w:textAlignment`), if set.
+    pub fn text_alignment(&self) -> Option<ST_TextAlignment> {
+        self.text_alignment
+    }
+
+    /// Set paragraph text alignment, or `None` to clear.
+    pub fn set_text_alignment(&mut self, v: Option<ST_TextAlignment>) {
+        self.text_alignment = v;
+    }
+
+    /// Text-box tight wrapping (`w:textboxTightWrap`), if set.
+    pub fn textbox_tight_wrap(&self) -> Option<ST_TextboxTightWrap> {
+        self.textbox_tight_wrap
+    }
+
+    /// Set text-box tight wrapping, or `None` to clear.
+    pub fn set_textbox_tight_wrap(&mut self, v: Option<ST_TextboxTightWrap>) {
+        self.textbox_tight_wrap = v;
+    }
+
+    /// Division ID (`w:divId`), if set.
+    pub fn div_id(&self) -> Option<ST_DecimalNumber> {
+        self.div_id
+    }
+
+    /// Set division ID, or `None` to clear.
+    pub fn set_div_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.div_id = v;
+    }
+
+    /// Conditional-formatting style (`w:cnfStyle`), if set.
+    pub fn cnf_style(&self) -> Option<&ST_String> {
+        self.cnf_style.as_ref()
+    }
+
+    /// Set conditional-formatting style, or `None` to clear.
+    pub fn set_cnf_style(&mut self, v: Option<ST_String>) {
+        self.cnf_style = v;
+    }
 }
 
 impl ParagraphProperties {
@@ -2942,15 +3183,35 @@ impl ParagraphProperties {
         let mut keep_next = None;
         let mut keep_lines = None;
         let mut page_break_before = None;
+        let mut frame_pr = None;
         let mut widow_control = None;
+        let mut num_pr = None;
         let mut suppress_line_numbers = None;
-        let mut bidi = None;
+        let mut p_bdr = None;
+        let mut shd = None;
+        let mut tabs = None;
+        let mut suppress_auto_hyphens = None;
+        let mut kinsoku = None;
         let mut word_wrap = None;
+        let mut overflow_punct = None;
+        let mut top_line_punct = None;
+        let mut auto_space_de = None;
+        let mut auto_space_dn = None;
+        let mut bidi = None;
+        let mut adjust_right_ind = None;
+        let mut snap_to_grid = None;
         let mut spacing = None;
         let mut ind = None;
         let mut contextual_spacing = None;
+        let mut mirror_indents = None;
+        let mut suppress_overlap = None;
         let mut jc = None;
+        let mut text_direction = None;
+        let mut text_alignment = None;
+        let mut textbox_tight_wrap = None;
         let mut outline_lvl = None;
+        let mut div_id = None;
+        let mut cnf_style = None;
         let mut ppr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
@@ -2981,20 +3242,72 @@ impl ParagraphProperties {
                     page_break_before = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "framePr" => {
+                    frame_pr = Some(FrameProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "widowControl" => {
                     widow_control = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numPr" => {
+                    num_pr = Some(Numbering::build(&child, ConformanceClass::Strict)?);
                     cursor = child.next_element_sibling();
                 }
                 "suppressLineNumbers" => {
                     suppress_line_numbers = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                "bidi" => {
-                    bidi = Some(w_val_onoff(&child, expected_ns)?);
+                "pBdr" => {
+                    p_bdr = Some(ParagraphBorders::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "shd" => {
+                    shd = Some(Shading::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tabs" => {
+                    tabs = Some(Tabs::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressAutoHyphens" => {
+                    suppress_auto_hyphens = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "kinsoku" => {
+                    kinsoku = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "wordWrap" => {
                     word_wrap = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "overflowPunct" => {
+                    overflow_punct = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "topLinePunct" => {
+                    top_line_punct = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autoSpaceDE" => {
+                    auto_space_de = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autoSpaceDN" => {
+                    auto_space_dn = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bidi" => {
+                    bidi = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "adjustRightInd" => {
+                    adjust_right_ind = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "snapToGrid" => {
+                    snap_to_grid = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "spacing" => {
@@ -3009,10 +3322,36 @@ impl ParagraphProperties {
                     contextual_spacing = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "mirrorIndents" => {
+                    mirror_indents = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressOverlap" => {
+                    suppress_overlap = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "jc" => {
                     let v = read(&child, expected_ns, "val")
                         .ok_or_else(|| unsupported("w:jc requires w:val"))?;
                     jc = Some(ST_Jc::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "textDirection" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textDirection requires w:val"))?;
+                    text_direction = Some(ST_TextDirection::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "textAlignment" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textAlignment requires w:val"))?;
+                    text_alignment = Some(ST_TextAlignment::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "textboxTightWrap" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textboxTightWrap requires w:val"))?;
+                    textbox_tight_wrap = Some(ST_TextboxTightWrap::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
                 "outlineLvl" => {
@@ -3021,14 +3360,23 @@ impl ParagraphProperties {
                     outline_lvl = Some(ST_DecimalNumber::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
+                "divId" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divId requires w:val"))?;
+                    div_id = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cnfStyle" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:cnfStyle requires w:val"))?;
+                    cnf_style = Some(ST_String::new(v));
+                    cursor = child.next_element_sibling();
+                }
                 "pPrChange" => {
                     ppr_change = Some(TrackedChange::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // Members of w_CT_PPrBase not yet modelled (accepted so that
-                // valid documents still parse), plus w_CT_PPr's rPr and sectPr.
-                "rPr" | "sectPr" | "numPr" | "textDirection" | "textAlignment"
-                | "textboxTightWrap" | "divId" | "cnfStyle" => {
+                "rPr" | "sectPr" => {
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -3043,15 +3391,35 @@ impl ParagraphProperties {
             keep_next,
             keep_lines,
             page_break_before,
+            frame_pr,
             widow_control,
+            num_pr,
             suppress_line_numbers,
-            bidi,
+            p_bdr,
+            shd,
+            tabs,
+            suppress_auto_hyphens,
+            kinsoku,
             word_wrap,
+            overflow_punct,
+            top_line_punct,
+            auto_space_de,
+            auto_space_dn,
+            bidi,
+            adjust_right_ind,
+            snap_to_grid,
             spacing,
             ind,
             contextual_spacing,
+            mirror_indents,
+            suppress_overlap,
             jc,
+            text_direction,
+            text_alignment,
+            textbox_tight_wrap,
             outline_lvl,
+            div_id,
+            cnf_style,
             ppr_change,
         })
     }
@@ -3123,6 +3491,97 @@ impl ParagraphProperties {
         }
         if let Some(v) = &p.ppr_change {
             tracked_change_append("w:pPrChange", v, el, doc, ns);
+        }
+        if let Some(v) = &p.frame_pr {
+            let mut e = doc.create_element("w:framePr", Some(ns.into())).expect("w:framePr");
+            FrameProperties::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:framePr");
+        }
+        if let Some(_v) = &p.num_pr {
+            // TODO: Implement w:numPr serialization
+        }
+        if let Some(v) = &p.p_bdr {
+            let mut e = doc.create_element("w:pBdr", Some(ns.into())).expect("w:pBdr");
+            ParagraphBorders::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:pBdr");
+        }
+        if let Some(v) = &p.shd {
+            let mut e = doc.create_element("w:shd", Some(ns.into())).expect("w:shd");
+            Shading::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:shd");
+        }
+        if let Some(v) = &p.tabs {
+            let mut e = doc.create_element("w:tabs", Some(ns.into())).expect("w:tabs");
+            Tabs::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tabs");
+        }
+        if let Some(v) = &p.suppress_auto_hyphens {
+            append_onoff_el(doc, "w:suppressAutoHyphens", v, el, ns);
+        }
+        if let Some(v) = &p.kinsoku {
+            append_onoff_el(doc, "w:kinsoku", v, el, ns);
+        }
+        if let Some(v) = &p.overflow_punct {
+            append_onoff_el(doc, "w:overflowPunct", v, el, ns);
+        }
+        if let Some(v) = &p.top_line_punct {
+            append_onoff_el(doc, "w:topLinePunct", v, el, ns);
+        }
+        if let Some(v) = &p.auto_space_de {
+            append_onoff_el(doc, "w:autoSpaceDE", v, el, ns);
+        }
+        if let Some(v) = &p.auto_space_dn {
+            append_onoff_el(doc, "w:autoSpaceDN", v, el, ns);
+        }
+        if let Some(v) = &p.adjust_right_ind {
+            append_onoff_el(doc, "w:adjustRightInd", v, el, ns);
+        }
+        if let Some(v) = &p.snap_to_grid {
+            append_onoff_el(doc, "w:snapToGrid", v, el, ns);
+        }
+        if let Some(v) = &p.mirror_indents {
+            append_onoff_el(doc, "w:mirrorIndents", v, el, ns);
+        }
+        if let Some(v) = &p.suppress_overlap {
+            append_onoff_el(doc, "w:suppressOverlap", v, el, ns);
+        }
+        if let Some(v) = &p.text_direction {
+            let mut e = doc
+                .create_element("w:textDirection", Some(ns.into()))
+                .expect("w:textDirection");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:textDirection val");
+            el.append_child(e).expect("append w:textDirection");
+        }
+        if let Some(v) = &p.text_alignment {
+            let mut e = doc
+                .create_element("w:textAlignment", Some(ns.into()))
+                .expect("w:textAlignment");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:textAlignment val");
+            el.append_child(e).expect("append w:textAlignment");
+        }
+        if let Some(v) = &p.textbox_tight_wrap {
+            let mut e = doc
+                .create_element("w:textboxTightWrap", Some(ns.into()))
+                .expect("w:textboxTightWrap");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:textboxTightWrap val");
+            el.append_child(e).expect("append w:textboxTightWrap");
+        }
+        if let Some(v) = &p.div_id {
+            let mut e = doc.create_element("w:divId", Some(ns.into())).expect("w:divId");
+            let val = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:divId val");
+            el.append_child(e).expect("append w:divId");
+        }
+        if let Some(v) = &p.cnf_style {
+            let mut e = doc.create_element("w:cnfStyle", Some(ns.into())).expect("w:cnfStyle");
+            let val = v.format();
+            e.set_attribute("w:val", Some(ns), Some(val))
+                .expect("w:cnfStyle val");
+            el.append_child(e).expect("append w:cnfStyle");
         }
     }
 }
@@ -4264,6 +4723,597 @@ impl Headers {
             }
         }
         Ok(Self { headers })
+    }
+}
+
+/// A tab stop (`w_CT_TabStop`) of a paragraph (`w:tabs` → `w:tab`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TabStop {
+    /// `w:val` — the justification of the tab (required).
+    val: Option<ST_TabJc>,
+    /// `w:leader` — the leader character filling up to the tab.
+    leader: Option<ST_TabTlc>,
+    /// `w:pos` — the position of the tab, in twips (required).
+    pos: Option<ST_SignedTwipsMeasure>,
+}
+
+impl TabStop {
+    /// Create an empty tab stop (no attributes set).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The tab justification (`w:val`).
+    pub fn val(&self) -> Option<ST_TabJc> {
+        self.val
+    }
+
+    /// The leader character (`w:leader`), if set.
+    pub fn leader(&self) -> Option<ST_TabTlc> {
+        self.leader
+    }
+
+    /// The position in twips (`w:pos`).
+    pub fn pos(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.pos.as_ref()
+    }
+
+    /// Set the tab justification, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<ST_TabJc>) {
+        self.val = v;
+    }
+
+    /// Set the leader, or `None` to clear.
+    pub fn set_leader(&mut self, v: Option<ST_TabTlc>) {
+        self.leader = v;
+    }
+
+    /// Set the position in twips, or `None` to clear.
+    pub fn set_pos(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.pos = v;
+    }
+}
+
+impl TabStop {
+    fn append(t: &TabStop, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = t.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = t.leader {
+            el.set_attribute("w:leader", Some(ns), Some(v.format()))
+                .expect("w:leader");
+        }
+        if let Some(v) = &t.pos {
+            el.set_attribute("w:pos", Some(ns), Some(&v.to_string()))
+                .expect("w:pos");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = tbl_width_attr(el, expected_ns, "val")
+            .map(|v| ST_TabJc::parse(&v))
+            .transpose()?;
+        let leader = tbl_width_attr(el, expected_ns, "leader")
+            .map(|v| ST_TabTlc::parse(&v))
+            .transpose()?;
+        let pos = tbl_width_attr(el, expected_ns, "pos")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        Ok(Self { val, leader, pos })
+    }
+}
+
+/// A list of paragraph tab stops (`w:tabs` → `w:tab+`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tabs {
+    tab_stops: Vec<TabStop>,
+}
+
+impl Tabs {
+    /// Create an empty list of tab stops.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The tab stops, in declaration order.
+    pub fn tab_stops(&self) -> &[TabStop] {
+        &self.tab_stops
+    }
+
+    /// The tab stops, as a mutable slice.
+    pub fn tab_stops_mut(&mut self) -> &mut Vec<TabStop> {
+        &mut self.tab_stops
+    }
+
+    /// Append a tab stop.
+    pub fn push(&mut self, t: TabStop) {
+        self.tab_stops.push(t);
+    }
+}
+
+impl Tabs {
+    fn append(t: &Tabs, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for ts in &t.tab_stops {
+            let mut e = doc.create_element("w:tab", Some(ns.into())).expect("w:tab");
+            TabStop::append(ts, &mut e, ns);
+            el.append_child(e).expect("append w:tab");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut tab_stops = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:tabs>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "tab" => {
+                    tab_stops.push(TabStop::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "w:tabs child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { tab_stops })
+    }
+}
+
+/// Paragraph borders (`w:pBdr`, `w_CT_PBdr`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParagraphBorders {
+    /// `w:top`.
+    top: Option<Border>,
+    /// `w:left`.
+    left: Option<Border>,
+    /// `w:bottom`.
+    bottom: Option<Border>,
+    /// `w:right`.
+    right: Option<Border>,
+    /// `w:between`.
+    between: Option<Border>,
+    /// `w:bar`.
+    bar: Option<Border>,
+}
+
+impl ParagraphBorders {
+    /// Create an empty set of paragraph borders.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `w:top`, if set.
+    pub fn top(&self) -> Option<&Border> {
+        self.top.as_ref()
+    }
+    /// `w:left`, if set.
+    pub fn left(&self) -> Option<&Border> {
+        self.left.as_ref()
+    }
+    /// `w:bottom`, if set.
+    pub fn bottom(&self) -> Option<&Border> {
+        self.bottom.as_ref()
+    }
+    /// `w:right`, if set.
+    pub fn right(&self) -> Option<&Border> {
+        self.right.as_ref()
+    }
+    /// `w:between`, if set.
+    pub fn between(&self) -> Option<&Border> {
+        self.between.as_ref()
+    }
+    /// `w:bar`, if set.
+    pub fn bar(&self) -> Option<&Border> {
+        self.bar.as_ref()
+    }
+
+    /// Set `w:top`, or `None` to clear.
+    pub fn set_top(&mut self, v: Option<Border>) {
+        self.top = v;
+    }
+    /// Set `w:left`, or `None` to clear.
+    pub fn set_left(&mut self, v: Option<Border>) {
+        self.left = v;
+    }
+    /// Set `w:bottom`, or `None` to clear.
+    pub fn set_bottom(&mut self, v: Option<Border>) {
+        self.bottom = v;
+    }
+    /// Set `w:right`, or `None` to clear.
+    pub fn set_right(&mut self, v: Option<Border>) {
+        self.right = v;
+    }
+    /// Set `w:between`, or `None` to clear.
+    pub fn set_between(&mut self, v: Option<Border>) {
+        self.between = v;
+    }
+    /// Set `w:bar`, or `None` to clear.
+    pub fn set_bar(&mut self, v: Option<Border>) {
+        self.bar = v;
+    }
+}
+
+impl ParagraphBorders {
+    fn append(b: &ParagraphBorders, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for (name, border) in [
+            ("top", &b.top),
+            ("left", &b.left),
+            ("bottom", &b.bottom),
+            ("right", &b.right),
+            ("between", &b.between),
+            ("bar", &b.bar),
+        ] {
+            if let Some(v) = border {
+                let mut e = doc
+                    .create_element(format!("w:{name}"), Some(ns.into()))
+                    .expect("w:pBdr child");
+                Border::append(v, &mut e, ns);
+                el.append_child(e).expect("append w:pBdr child");
+            }
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut top = None;
+        let mut left = None;
+        let mut bottom = None;
+        let mut right = None;
+        let mut between = None;
+        let mut bar = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:pBdr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "top" => {
+                    top = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "left" => {
+                    left = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bottom" => {
+                    bottom = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "right" => {
+                    right = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "between" => {
+                    between = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bar" => {
+                    bar = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "w:pBdr child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            top,
+            left,
+            bottom,
+            right,
+            between,
+            bar,
+        })
+    }
+}
+
+/// Frame properties (`w:framePr`, `w_CT_FramePr`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FrameProperties {
+    /// `w:dropCap` — the drop-cap style.
+    drop_cap: Option<ST_DropCap>,
+    /// `w:lines` — the number of text lines the frame occupies.
+    lines: Option<ST_DecimalNumber>,
+    /// `w:w` — the frame width, in twips.
+    w: Option<ST_TwipsMeasure>,
+    /// `w:h` — the frame height, in twips.
+    h: Option<ST_TwipsMeasure>,
+    /// `w:vSpace` — the vertical spacing, in twips.
+    v_space: Option<ST_TwipsMeasure>,
+    /// `w:hSpace` — the horizontal spacing, in twips.
+    h_space: Option<ST_TwipsMeasure>,
+    /// `w:wrap` — the text wrapping around the frame.
+    wrap: Option<ST_Wrap>,
+    /// `w:hAnchor` — the horizontal anchor.
+    h_anchor: Option<ST_HAnchor>,
+    /// `w:vAnchor` — the vertical anchor.
+    v_anchor: Option<ST_VAnchor>,
+    /// `w:x` — the horizontal position, in twips.
+    x: Option<ST_SignedTwipsMeasure>,
+    /// `w:xAlign` — the horizontal alignment.
+    x_align: Option<ST_XAlign>,
+    /// `w:y` — the vertical position, in twips.
+    y: Option<ST_SignedTwipsMeasure>,
+    /// `w:yAlign` — the vertical alignment.
+    y_align: Option<ST_YAlign>,
+    /// `w:hRule` — the height rule.
+    h_rule: Option<ST_HeightRule>,
+    /// `w:anchorLock` — lock the anchor.
+    anchor_lock: Option<ST_OnOff>,
+}
+
+impl FrameProperties {
+    /// Create an empty frame-properties set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The drop-cap style (`w:dropCap`), if set.
+    pub fn drop_cap(&self) -> Option<ST_DropCap> {
+        self.drop_cap
+    }
+    /// The number of lines the frame occupies (`w:lines`), if set.
+    pub fn lines(&self) -> Option<ST_DecimalNumber> {
+        self.lines
+    }
+    /// The frame width (`w:w`), if set.
+    pub fn w(&self) -> Option<&ST_TwipsMeasure> {
+        self.w.as_ref()
+    }
+    /// The frame height (`w:h`), if set.
+    pub fn h(&self) -> Option<&ST_TwipsMeasure> {
+        self.h.as_ref()
+    }
+    /// The vertical spacing (`w:vSpace`), if set.
+    pub fn v_space(&self) -> Option<&ST_TwipsMeasure> {
+        self.v_space.as_ref()
+    }
+    /// The horizontal spacing (`w:hSpace`), if set.
+    pub fn h_space(&self) -> Option<&ST_TwipsMeasure> {
+        self.h_space.as_ref()
+    }
+    /// The text wrapping (`w:wrap`), if set.
+    pub fn wrap(&self) -> Option<ST_Wrap> {
+        self.wrap
+    }
+    /// The horizontal anchor (`w:hAnchor`), if set.
+    pub fn h_anchor(&self) -> Option<ST_HAnchor> {
+        self.h_anchor
+    }
+    /// The vertical anchor (`w:vAnchor`), if set.
+    pub fn v_anchor(&self) -> Option<ST_VAnchor> {
+        self.v_anchor
+    }
+    /// The horizontal position (`w:x`), if set.
+    pub fn x(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.x.as_ref()
+    }
+    /// The horizontal alignment (`w:xAlign`), if set.
+    pub fn x_align(&self) -> Option<ST_XAlign> {
+        self.x_align.clone()
+    }
+    /// The vertical position (`w:y`), if set.
+    pub fn y(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.y.as_ref()
+    }
+    /// The vertical alignment (`w:yAlign`), if set.
+    pub fn y_align(&self) -> Option<ST_YAlign> {
+        self.y_align.clone()
+    }
+    /// The height rule (`w:hRule`), if set.
+    pub fn h_rule(&self) -> Option<ST_HeightRule> {
+        self.h_rule
+    }
+    /// The anchor lock (`w:anchorLock`), if set.
+    pub fn anchor_lock(&self) -> Option<ST_OnOff> {
+        self.anchor_lock
+    }
+
+    /// Set the drop-cap style, or `None` to clear.
+    pub fn set_drop_cap(&mut self, v: Option<ST_DropCap>) {
+        self.drop_cap = v;
+    }
+    /// Set the number of lines, or `None` to clear.
+    pub fn set_lines(&mut self, v: Option<ST_DecimalNumber>) {
+        self.lines = v;
+    }
+    /// Set the frame width, or `None` to clear.
+    pub fn set_w(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.w = v;
+    }
+    /// Set the frame height, or `None` to clear.
+    pub fn set_h(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.h = v;
+    }
+    /// Set the vertical spacing, or `None` to clear.
+    pub fn set_v_space(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.v_space = v;
+    }
+    /// Set the horizontal spacing, or `None` to clear.
+    pub fn set_h_space(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.h_space = v;
+    }
+    /// Set the text wrapping, or `None` to clear.
+    pub fn set_wrap(&mut self, v: Option<ST_Wrap>) {
+        self.wrap = v;
+    }
+    /// Set the horizontal anchor, or `None` to clear.
+    pub fn set_h_anchor(&mut self, v: Option<ST_HAnchor>) {
+        self.h_anchor = v;
+    }
+    /// Set the vertical anchor, or `None` to clear.
+    pub fn set_v_anchor(&mut self, v: Option<ST_VAnchor>) {
+        self.v_anchor = v;
+    }
+    /// Set the horizontal position, or `None` to clear.
+    pub fn set_x(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.x = v;
+    }
+    /// Set the horizontal alignment, or `None` to clear.
+    pub fn set_x_align(&mut self, v: Option<ST_XAlign>) {
+        self.x_align = v;
+    }
+    /// Set the vertical position, or `None` to clear.
+    pub fn set_y(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.y = v;
+    }
+    /// Set the vertical alignment, or `None` to clear.
+    pub fn set_y_align(&mut self, v: Option<ST_YAlign>) {
+        self.y_align = v;
+    }
+    /// Set the height rule, or `None` to clear.
+    pub fn set_h_rule(&mut self, v: Option<ST_HeightRule>) {
+        self.h_rule = v;
+    }
+    /// Set the anchor lock, or `None` to clear.
+    pub fn set_anchor_lock(&mut self, v: Option<ST_OnOff>) {
+        self.anchor_lock = v;
+    }
+}
+
+impl FrameProperties {
+    fn append(f: &FrameProperties, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = f.drop_cap {
+            el.set_attribute("w:dropCap", Some(ns), Some(v.format()))
+                .expect("w:dropCap");
+        }
+        if let Some(v) = f.lines {
+            el.set_attribute("w:lines", Some(ns), Some(&v.to_string()))
+                .expect("w:lines");
+        }
+        if let Some(v) = &f.w {
+            el.set_attribute("w:w", Some(ns), Some(&v.to_string()))
+                .expect("w:w");
+        }
+        if let Some(v) = &f.h {
+            el.set_attribute("w:h", Some(ns), Some(&v.to_string()))
+                .expect("w:h");
+        }
+        if let Some(v) = &f.v_space {
+            el.set_attribute("w:vSpace", Some(ns), Some(&v.to_string()))
+                .expect("w:vSpace");
+        }
+        if let Some(v) = &f.h_space {
+            el.set_attribute("w:hSpace", Some(ns), Some(&v.to_string()))
+                .expect("w:hSpace");
+        }
+        if let Some(v) = f.wrap {
+            el.set_attribute("w:wrap", Some(ns), Some(v.format()))
+                .expect("w:wrap");
+        }
+        if let Some(v) = f.h_anchor {
+            el.set_attribute("w:hAnchor", Some(ns), Some(v.format()))
+                .expect("w:hAnchor");
+        }
+        if let Some(v) = f.v_anchor {
+            el.set_attribute("w:vAnchor", Some(ns), Some(v.format()))
+                .expect("w:vAnchor");
+        }
+        if let Some(v) = &f.x {
+            el.set_attribute("w:x", Some(ns), Some(&v.to_string()))
+                .expect("w:x");
+        }
+        if let Some(v) = &f.x_align {
+            el.set_attribute("w:xAlign", Some(ns), Some(v.format()))
+                .expect("w:xAlign");
+        }
+        if let Some(v) = &f.y {
+            el.set_attribute("w:y", Some(ns), Some(&v.to_string()))
+                .expect("w:y");
+        }
+        if let Some(v) = &f.y_align {
+            el.set_attribute("w:yAlign", Some(ns), Some(v.format()))
+                .expect("w:yAlign");
+        }
+        if let Some(v) = f.h_rule {
+            el.set_attribute("w:hRule", Some(ns), Some(v.format()))
+                .expect("w:hRule");
+        }
+        if let Some(v) = f.anchor_lock {
+            el.set_attribute("w:anchorLock", Some(ns), Some(v.format()))
+                .expect("w:anchorLock");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let drop_cap = tbl_width_attr(el, expected_ns, "dropCap")
+            .map(|v| ST_DropCap::parse(&v))
+            .transpose()?;
+        let lines = tbl_width_attr(el, expected_ns, "lines")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let w = tbl_width_attr(el, expected_ns, "w")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let h = tbl_width_attr(el, expected_ns, "h")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let v_space = tbl_width_attr(el, expected_ns, "vSpace")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let h_space = tbl_width_attr(el, expected_ns, "hSpace")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let wrap = tbl_width_attr(el, expected_ns, "wrap")
+            .map(|v| ST_Wrap::parse(&v))
+            .transpose()?;
+        let h_anchor = tbl_width_attr(el, expected_ns, "hAnchor")
+            .map(|v| ST_HAnchor::parse(&v))
+            .transpose()?;
+        let v_anchor = tbl_width_attr(el, expected_ns, "vAnchor")
+            .map(|v| ST_VAnchor::parse(&v))
+            .transpose()?;
+        let x = tbl_width_attr(el, expected_ns, "x")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        let x_align = tbl_width_attr(el, expected_ns, "xAlign")
+            .map(|v| ST_XAlign::parse(&v))
+            .transpose()?;
+        let y = tbl_width_attr(el, expected_ns, "y")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        let y_align = tbl_width_attr(el, expected_ns, "yAlign")
+            .map(|v| ST_YAlign::parse(&v))
+            .transpose()?;
+        let h_rule = tbl_width_attr(el, expected_ns, "hRule")
+            .map(|v| ST_HeightRule::parse(&v))
+            .transpose()?;
+        let anchor_lock = tbl_width_attr(el, expected_ns, "anchorLock")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            drop_cap,
+            lines,
+            w,
+            h,
+            v_space,
+            h_space,
+            wrap,
+            h_anchor,
+            v_anchor,
+            x,
+            x_align,
+            y,
+            y_align,
+            h_rule,
+            anchor_lock,
+        })
     }
 }
 
@@ -5468,6 +6518,14 @@ pub struct SectionProperties {
     no_endnote: Option<ST_OnOff>,
     /// `w:titlePg` — true when the first page has a title-page header/footer.
     title_pg: Option<ST_OnOff>,
+    /// `w:textDirection` — the text direction of the section.
+    text_direction: Option<ST_TextDirection>,
+    /// `w:bidi` — the section flows right-to-left.
+    bidi: Option<ST_OnOff>,
+    /// `w:rtlGutter` — true when the gutter is on the right (RTL gutter).
+    rtl_gutter: Option<ST_OnOff>,
+    /// `w:printerSettings` — the printer-settings relationship ID.
+    printer_settings: Option<ST_RelationshipId>,
     /// `w:docGrid` — the content grid properties.
     doc_grid: Option<DocGrid>,
     /// `w:sectPrChange` — the tracked change to the section properties.
@@ -5580,6 +6638,26 @@ impl SectionProperties {
         self.title_pg
     }
 
+    /// The text direction of the section, if set.
+    pub fn text_direction(&self) -> Option<ST_TextDirection> {
+        self.text_direction
+    }
+
+    /// The bidi flag, if set.
+    pub fn bidi(&self) -> Option<ST_OnOff> {
+        self.bidi
+    }
+
+    /// The rtlGutter flag, if set.
+    pub fn rtl_gutter(&self) -> Option<ST_OnOff> {
+        self.rtl_gutter
+    }
+
+    /// The printer-settings relationship ID, if set.
+    pub fn printer_settings(&self) -> Option<&ST_RelationshipId> {
+        self.printer_settings.as_ref()
+    }
+
     /// The content grid properties, if set.
     pub fn doc_grid(&self) -> Option<&DocGrid> {
         self.doc_grid.as_ref()
@@ -5651,8 +6729,28 @@ impl SectionProperties {
     }
 
     /// Set the titlePg flag.
-    pub fn set_title_pg(&mut self, v: Option<ST_OnOff>) {
-        self.title_pg = v;
+    pub fn set_title_pg(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.title_pg = v.map(Into::into);
+    }
+
+    /// Set the text direction.
+    pub fn set_text_direction(&mut self, v: Option<ST_TextDirection>) {
+        self.text_direction = v;
+    }
+
+    /// Set the bidi flag.
+    pub fn set_bidi(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.bidi = v.map(Into::into);
+    }
+
+    /// Set the rtlGutter flag.
+    pub fn set_rtl_gutter(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.rtl_gutter = v.map(Into::into);
+    }
+
+    /// Set the printer-settings relationship ID.
+    pub fn set_printer_settings(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.printer_settings = v.map(Into::into);
     }
 
     /// Set the content grid properties.
@@ -5793,12 +6891,39 @@ impl SectionProperties {
                 .expect("w:val");
             el.append_child(e).expect("append w:titlePg");
         }
+        if let Some(v) = s.text_direction {
+            let mut e = doc
+                .create_element("w:textDirection", Some(ns.into()))
+                .expect("w:textDirection");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:textDirection");
+        }
+        if let Some(v) = s.bidi {
+            let mut e = doc
+                .create_element("w:bidi", Some(ns.into()))
+                .expect("w:bidi");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:bidi");
+        }
+        if let Some(v) = s.rtl_gutter {
+            let mut e = doc
+                .create_element("w:rtlGutter", Some(ns.into()))
+                .expect("w:rtlGutter");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:rtlGutter");
+        }
         if let Some(v) = &s.doc_grid {
             let mut e = doc
                 .create_element("w:docGrid", Some(ns.into()))
                 .expect("w:docGrid");
             DocGrid::append(v, &mut e, ns);
             el.append_child(e).expect("append w:docGrid");
+        }
+        if let Some(v) = &s.printer_settings {
+            append_rel_el(doc, "w:printerSettings", Some(v), el, ns);
         }
         if let Some(v) = &s.sectpr_change {
             tracked_change_append("w:sectPrChange", v, el, doc, ns);
@@ -5824,6 +6949,10 @@ impl SectionProperties {
         let mut v_align = None;
         let mut no_endnote = None;
         let mut title_pg = None;
+        let mut text_direction = None;
+        let mut bidi = None;
+        let mut rtl_gutter = None;
+        let mut printer_settings = None;
         let mut doc_grid = None;
         let mut sectpr_change = None;
         let mut cursor = el.first_element_child();
@@ -5917,9 +7046,24 @@ impl SectionProperties {
                     sectpr_change = Some(TrackedChange::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // Accepted and skipped: not modelled (textDirection, bidi,
-                // rtlGutter, printerSettings).
-                "textDirection" | "bidi" | "rtlGutter" | "printerSettings" => {
+                "textDirection" => {
+                    let v = optional_w_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textDirection requires w:val"))?;
+                    text_direction = Some(ST_TextDirection::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bidi" | "rtlGutter" => {
+                    let v = w_val_onoff(&child, expected_ns)?;
+                    if local.as_ref() == "bidi" {
+                        bidi = Some(v);
+                    } else {
+                        rtl_gutter = Some(v);
+                    }
+                    cursor = child.next_element_sibling();
+                }
+                "printerSettings" => {
+                    printer_settings =
+                        relationship_attr(&child).and_then(|v| ST_RelationshipId::parse(&v).ok());
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -5946,6 +7090,10 @@ impl SectionProperties {
             v_align,
             no_endnote,
             title_pg,
+            text_direction,
+            bidi,
+            rtl_gutter,
+            printer_settings,
             doc_grid,
             sectpr_change,
         })
@@ -25117,6 +26265,31 @@ mod tests {
     }
 
     #[test]
+    fn section_text_direction_flags_round_trip_strict() {
+        let mut props = SectionProperties::new();
+        props.set_text_direction(Some(ST_TextDirection::TopBottomVertical));
+        props.set_bidi(Some(ST_OnOff::from(true)));
+        props.set_rtl_gutter(Some(ST_OnOff::from(false)));
+        props.set_printer_settings(Some(ST_RelationshipId::new("rId1")));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(Paragraph::text("hello"));
+        doc.body_mut().set_section(Some(props));
+        let xml = doc.to_xml();
+        assert!(xml.contains("tbV"), "{xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("section flags round-trip (strict)")
+        });
+        let s = doc2.body().section().expect("section");
+        assert_eq!(s.text_direction(), Some(ST_TextDirection::TopBottomVertical));
+        assert_eq!(s.bidi(), Some(ST_OnOff::from(true)));
+        assert_eq!(s.rtl_gutter(), Some(ST_OnOff::from(false)));
+        assert_eq!(s.printer_settings().map(|v| v.format()), Some("rId1"));
+    }
+
+    #[test]
     fn section_properties_round_trip_transitional() {
         // Verify conformance is preserved through serialising to a different
         // namespace (transitional vs strict).
@@ -26692,5 +27865,107 @@ mod tests {
         assert_eq!(tc.markup().id(), Some(ST_DecimalNumber::from(0)));
         assert_eq!(tc.markup().author().map(|a| a.format()), Some("Alice"));
         assert_eq!(tc.content(), &[RunContent::Text(Text::new("inserted"))]);
+    }
+
+    #[test]
+    fn paragraph_properties_new_fields_round_trip_strict() {
+        use crate::ooxml::{ST_TextDirection, ST_TextAlignment, ST_TextboxTightWrap, ST_TabJc, ST_TabTlc};
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        let mut p = Paragraph::new();
+        let mut props = ParagraphProperties::new();
+
+        // Set framePr
+        let mut frame = FrameProperties::new();
+        frame.set_drop_cap(Some(ST_DropCap::Drop));
+        frame.set_wrap(Some(ST_Wrap::Around));
+        frame.set_h_anchor(Some(ST_HAnchor::Page));
+        frame.set_v_anchor(Some(ST_VAnchor::Margin));
+        frame.set_x_align(Some(ST_XAlign::parse("left").unwrap()));
+        frame.set_y_align(Some(ST_YAlign::parse("top").unwrap()));
+        frame.set_h_rule(Some(ST_HeightRule::Exact));
+        props.set_frame_pr(Some(frame));
+
+        // Set tabs
+        let mut tabs = Tabs::new();
+        let mut tab = TabStop::new();
+        tab.set_val(Some(ST_TabJc::Start));
+        tab.set_leader(Some(ST_TabTlc::Dot));
+        tab.set_pos(Some(ST_SignedTwipsMeasure::parse("1440").unwrap()));
+        tabs.push(tab);
+        props.set_tabs(Some(tabs));
+
+        // Set pBdr
+        let mut borders = ParagraphBorders::new();
+        borders.set_top(Some(Border::single()));
+        borders.set_bottom(Some(Border::thick()));
+        props.set_p_bdr(Some(borders));
+
+        // Set shd
+        let mut shd = Shading::new();
+        shd.set_val(Some(ST_Shd::parse("clear").unwrap()));
+        shd.set_color(Some(ST_HexColor::Auto));
+        shd.set_fill(Some(ST_HexColor::parse("FF0000").unwrap()));
+        props.set_shd(Some(shd));
+
+        // Set simple on/off fields
+        props.set_suppress_auto_hyphens(Some(true));
+        props.set_kinsoku(Some(false));
+        props.set_overflow_punct(Some(true));
+        props.set_top_line_punct(Some(false));
+        props.set_auto_space_de(Some(true));
+        props.set_auto_space_dn(Some(true));
+        props.set_adjust_right_ind(Some(true));
+        props.set_snap_to_grid(Some(false));
+        props.set_mirror_indents(Some(true));
+        props.set_suppress_overlap(Some(false));
+
+        // Set text direction/alignment
+        props.set_text_direction(Some(ST_TextDirection::parse("tbV").unwrap()));
+        props.set_text_alignment(Some(ST_TextAlignment::parse("center").unwrap()));
+        props.set_textbox_tight_wrap(Some(ST_TextboxTightWrap::parse("allLines").unwrap()));
+
+        // Set divId
+        props.set_div_id(Some(ST_DecimalNumber::from(42)));
+        // Note: cnfStyle is complex (multiple attributes), skipping for now
+
+        p.set_properties(Some(props));
+        doc.body_mut().push_paragraph(p);
+
+        let xml = doc.to_xml();
+        assert!(xml.contains("<w:framePr"), "{xml}");
+        assert!(xml.contains("<w:tabs"), "{xml}");
+        assert!(xml.contains("<w:pBdr"), "{xml}");
+        assert!(xml.contains("<w:shd"), "{xml}");
+        assert!(xml.contains("<w:textDirection"), "{xml}");
+        assert!(xml.contains("<w:textAlignment"), "{xml}");
+        assert!(xml.contains("<w:textboxTightWrap"), "{xml}");
+        assert!(xml.contains("<w:divId"), "{xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("strict round-trip")
+        });
+        let p2 = &doc2.body().paragraphs()[0];
+        let props2 = p2.properties().expect("paragraph properties");
+
+        assert!(props2.frame_pr().is_some());
+        assert!(props2.tabs().is_some());
+        assert!(props2.p_bdr().is_some());
+        assert!(props2.shd().is_some());
+        assert_eq!(props2.suppress_auto_hyphens(), Some(true));
+        assert_eq!(props2.kinsoku(), Some(false));
+        assert_eq!(props2.overflow_punct(), Some(true));
+        assert_eq!(props2.top_line_punct(), Some(false));
+        assert_eq!(props2.auto_space_de(), Some(true));
+        assert_eq!(props2.auto_space_dn(), Some(true));
+        assert_eq!(props2.adjust_right_ind(), Some(true));
+        assert_eq!(props2.snap_to_grid(), Some(false));
+        assert_eq!(props2.mirror_indents(), Some(true));
+        assert_eq!(props2.suppress_overlap(), Some(false));
+        assert!(props2.text_direction().is_some());
+        assert!(props2.text_alignment().is_some());
+        assert!(props2.textbox_tight_wrap().is_some());
+        assert!(props2.div_id().is_some());
     }
 }
