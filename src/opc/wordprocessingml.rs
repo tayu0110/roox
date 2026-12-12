@@ -26,7 +26,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::wordprocessingml::{Comments, Document, Endnotes, Footnotes, HeaderFooter, Numbering, Settings, Styles};
+use crate::ooxml::wordprocessingml::{Comments, Document, Endnotes, FontTable, Footnotes, HeaderFooter, Numbering, Settings, Styles};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -60,6 +60,9 @@ pub const WORD_HEADER_PART_NAME: &str = "word/header1.xml";
 
 /// The footer part name of a WordprocessingML package.
 pub const WORD_FOOTER_PART_NAME: &str = "word/footer1.xml";
+
+/// The font table part name of a WordprocessingML package.
+pub const WORD_FONT_TABLE_PART_NAME: &str = "word/fontTable.xml";
 
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
@@ -96,6 +99,10 @@ pub const WORDPROCESSINGML_HEADER_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML footer part.
 pub const WORDPROCESSINGML_FOOTER_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
+
+/// The media type of a WordprocessingML font table part.
+pub const WORDPROCESSINGML_FONT_TABLE_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -178,6 +185,15 @@ pub const FOOTER_RELATIONSHIP_TYPE: &str =
 pub const FOOTER_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
 
+/// The font table relationship type that names the font table part (strict).
+pub const FONT_TABLE_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/fontTable";
+
+/// The font table relationship type that names the font table part
+/// (transitional).
+pub const FONT_TABLE_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable";
+
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
 /// Hold one to build, read, and write WordprocessingML content from and to an
@@ -233,6 +249,11 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the footer part from the main
     /// document part when writing.
     footer_rid: String,
+    /// The font table part model (`word/fontTable.xml`).
+    font_table: FontTable,
+    /// The relationship `Id` used to reference the font table part from the main
+    /// document part when writing.
+    font_table_rid: String,
 }
 
 impl WordprocessingML {
@@ -259,6 +280,8 @@ impl WordprocessingML {
             footer: HeaderFooter::with_conformance(conformance),
             header_rid: "rId8".into(),
             footer_rid: "rId9".into(),
+            font_table: FontTable::with_conformance(conformance),
+            font_table_rid: "rId10".into(),
         }
     }
 
@@ -373,6 +396,16 @@ impl WordprocessingML {
         &mut self.footer
     }
 
+    /// The font table part model (`word/fontTable.xml`).
+    pub fn font_table(&self) -> &FontTable {
+        &self.font_table
+    }
+
+    /// The font table part model, mutably.
+    pub fn font_table_mut(&mut self) -> &mut FontTable {
+        &mut self.font_table
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -440,6 +473,10 @@ impl WordprocessingML {
                 WORDPROCESSINGML_FOOTER_MEDIA_TYPE,
             );
         }
+        content_types.set_override(
+            WORD_FONT_TABLE_PART_NAME,
+            WORDPROCESSINGML_FONT_TABLE_MEDIA_TYPE,
+        );
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -477,6 +514,10 @@ impl WordprocessingML {
         let footer_relationship_type = match self.conformance {
             ConformanceClass::Strict => FOOTER_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => FOOTER_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let font_table_relationship_type = match self.conformance {
+            ConformanceClass::Strict => FONT_TABLE_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => FONT_TABLE_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -544,6 +585,12 @@ impl WordprocessingML {
                 RelationshipMode::Internal,
             )?);
         }
+        document_rels.insert(Relationship::new(
+            self.font_table_rid.clone(),
+            font_table_relationship_type,
+            "fontTable.xml",
+            RelationshipMode::Internal,
+        )?);
         package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
 
         let part = Part::new(
@@ -615,6 +662,14 @@ impl WordprocessingML {
             package.insert_part(footer_part);
         }
 
+        let font_table_xml = self.font_table.to_xml();
+        let font_table_part = Part::new(
+            WORD_FONT_TABLE_PART_NAME,
+            Some(WORDPROCESSINGML_FONT_TABLE_MEDIA_TYPE),
+            font_table_xml,
+        );
+        package.insert_part(font_table_part);
+
         Ok(package)
     }
 
@@ -643,6 +698,7 @@ impl WordprocessingML {
         let comments = Self::resolve_comments_part(package, conformance)?;
         let header = Self::resolve_header_part(package, conformance)?;
         let footer = Self::resolve_footer_part(package, conformance)?;
+        let font_table = Self::resolve_font_table_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
@@ -663,6 +719,8 @@ impl WordprocessingML {
             header_rid: "rId8".into(),
             footer: footer.unwrap_or_default(),
             footer_rid: "rId9".into(),
+            font_table: font_table.unwrap_or_default(),
+            font_table_rid: "rId10".into(),
         })
     }
 
@@ -945,6 +1003,38 @@ impl WordprocessingML {
         let xml = part.text()?;
         let footer = HeaderFooter::from_footer_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(footer))
+    }
+
+    /// Resolve the font table part of a WordprocessingML package, using the main
+    /// document part's `fontTable` relationship to find its part name. The font
+    /// table part is optional; returns `Ok(None)` if no `fontTable` relationship
+    /// or part is present.
+    fn resolve_font_table_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<FontTable>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_font_table = |r: &Relationship| {
+            r.r#type() == FONT_TABLE_RELATIONSHIP_TYPE
+                || r.r#type() == FONT_TABLE_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(font_table_rel) = rels.iter().find(|r| is_font_table(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(font_table_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let font_table = FontTable::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(font_table))
     }
 }
 
@@ -1537,5 +1627,61 @@ mod tests {
         .unwrap();
         assert_eq!(doc2.header().blocks().len(), 1);
         assert_eq!(doc2.footer().blocks().len(), 1);
+    }
+
+    #[test]
+    fn font_table_round_trip_strict() {
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        let mut font =
+            crate::ooxml::wordprocessingml::Font::with_name(crate::ooxml::ST_String::new("Arial"));
+        font.set_pitch(Some(crate::ooxml::ST_Pitch::parse("variable").unwrap()));
+        font.set_family(Some(crate::ooxml::ST_FontFamily::parse("swiss").unwrap()));
+        doc.font_table_mut().push_font(font);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_FONT_TABLE_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_FONT_TABLE_PART_NAME)
+                == Some(WORDPROCESSINGML_FONT_TABLE_MEDIA_TYPE)
+        );
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Strict)
+        })
+        .unwrap();
+        assert_eq!(doc2.font_table().fonts().len(), 1);
+        let f = doc2.font_table().font_by_name("Arial").unwrap();
+        assert_eq!(f.pitch(), Some(crate::ooxml::ST_Pitch::parse("variable").unwrap()));
+        assert_eq!(
+            f.family(),
+            Some(crate::ooxml::ST_FontFamily::parse("swiss").unwrap())
+        );
+    }
+
+    #[test]
+    fn font_table_round_trip_transitional() {
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        let mut font = crate::ooxml::wordprocessingml::Font::with_name(
+            crate::ooxml::ST_String::new("Times New Roman"),
+        );
+        let mut sig = crate::ooxml::wordprocessingml::FontSig::new();
+        sig.set_usb0(crate::ooxml::ST_LongHexNumber::parse("00000001").unwrap());
+        font.set_sig(Some(sig));
+        doc.font_table_mut().push_font(font);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_FONT_TABLE_PART_NAME).is_some());
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(doc2.font_table().fonts().len(), 1);
+        let f = doc2.font_table().font_by_name("Times New Roman").unwrap();
+        assert_eq!(f.sig().unwrap().usb0().to_string(), "00000001");
     }
 }
