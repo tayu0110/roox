@@ -83,8 +83,8 @@ use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
     ST_Border, ST_CaptionPos, ST_ChapterSep, ST_CharacterSpacing, ST_CombineBrackets,
-    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_Em, ST_FtnEdn, ST_HeightRule, ST_HexColor,
-    ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix,
+    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_Em, ST_FtnEdn, ST_HdrFtr, ST_HeightRule,
+    ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix,
     ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber, ST_MailMergeDataType,
     ST_MailMergeDest, ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
     ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
@@ -5371,6 +5371,10 @@ impl FtnEdnProps {
 /// modelled (accepted and skipped when parsing).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SectionProperties {
+    /// `w:headerReference*` — the header references for the section.
+    header_references: Vec<HeaderFooterReference>,
+    /// `w:footerReference*` — the footer references for the section.
+    footer_references: Vec<HeaderFooterReference>,
     /// `w:footnotePr` — the footnote properties for the section.
     footnote_pr: Option<FtnEdnProps>,
     /// `w:endnotePr` — the endnote properties for the section.
@@ -5407,6 +5411,36 @@ impl SectionProperties {
     /// Create a `SectionProperties`.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The header references for the section, in declaration order.
+    pub fn header_references(&self) -> &[HeaderFooterReference] {
+        &self.header_references
+    }
+
+    /// The header references, as a mutable slice.
+    pub fn header_references_mut(&mut self) -> &mut Vec<HeaderFooterReference> {
+        &mut self.header_references
+    }
+
+    /// Append a header reference.
+    pub fn push_header_reference(&mut self, r: HeaderFooterReference) {
+        self.header_references.push(r);
+    }
+
+    /// The footer references for the section, in declaration order.
+    pub fn footer_references(&self) -> &[HeaderFooterReference] {
+        &self.footer_references
+    }
+
+    /// The footer references, as a mutable slice.
+    pub fn footer_references_mut(&mut self) -> &mut Vec<HeaderFooterReference> {
+        &mut self.footer_references
+    }
+
+    /// Append a footer reference.
+    pub fn push_footer_reference(&mut self, r: HeaderFooterReference) {
+        self.footer_references.push(r);
     }
 
     /// The footnote properties, if set.
@@ -5564,7 +5598,21 @@ impl SectionProperties {
     /// Serialize the section properties into an already-created `w:sectPr`
     /// element (in the given namespace).
     fn append(s: &SectionProperties, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
-        // Order: w_EG_SectPrContents, in declaration order.
+        // Order: w_EG_HdrFtrReferences* first, then w_EG_SectPrContents.
+        for r in &s.header_references {
+            let mut e = doc
+                .create_element("w:headerReference", Some(ns.into()))
+                .expect("w:headerReference");
+            HeaderFooterReference::append(r, &mut e, ns);
+            el.append_child(e).expect("append w:headerReference");
+        }
+        for r in &s.footer_references {
+            let mut e = doc
+                .create_element("w:footerReference", Some(ns.into()))
+                .expect("w:footerReference");
+            HeaderFooterReference::append(r, &mut e, ns);
+            el.append_child(e).expect("append w:footerReference");
+        }
         if let Some(v) = &s.footnote_pr {
             let mut e = doc
                 .create_element("w:footnotePr", Some(ns.into()))
@@ -5678,9 +5726,10 @@ impl SectionProperties {
     }
 
     /// Parse `w:sectPr` (or `w:sectPr`-compatible content). Unrecognised
-    /// children are skipped (e.g. `w:headerReference`, `w:footerReference`,
-    /// `w:sectPrChange`, `w:textDirection`).
+    /// children are skipped (e.g. `w:sectPrChange`, `w:textDirection`).
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut header_references = Vec::new();
+        let mut footer_references = Vec::new();
         let mut footnote_pr = None;
         let mut endnote_pr = None;
         let mut sect_type = None;
@@ -5775,11 +5824,17 @@ impl SectionProperties {
                     doc_grid = Some(DocGrid::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // Accepted and skipped: not modelled (headerReference,
-                // footerReference, sectPrChange, textDirection, bidi,
-                // rtlGutter).
-                "headerReference" | "footerReference" | "sectPrChange" | "textDirection"
-                | "bidi" | "rtlGutter" | "printerSettings" => {
+                "headerReference" => {
+                    header_references.push(HeaderFooterReference::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "footerReference" => {
+                    footer_references.push(HeaderFooterReference::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Accepted and skipped: not modelled (sectPrChange,
+                // textDirection, bidi, rtlGutter).
+                "sectPrChange" | "textDirection" | "bidi" | "rtlGutter" | "printerSettings" => {
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -5790,6 +5845,8 @@ impl SectionProperties {
             }
         }
         Ok(Self {
+            header_references,
+            footer_references,
             footnote_pr,
             endnote_pr,
             sect_type,
@@ -11332,7 +11389,11 @@ pub struct Comment {
 
 impl Comment {
     /// Create a comment with the given id, author, and block content.
-    pub fn with_id(id: impl Into<ST_DecimalNumber>, author: impl Into<ST_String>, blocks: Vec<Block>) -> Self {
+    pub fn with_id(
+        id: impl Into<ST_DecimalNumber>,
+        author: impl Into<ST_String>,
+        blocks: Vec<Block>,
+    ) -> Self {
         Self {
             id: Some(id.into()),
             author: Some(author.into()),
@@ -11411,12 +11472,9 @@ impl Comment {
         let id = optional_w_attr(el, expected_ns, "id")
             .map(|v| ST_DecimalNumber::parse(&v))
             .transpose()?;
-        let author = optional_w_attr(el, expected_ns, "author")
-            .map(ST_String::new);
-        let date = optional_w_attr(el, expected_ns, "date")
-            .map(ST_String::new);
-        let initials = optional_w_attr(el, expected_ns, "initials")
-            .map(ST_String::new);
+        let author = optional_w_attr(el, expected_ns, "author").map(ST_String::new);
+        let date = optional_w_attr(el, expected_ns, "date").map(ST_String::new);
+        let initials = optional_w_attr(el, expected_ns, "initials").map(ST_String::new);
         let blocks = build_blocks(el, expected_ns, &[])?;
         Ok(Self {
             id,
@@ -11598,7 +11656,10 @@ impl Comments {
                 }
             }
         }
-        Ok(Self { conformance, comments })
+        Ok(Self {
+            conformance,
+            comments,
+        })
     }
 
     /// Serialize the comments part to an XML string.
@@ -11619,6 +11680,250 @@ impl Comments {
         }
         doc.append_child(root).expect("append w:comments");
         doc.to_string()
+    }
+}
+
+/// A header or footer reference (`w:headerReference` / `w:footerReference`
+/// element, the child of `w:sectPr`; `w_CT_HdrFtrRef`).
+///
+/// A reference names the relationship id of the header/footer part and the kind
+/// of header/footer it is (`w_ST_HdrFtr`: even, default, or first).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderFooterReference {
+    /// `r:id` — the relationship id of the header/footer part (required).
+    rid: ST_RelationshipId,
+    /// `w:type` — the kind of header/footer (required).
+    t_type: ST_HdrFtr,
+}
+
+impl HeaderFooterReference {
+    /// Create a header/footer reference with the given relationship id and type.
+    pub fn new(rid: impl Into<ST_RelationshipId>, t_type: ST_HdrFtr) -> Self {
+        Self {
+            rid: rid.into(),
+            t_type,
+        }
+    }
+
+    /// The relationship id of the referenced header/footer part.
+    pub fn rid(&self) -> &ST_RelationshipId {
+        &self.rid
+    }
+
+    /// The kind of header/footer (even, default, or first).
+    pub fn t_type(&self) -> ST_HdrFtr {
+        self.t_type
+    }
+
+    /// Set the relationship id.
+    pub fn set_rid(&mut self, v: impl Into<ST_RelationshipId>) {
+        self.rid = v.into();
+    }
+
+    /// Set the kind of header/footer.
+    pub fn set_t_type(&mut self, v: ST_HdrFtr) {
+        self.t_type = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let rid = relationship_attr(el)
+            .map(|v| ST_RelationshipId::parse(&v))
+            .transpose()?
+            .ok_or_else(|| unsupported("w:headerReference/w:footerReference requires r:id"))?;
+        let t_type = optional_w_attr(el, expected_ns, "type")
+            .map(|v| ST_HdrFtr::parse(&v))
+            .transpose()?
+            .ok_or_else(|| unsupported("w:headerReference/w:footerReference requires w:type"))?;
+        Ok(Self { rid, t_type })
+    }
+
+    fn append(r: &HeaderFooterReference, el: &mut XmlElement, ns: &str) {
+        el.set_attribute("r:id", Some(r_ns_for(ns)), Some(r.rid.format()))
+            .expect("r:id");
+        el.set_attribute("w:type", Some(ns), Some(r.t_type.format()))
+            .expect("w:type");
+    }
+}
+
+/// The header or footer part of a WordprocessingML document (`w:hdr` or
+/// `w:ftr` element; `w_CT_HdrFtr`).
+///
+/// The model mirrors `w_CT_HdrFtr`: the block-level content of the header or
+/// footer (`w_EG_BlockLevelElts+`, modelled as the existing [`Block`] type).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderFooter {
+    conformance: ConformanceClass,
+    blocks: Vec<Block>,
+}
+
+impl Default for HeaderFooter {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            blocks: Vec::new(),
+        }
+    }
+}
+
+impl HeaderFooter {
+    /// Create an empty header/footer part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty header/footer part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this header/footer part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The block-level content of the header/footer (paragraphs and tables).
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// Whether the header/footer part has no block-level content.
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
+    /// The block-level content, as a mutable slice.
+    pub fn blocks_mut(&mut self) -> &mut Vec<Block> {
+        &mut self.blocks
+    }
+
+    /// Append a block to the header/footer.
+    pub fn push_block(&mut self, b: Block) {
+        self.blocks.push(b);
+    }
+
+    /// Append a paragraph to the header/footer.
+    pub fn push_paragraph(&mut self, p: Paragraph) {
+        self.blocks.push(Block::Paragraph(p));
+    }
+
+    /// Append a table to the header/footer.
+    pub fn push_table(&mut self, t: Table) {
+        self.blocks.push(Block::Table(t));
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML header or footer part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLHeader, conformance, xml)?;
+        Self::build(&root, conformance, "hdr")
+    }
+
+    /// Parse a WordprocessingML footer part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_footer_xml(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLFooter, conformance, xml)?;
+        Self::build(&root, conformance, "ftr")
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance, "hdr")
+    }
+
+    fn build(
+        root: &XmlElement,
+        conformance: ConformanceClass,
+        expected_local: &str,
+    ) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != expected_local {
+            return Err(unsupported(format!(
+                "expected <{expected_local}> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "{expected_local} root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let blocks = build_blocks(root, expected_ns, &[])?;
+        Ok(Self {
+            conformance,
+            blocks,
+        })
+    }
+
+    /// Serialize the header/footer part to an XML string.
+    ///
+    /// `local` is the schema local name of the root element (`hdr` for a
+    /// header, `ftr` for a footer).
+    pub fn to_xml_with_local(&self, local: &str) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let qname = format!("w:{local}");
+        let mut root = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("create header/footer root");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for b in &self.blocks {
+            let mut child = create_block_element(b, &doc, ns);
+            append_block(b, &mut child, &doc, ns, prefix);
+            root.append_child(child).expect("append block");
+        }
+        doc.append_child(root).expect("append header/footer root");
+        doc.to_string()
+    }
+
+    /// Serialize the header part to an XML string.
+    pub fn to_xml(&self) -> String {
+        self.to_xml_with_local("hdr")
+    }
+
+    /// Serialize the footer part to an XML string.
+    pub fn to_footer_xml(&self) -> String {
+        self.to_xml_with_local("ftr")
     }
 }
 // BEGIN generated wml settings section

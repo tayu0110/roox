@@ -26,7 +26,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::wordprocessingml::{Comments, Document, Endnotes, Footnotes, Numbering, Settings, Styles};
+use crate::ooxml::wordprocessingml::{Comments, Document, Endnotes, Footnotes, HeaderFooter, Numbering, Settings, Styles};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -55,6 +55,12 @@ pub const WORD_SETTINGS_PART_NAME: &str = "word/settings.xml";
 /// The comments part name of a WordprocessingML package.
 pub const WORD_COMMENTS_PART_NAME: &str = "word/comments.xml";
 
+/// The header part name of a WordprocessingML package.
+pub const WORD_HEADER_PART_NAME: &str = "word/header1.xml";
+
+/// The footer part name of a WordprocessingML package.
+pub const WORD_FOOTER_PART_NAME: &str = "word/footer1.xml";
+
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
@@ -82,6 +88,14 @@ pub const WORDPROCESSINGML_SETTINGS_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML comments part.
 pub const WORDPROCESSINGML_COMMENTS_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml";
+
+/// The media type of a WordprocessingML header part.
+pub const WORDPROCESSINGML_HEADER_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml";
+
+/// The media type of a WordprocessingML footer part.
+pub const WORDPROCESSINGML_FOOTER_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -146,6 +160,24 @@ pub const COMMENTS_RELATIONSHIP_TYPE: &str =
 pub const COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
 
+/// The header relationship type that names the header part (strict).
+pub const HEADER_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/header";
+
+/// The header relationship type that names the header part
+/// (transitional).
+pub const HEADER_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+
+/// The footer relationship type that names the footer part (strict).
+pub const FOOTER_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/footer";
+
+/// The footer relationship type that names the footer part
+/// (transitional).
+pub const FOOTER_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
 /// Hold one to build, read, and write WordprocessingML content from and to an
@@ -191,6 +223,16 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the comments part from the main
     /// document part when writing.
     comments_rid: String,
+    /// The header part model (`word/header1.xml`).
+    header: HeaderFooter,
+    /// The footer part model (`word/footer1.xml`).
+    footer: HeaderFooter,
+    /// The relationship `Id` used to reference the header part from the main
+    /// document part when writing.
+    header_rid: String,
+    /// The relationship `Id` used to reference the footer part from the main
+    /// document part when writing.
+    footer_rid: String,
 }
 
 impl WordprocessingML {
@@ -213,6 +255,10 @@ impl WordprocessingML {
             settings_rid: "rId6".into(),
             comments: Comments::with_conformance(conformance),
             comments_rid: "rId7".into(),
+            header: HeaderFooter::with_conformance(conformance),
+            footer: HeaderFooter::with_conformance(conformance),
+            header_rid: "rId8".into(),
+            footer_rid: "rId9".into(),
         }
     }
 
@@ -307,6 +353,26 @@ impl WordprocessingML {
         &mut self.comments
     }
 
+    /// The header part model (`word/header1.xml`).
+    pub fn header(&self) -> &HeaderFooter {
+        &self.header
+    }
+
+    /// The header part model, mutably.
+    pub fn header_mut(&mut self) -> &mut HeaderFooter {
+        &mut self.header
+    }
+
+    /// The footer part model (`word/footer1.xml`).
+    pub fn footer(&self) -> &HeaderFooter {
+        &self.footer
+    }
+
+    /// The footer part model, mutably.
+    pub fn footer_mut(&mut self) -> &mut HeaderFooter {
+        &mut self.footer
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -362,6 +428,18 @@ impl WordprocessingML {
             WORD_COMMENTS_PART_NAME,
             WORDPROCESSINGML_COMMENTS_MEDIA_TYPE,
         );
+        if !self.header.is_empty() {
+            content_types.set_override(
+                WORD_HEADER_PART_NAME,
+                WORDPROCESSINGML_HEADER_MEDIA_TYPE,
+            );
+        }
+        if !self.footer.is_empty() {
+            content_types.set_override(
+                WORD_FOOTER_PART_NAME,
+                WORDPROCESSINGML_FOOTER_MEDIA_TYPE,
+            );
+        }
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -391,6 +469,14 @@ impl WordprocessingML {
         let comments_relationship_type = match self.conformance {
             ConformanceClass::Strict => COMMENTS_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let header_relationship_type = match self.conformance {
+            ConformanceClass::Strict => HEADER_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => HEADER_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let footer_relationship_type = match self.conformance {
+            ConformanceClass::Strict => FOOTER_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => FOOTER_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -442,6 +528,22 @@ impl WordprocessingML {
             "comments.xml",
             RelationshipMode::Internal,
         )?);
+        if !self.header.is_empty() {
+            document_rels.insert(Relationship::new(
+                self.header_rid.clone(),
+                header_relationship_type,
+                "header1.xml",
+                RelationshipMode::Internal,
+            )?);
+        }
+        if !self.footer.is_empty() {
+            document_rels.insert(Relationship::new(
+                self.footer_rid.clone(),
+                footer_relationship_type,
+                "footer1.xml",
+                RelationshipMode::Internal,
+            )?);
+        }
         package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
 
         let part = Part::new(
@@ -493,6 +595,26 @@ impl WordprocessingML {
         );
         package.insert_part(comments_part);
 
+        if !self.header.is_empty() {
+            let header_xml = self.header.to_xml();
+            let header_part = Part::new(
+                WORD_HEADER_PART_NAME,
+                Some(WORDPROCESSINGML_HEADER_MEDIA_TYPE),
+                header_xml,
+            );
+            package.insert_part(header_part);
+        }
+
+        if !self.footer.is_empty() {
+            let footer_xml = self.footer.to_footer_xml();
+            let footer_part = Part::new(
+                WORD_FOOTER_PART_NAME,
+                Some(WORDPROCESSINGML_FOOTER_MEDIA_TYPE),
+                footer_xml,
+            );
+            package.insert_part(footer_part);
+        }
+
         Ok(package)
     }
 
@@ -519,6 +641,8 @@ impl WordprocessingML {
         let endnotes = Self::resolve_endnotes_part(package, conformance)?;
         let settings = Self::resolve_settings_part(package, conformance)?;
         let comments = Self::resolve_comments_part(package, conformance)?;
+        let header = Self::resolve_header_part(package, conformance)?;
+        let footer = Self::resolve_footer_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
@@ -535,6 +659,10 @@ impl WordprocessingML {
             settings_rid: "rId6".into(),
             comments: comments.unwrap_or_default(),
             comments_rid: "rId7".into(),
+            header: header.unwrap_or_default(),
+            header_rid: "rId8".into(),
+            footer: footer.unwrap_or_default(),
+            footer_rid: "rId9".into(),
         })
     }
 
@@ -753,6 +881,70 @@ impl WordprocessingML {
         let xml = part.text()?;
         let comments = Comments::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(comments))
+    }
+
+    /// Resolve the header part of a WordprocessingML package, using the main
+    /// document part's `header` relationship to find its part name. The header
+    /// part is optional; returns `Ok(None)` if no `header` relationship or part
+    /// is present.
+    fn resolve_header_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<HeaderFooter>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_header = |r: &Relationship| {
+            r.r#type() == HEADER_RELATIONSHIP_TYPE
+                || r.r#type() == HEADER_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(header_rel) = rels.iter().find(|r| is_header(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(header_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let header = HeaderFooter::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(header))
+    }
+
+    /// Resolve the footer part of a WordprocessingML package, using the main
+    /// document part's `footer` relationship to find its part name. The footer
+    /// part is optional; returns `Ok(None)` if no `footer` relationship or part
+    /// is present.
+    fn resolve_footer_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<HeaderFooter>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_footer = |r: &Relationship| {
+            r.r#type() == FOOTER_RELATIONSHIP_TYPE
+                || r.r#type() == FOOTER_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(footer_rel) = rels.iter().find(|r| is_footer(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(footer_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let footer = HeaderFooter::from_footer_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(footer))
     }
 }
 
@@ -1274,5 +1466,76 @@ mod tests {
         ));
         let doc = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
         assert_eq!(doc.comments().comments().len(), 0);
+    }
+
+    #[test]
+    fn header_part_round_trip_strict() {
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        doc.header_mut().push_paragraph(
+            crate::ooxml::wordprocessingml::Paragraph::text("Header text"),
+        );
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_HEADER_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_HEADER_PART_NAME)
+                == Some(WORDPROCESSINGML_HEADER_MEDIA_TYPE)
+        );
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Strict)
+        })
+        .unwrap();
+        assert_eq!(doc2.header().blocks().len(), 1);
+    }
+
+    #[test]
+    fn footer_part_round_trip_strict() {
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        doc.footer_mut().push_paragraph(
+            crate::ooxml::wordprocessingml::Paragraph::text("Footer text"),
+        );
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_FOOTER_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_FOOTER_PART_NAME)
+                == Some(WORDPROCESSINGML_FOOTER_MEDIA_TYPE)
+        );
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Strict)
+        })
+        .unwrap();
+        assert_eq!(doc2.footer().blocks().len(), 1);
+    }
+
+    #[test]
+    fn header_footer_round_trip_transitional() {
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        doc.header_mut().push_paragraph(
+            crate::ooxml::wordprocessingml::Paragraph::text("H"),
+        );
+        doc.footer_mut().push_paragraph(
+            crate::ooxml::wordprocessingml::Paragraph::text("F"),
+        );
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_HEADER_PART_NAME).is_some());
+        assert!(package.part(WORD_FOOTER_PART_NAME).is_some());
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(doc2.header().blocks().len(), 1);
+        assert_eq!(doc2.footer().blocks().len(), 1);
     }
 }
