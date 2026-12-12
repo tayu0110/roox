@@ -26,7 +26,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::wordprocessingml::{Document, Endnotes, Footnotes, Numbering, Styles};
+use crate::ooxml::wordprocessingml::{Document, Endnotes, Footnotes, Numbering, Settings, Styles};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -49,6 +49,9 @@ pub const WORD_FOOTNOTES_PART_NAME: &str = "word/footnotes.xml";
 /// The endnotes part name of a WordprocessingML package.
 pub const WORD_ENDNOTES_PART_NAME: &str = "word/endnotes.xml";
 
+/// The settings part name of a WordprocessingML package.
+pub const WORD_SETTINGS_PART_NAME: &str = "word/settings.xml";
+
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
@@ -68,6 +71,10 @@ pub const WORDPROCESSINGML_FOOTNOTES_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML endnotes part.
 pub const WORDPROCESSINGML_ENDNOTES_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml";
+
+/// The media type of a WordprocessingML settings part.
+pub const WORDPROCESSINGML_SETTINGS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -114,6 +121,15 @@ pub const ENDNOTES_RELATIONSHIP_TYPE: &str =
 pub const ENDNOTES_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes";
 
+/// The settings relationship type that names the settings part (strict).
+pub const SETTINGS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/settings";
+
+/// The settings relationship type that names the settings part
+/// (transitional).
+pub const SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
+
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
 /// Hold one to build, read, and write WordprocessingML content from and to an
@@ -149,6 +165,11 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the endnotes part from the main
     /// document part when writing.
     endnotes_rid: String,
+    /// The settings part model (`word/settings.xml`).
+    settings: Settings,
+    /// The relationship `Id` used to reference the settings part from the main
+    /// document part when writing.
+    settings_rid: String,
 }
 
 impl WordprocessingML {
@@ -167,6 +188,8 @@ impl WordprocessingML {
             footnotes_rid: "rId4".into(),
             endnotes: Endnotes::with_conformance(conformance),
             endnotes_rid: "rId5".into(),
+            settings: Settings::with_conformance(conformance),
+            settings_rid: "rId6".into(),
         }
     }
 
@@ -241,6 +264,16 @@ impl WordprocessingML {
         &mut self.endnotes
     }
 
+    /// The settings part model (`word/settings.xml`).
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// The settings part model, mutably.
+    pub fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.settings
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -264,6 +297,7 @@ impl WordprocessingML {
         let numbering_xml = self.numbering.to_xml();
         let footnotes_xml = self.footnotes.to_xml();
         let endnotes_xml = self.endnotes.to_xml();
+        let settings_xml = self.settings.to_xml();
 
         let mut package = Package::new(base_uri)?;
 
@@ -286,6 +320,10 @@ impl WordprocessingML {
             WORD_ENDNOTES_PART_NAME,
             WORDPROCESSINGML_ENDNOTES_MEDIA_TYPE,
         );
+        content_types.set_override(
+            WORD_SETTINGS_PART_NAME,
+            WORDPROCESSINGML_SETTINGS_MEDIA_TYPE,
+        );
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -307,6 +345,10 @@ impl WordprocessingML {
         let endnotes_relationship_type = match self.conformance {
             ConformanceClass::Strict => ENDNOTES_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => ENDNOTES_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let settings_relationship_type = match self.conformance {
+            ConformanceClass::Strict => SETTINGS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -346,6 +388,12 @@ impl WordprocessingML {
             "endnotes.xml",
             RelationshipMode::Internal,
         )?);
+        document_rels.insert(Relationship::new(
+            self.settings_rid.clone(),
+            settings_relationship_type,
+            "settings.xml",
+            RelationshipMode::Internal,
+        )?);
         package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
 
         let part = Part::new(
@@ -383,6 +431,13 @@ impl WordprocessingML {
         );
         package.insert_part(endnotes_part);
 
+        let settings_part = Part::new(
+            WORD_SETTINGS_PART_NAME,
+            Some(WORDPROCESSINGML_SETTINGS_MEDIA_TYPE),
+            settings_xml,
+        );
+        package.insert_part(settings_part);
+
         Ok(package)
     }
 
@@ -407,6 +462,7 @@ impl WordprocessingML {
         let numbering = Self::resolve_numbering_part(package, conformance)?;
         let footnotes = Self::resolve_footnotes_part(package, conformance)?;
         let endnotes = Self::resolve_endnotes_part(package, conformance)?;
+        let settings = Self::resolve_settings_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
@@ -419,6 +475,8 @@ impl WordprocessingML {
             footnotes_rid: "rId4".into(),
             endnotes: endnotes.unwrap_or_default(),
             endnotes_rid: "rId5".into(),
+            settings: settings.unwrap_or_default(),
+            settings_rid: "rId6".into(),
         })
     }
 
@@ -573,6 +631,38 @@ impl WordprocessingML {
         let xml = part.text()?;
         let endnotes = Endnotes::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(endnotes))
+    }
+
+    /// Resolve the settings part of a WordprocessingML package, using the main
+    /// document part's `settings` relationship to find its part name. The
+    /// settings part is optional; returns `Ok(None)` if no `settings`
+    /// relationship or part is present.
+    fn resolve_settings_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<Settings>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_settings = |r: &Relationship| {
+            r.r#type() == SETTINGS_RELATIONSHIP_TYPE
+                || r.r#type() == SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(settings_rel) = rels.iter().find(|r| is_settings(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(settings_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let settings = Settings::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(settings))
     }
 }
 
@@ -939,5 +1029,55 @@ mod tests {
         let doc = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
         assert_eq!(doc.footnotes().notes().len(), 0);
         assert_eq!(doc.endnotes().notes().len(), 0);
+    }
+
+    #[test]
+    fn settings_part_round_trip_strict() {
+        use crate::ooxml::ST_String;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        doc.settings_mut().set_hide_grammatical_errors(Some(true));
+        let mut doc_var = crate::ooxml::DocVar::new();
+        doc_var.set_name(Some(ST_String::new("MyVar")));
+        doc_var.set_val(Some(ST_String::new("MyValue")));
+        doc.settings_mut().push_doc_vars(doc_var);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_SETTINGS_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_SETTINGS_PART_NAME)
+                == Some(WORDPROCESSINGML_SETTINGS_MEDIA_TYPE)
+        );
+
+        let doc2 = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.settings().hide_grammatical_errors(), Some(true));
+        assert_eq!(doc2.settings().doc_vars().len(), 1);
+        assert_eq!(
+            doc2.settings().doc_vars()[0].name().map(|s| s.format()),
+            Some("MyVar")
+        );
+        assert_eq!(
+            doc2.settings().doc_vars()[0].val().map(|s| s.format()),
+            Some("MyValue")
+        );
+    }
+
+    #[test]
+    fn settings_part_round_trip_transitional() {
+        use crate::ooxml::ST_View;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        doc.settings_mut().set_view(Some(ST_View::Normal));
+
+        let package = doc.to_package(&base).unwrap();
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(doc2.settings().view(), Some(&ST_View::Normal));
     }
 }
