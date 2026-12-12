@@ -26,7 +26,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::wordprocessingml::{Document, Endnotes, Footnotes, Numbering, Settings, Styles};
+use crate::ooxml::wordprocessingml::{Comments, Document, Endnotes, Footnotes, Numbering, Settings, Styles};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -52,6 +52,9 @@ pub const WORD_ENDNOTES_PART_NAME: &str = "word/endnotes.xml";
 /// The settings part name of a WordprocessingML package.
 pub const WORD_SETTINGS_PART_NAME: &str = "word/settings.xml";
 
+/// The comments part name of a WordprocessingML package.
+pub const WORD_COMMENTS_PART_NAME: &str = "word/comments.xml";
+
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
@@ -75,6 +78,10 @@ pub const WORDPROCESSINGML_ENDNOTES_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML settings part.
 pub const WORDPROCESSINGML_SETTINGS_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml";
+
+/// The media type of a WordprocessingML comments part.
+pub const WORDPROCESSINGML_COMMENTS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -130,6 +137,15 @@ pub const SETTINGS_RELATIONSHIP_TYPE: &str =
 pub const SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
 
+/// The comments relationship type that names the comments part (strict).
+pub const COMMENTS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/comments";
+
+/// The comments relationship type that names the comments part
+/// (transitional).
+pub const COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
+
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
 /// Hold one to build, read, and write WordprocessingML content from and to an
@@ -170,6 +186,11 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the settings part from the main
     /// document part when writing.
     settings_rid: String,
+    /// The comments part model (`word/comments.xml`).
+    comments: Comments,
+    /// The relationship `Id` used to reference the comments part from the main
+    /// document part when writing.
+    comments_rid: String,
 }
 
 impl WordprocessingML {
@@ -190,6 +211,8 @@ impl WordprocessingML {
             endnotes_rid: "rId5".into(),
             settings: Settings::with_conformance(conformance),
             settings_rid: "rId6".into(),
+            comments: Comments::with_conformance(conformance),
+            comments_rid: "rId7".into(),
         }
     }
 
@@ -274,6 +297,16 @@ impl WordprocessingML {
         &mut self.settings
     }
 
+    /// The comments part model (`word/comments.xml`).
+    pub fn comments(&self) -> &Comments {
+        &self.comments
+    }
+
+    /// The comments part model, mutably.
+    pub fn comments_mut(&mut self) -> &mut Comments {
+        &mut self.comments
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -298,6 +331,7 @@ impl WordprocessingML {
         let footnotes_xml = self.footnotes.to_xml();
         let endnotes_xml = self.endnotes.to_xml();
         let settings_xml = self.settings.to_xml();
+        let comments_xml = self.comments.to_xml();
 
         let mut package = Package::new(base_uri)?;
 
@@ -324,6 +358,10 @@ impl WordprocessingML {
             WORD_SETTINGS_PART_NAME,
             WORDPROCESSINGML_SETTINGS_MEDIA_TYPE,
         );
+        content_types.set_override(
+            WORD_COMMENTS_PART_NAME,
+            WORDPROCESSINGML_COMMENTS_MEDIA_TYPE,
+        );
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -349,6 +387,10 @@ impl WordprocessingML {
         let settings_relationship_type = match self.conformance {
             ConformanceClass::Strict => SETTINGS_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let comments_relationship_type = match self.conformance {
+            ConformanceClass::Strict => COMMENTS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -392,6 +434,12 @@ impl WordprocessingML {
             self.settings_rid.clone(),
             settings_relationship_type,
             "settings.xml",
+            RelationshipMode::Internal,
+        )?);
+        document_rels.insert(Relationship::new(
+            self.comments_rid.clone(),
+            comments_relationship_type,
+            "comments.xml",
             RelationshipMode::Internal,
         )?);
         package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
@@ -438,6 +486,13 @@ impl WordprocessingML {
         );
         package.insert_part(settings_part);
 
+        let comments_part = Part::new(
+            WORD_COMMENTS_PART_NAME,
+            Some(WORDPROCESSINGML_COMMENTS_MEDIA_TYPE),
+            comments_xml,
+        );
+        package.insert_part(comments_part);
+
         Ok(package)
     }
 
@@ -463,6 +518,7 @@ impl WordprocessingML {
         let footnotes = Self::resolve_footnotes_part(package, conformance)?;
         let endnotes = Self::resolve_endnotes_part(package, conformance)?;
         let settings = Self::resolve_settings_part(package, conformance)?;
+        let comments = Self::resolve_comments_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
@@ -477,6 +533,8 @@ impl WordprocessingML {
             endnotes_rid: "rId5".into(),
             settings: settings.unwrap_or_default(),
             settings_rid: "rId6".into(),
+            comments: comments.unwrap_or_default(),
+            comments_rid: "rId7".into(),
         })
     }
 
@@ -663,6 +721,38 @@ impl WordprocessingML {
         let xml = part.text()?;
         let settings = Settings::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(settings))
+    }
+
+    /// Resolve the comments part of a WordprocessingML package, using the main
+    /// document part's `comments` relationship to find its part name. The
+    /// comments part is optional; returns `Ok(None)` if no `comments`
+    /// relationship or part is present.
+    fn resolve_comments_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<Comments>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_comments = |r: &Relationship| {
+            r.r#type() == COMMENTS_RELATIONSHIP_TYPE
+                || r.r#type() == COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(comments_rel) = rels.iter().find(|r| is_comments(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(comments_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let comments = Comments::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(comments))
     }
 }
 
@@ -1079,5 +1169,110 @@ mod tests {
         })
         .unwrap();
         assert_eq!(doc2.settings().view(), Some(&ST_View::Normal));
+    }
+
+    #[test]
+    fn comments_part_round_trip_strict() {
+        use crate::ooxml::wordprocessingml::Comment;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        let mut c = Comment::with_id(
+            crate::ooxml::ST_DecimalNumber::parse("1").unwrap(),
+            crate::ooxml::ST_String::new("Alice"),
+            vec![],
+        );
+        c.set_initials(Some(crate::ooxml::ST_String::new("A")));
+        doc.comments_mut().push_comment(c);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_COMMENTS_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_COMMENTS_PART_NAME)
+                == Some(WORDPROCESSINGML_COMMENTS_MEDIA_TYPE)
+        );
+
+        let doc2 = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.comments().comments().len(), 1);
+        assert_eq!(
+            doc2.comments()
+                .comment_by_id(1)
+                .unwrap()
+                .id()
+                .map(|v| v.as_i64()),
+            Some(1)
+        );
+        assert_eq!(
+            doc2.comments().comment_by_id(1).unwrap().author().map(|a| a.format()),
+            Some("Alice")
+        );
+        assert_eq!(
+            doc2.comments()
+                .comment_by_id(1)
+                .unwrap()
+                .initials()
+                .map(|i| i.format()),
+            Some("A")
+        );
+    }
+
+    #[test]
+    fn comments_part_round_trip_transitional() {
+        use crate::ooxml::wordprocessingml::Comment;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        let c = Comment::with_id(
+            crate::ooxml::ST_DecimalNumber::parse("2").unwrap(),
+            crate::ooxml::ST_String::new("Bob"),
+            vec![],
+        );
+        doc.comments_mut().push_comment(c);
+
+        let package = doc.to_package(&base).unwrap();
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(doc2.comments().comments().len(), 1);
+        assert_eq!(
+            doc2.comments()
+                .comment_by_id(2)
+                .unwrap()
+                .author()
+                .map(|a| a.format()),
+            Some("Bob")
+        );
+    }
+
+    #[test]
+    fn package_without_comments_part_reads_empty_comments() {
+        use crate::opc::{ContentTypes, Package, Relationships};
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut package = Package::new(&base).unwrap();
+        package.replace_content_types(ContentTypes::default());
+        let mut root = Relationships::new(&base, "").unwrap();
+        root.insert(
+            Relationship::new(
+                "rId1",
+                OFFICE_DOCUMENT_RELATIONSHIP_TYPE,
+                WORD_DOCUMENT_PART_NAME,
+                RelationshipMode::Internal,
+            )
+            .unwrap(),
+        );
+        package.replace_root_relationships(root);
+        let doc_xml =
+            crate::ooxml::wordprocessingml::Document::with_conformance(ConformanceClass::Strict)
+                .to_xml();
+        package.insert_part(Part::new(
+            WORD_DOCUMENT_PART_NAME,
+            Some(WORDPROCESSINGML_MAIN_MEDIA_TYPE),
+            doc_xml,
+        ));
+        let doc = WordprocessingML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc.comments().comments().len(), 0);
     }
 }
