@@ -217,6 +217,18 @@ pub enum RunContent {
     ContinuationSeparator,
     /// A last-rendered page break marker (`w:lastRenderedPageBreak`).
     LastRenderedPageBreak,
+    /// A tracked insertion (`w:ins`): a run-level revision that marks the
+    /// enclosed run content as inserted by the given author.
+    Ins(TrackedChange),
+    /// A tracked deletion (`w:del`): a run-level revision that marks the
+    /// enclosed run content as deleted by the given author.
+    Del(TrackedChange),
+    /// A tracked move origin (`w:moveFrom`): a run-level revision that marks
+    /// the enclosed run content as moved from another location.
+    MoveFrom(TrackedChange),
+    /// A tracked move destination (`w:moveTo`): a run-level revision that
+    /// marks the enclosed run content as moved to this location.
+    MoveTo(TrackedChange),
 }
 
 /// A text item (`w:t` element).
@@ -1991,6 +2003,8 @@ pub struct RunProperties {
     spec_vanish: Option<ST_OnOff>,
     /// OMML run (`w:oMath`).
     o_math: Option<ST_OnOff>,
+    /// `w:rPrChange` — the tracked change to the run properties.
+    rpr_change: Option<TrackedChange>,
 }
 
 impl RunProperties {
@@ -2391,6 +2405,16 @@ impl RunProperties {
     pub fn set_o_math(&mut self, v: Option<impl Into<ST_OnOff>>) {
         self.o_math = v.map(Into::into);
     }
+
+    /// The tracked change to the run properties (`w:rPrChange`), if set.
+    pub fn rpr_change(&self) -> Option<&TrackedChange> {
+        self.rpr_change.as_ref()
+    }
+
+    /// Set the tracked change to the run properties, or `None` to clear.
+    pub fn set_rpr_change(&mut self, v: Option<TrackedChange>) {
+        self.rpr_change = v;
+    }
 }
 
 /// Spacing around a paragraph (`w:spacing` element, `w_CT_Spacing`).
@@ -2753,6 +2777,8 @@ pub struct ParagraphProperties {
     jc: Option<ST_Jc>,
     /// `w:outlineLvl` — outline level for navigation panes.
     outline_lvl: Option<ST_DecimalNumber>,
+    /// `w:pPrChange` — the tracked change to the paragraph properties.
+    ppr_change: Option<TrackedChange>,
 }
 
 impl ParagraphProperties {
@@ -2890,6 +2916,16 @@ impl ParagraphProperties {
     pub fn set_outline_lvl(&mut self, v: Option<ST_DecimalNumber>) {
         self.outline_lvl = v;
     }
+
+    /// The tracked change to the paragraph properties (`w:pPrChange`), if set.
+    pub fn ppr_change(&self) -> Option<&TrackedChange> {
+        self.ppr_change.as_ref()
+    }
+
+    /// Set the tracked change to the paragraph properties, or `None` to clear.
+    pub fn set_ppr_change(&mut self, v: Option<TrackedChange>) {
+        self.ppr_change = v;
+    }
 }
 
 impl ParagraphProperties {
@@ -2915,6 +2951,7 @@ impl ParagraphProperties {
         let mut contextual_spacing = None;
         let mut jc = None;
         let mut outline_lvl = None;
+        let mut ppr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -2984,10 +3021,13 @@ impl ParagraphProperties {
                     outline_lvl = Some(ST_DecimalNumber::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
+                "pPrChange" => {
+                    ppr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 // Members of w_CT_PPrBase not yet modelled (accepted so that
-                // valid documents still parse), plus w_CT_PPr's rPr, sectPr,
-                // and pPrChange.
-                "rPr" | "sectPr" | "pPrChange" | "numPr" | "textDirection" | "textAlignment"
+                // valid documents still parse), plus w_CT_PPr's rPr and sectPr.
+                "rPr" | "sectPr" | "numPr" | "textDirection" | "textAlignment"
                 | "textboxTightWrap" | "divId" | "cnfStyle" => {
                     cursor = child.next_element_sibling();
                 }
@@ -3012,6 +3052,7 @@ impl ParagraphProperties {
             contextual_spacing,
             jc,
             outline_lvl,
+            ppr_change,
         })
     }
 
@@ -3079,6 +3120,9 @@ impl ParagraphProperties {
             e.set_attribute("w:val", Some(ns), Some(&val))
                 .expect("w:outlineLvl val");
             el.append_child(e).expect("append w:outlineLvl");
+        }
+        if let Some(v) = &p.ppr_change {
+            tracked_change_append("w:pPrChange", v, el, doc, ns);
         }
     }
 }
@@ -3276,6 +3320,7 @@ impl Run {
 pub struct Paragraph {
     properties: Option<ParagraphProperties>,
     runs: Vec<Run>,
+    tracked_changes: Vec<TrackedChange>,
 }
 
 impl Paragraph {
@@ -3289,6 +3334,7 @@ impl Paragraph {
         Self {
             properties: None,
             runs: vec![Run::text(s)],
+            tracked_changes: Vec::new(),
         }
     }
 
@@ -3297,6 +3343,7 @@ impl Paragraph {
         Self {
             properties: Some(properties),
             runs: vec![Run::text(s)],
+            tracked_changes: Vec::new(),
         }
     }
 
@@ -3323,6 +3370,22 @@ impl Paragraph {
     /// Append a run to the paragraph.
     pub fn push_run(&mut self, r: Run) {
         self.runs.push(r);
+    }
+
+    /// The paragraph-level tracked changes (`w:ins`, `w:del`, `w:moveFrom`,
+    /// `w:moveTo`).
+    pub fn tracked_changes(&self) -> &[TrackedChange] {
+        &self.tracked_changes
+    }
+
+    /// The paragraph-level tracked changes, as a mutable slice.
+    pub fn tracked_changes_mut(&mut self) -> &mut Vec<TrackedChange> {
+        &mut self.tracked_changes
+    }
+
+    /// Append a paragraph-level tracked change.
+    pub fn push_tracked_change(&mut self, tc: TrackedChange) {
+        self.tracked_changes.push(tc);
     }
 }
 
@@ -5407,6 +5470,8 @@ pub struct SectionProperties {
     title_pg: Option<ST_OnOff>,
     /// `w:docGrid` — the content grid properties.
     doc_grid: Option<DocGrid>,
+    /// `w:sectPrChange` — the tracked change to the section properties.
+    sectpr_change: Option<TrackedChange>,
 }
 
 impl SectionProperties {
@@ -5594,6 +5659,16 @@ impl SectionProperties {
     pub fn set_doc_grid(&mut self, v: Option<DocGrid>) {
         self.doc_grid = v;
     }
+
+    /// The tracked change to the section properties (`w:sectPrChange`), if set.
+    pub fn sectpr_change(&self) -> Option<&TrackedChange> {
+        self.sectpr_change.as_ref()
+    }
+
+    /// Set the tracked change to the section properties, or `None` to clear.
+    pub fn set_sectpr_change(&mut self, v: Option<TrackedChange>) {
+        self.sectpr_change = v;
+    }
 }
 
 impl SectionProperties {
@@ -5725,10 +5800,13 @@ impl SectionProperties {
             DocGrid::append(v, &mut e, ns);
             el.append_child(e).expect("append w:docGrid");
         }
+        if let Some(v) = &s.sectpr_change {
+            tracked_change_append("w:sectPrChange", v, el, doc, ns);
+        }
     }
 
     /// Parse `w:sectPr` (or `w:sectPr`-compatible content). Unrecognised
-    /// children are skipped (e.g. `w:sectPrChange`, `w:textDirection`).
+    /// children are skipped (e.g. `w:textDirection`).
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
         let mut header_references = Vec::new();
         let mut footer_references = Vec::new();
@@ -5747,6 +5825,7 @@ impl SectionProperties {
         let mut no_endnote = None;
         let mut title_pg = None;
         let mut doc_grid = None;
+        let mut sectpr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -5834,9 +5913,13 @@ impl SectionProperties {
                     footer_references.push(HeaderFooterReference::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // Accepted and skipped: not modelled (sectPrChange,
-                // textDirection, bidi, rtlGutter).
-                "sectPrChange" | "textDirection" | "bidi" | "rtlGutter" | "printerSettings" => {
+                "sectPrChange" => {
+                    sectpr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Accepted and skipped: not modelled (textDirection, bidi,
+                // rtlGutter, printerSettings).
+                "textDirection" | "bidi" | "rtlGutter" | "printerSettings" => {
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -5864,6 +5947,7 @@ impl SectionProperties {
             no_endnote,
             title_pg,
             doc_grid,
+            sectpr_change,
         })
     }
 }
@@ -5901,6 +5985,8 @@ pub struct TableProperties {
     shd: Option<Shading>,
     /// `tblCellMar` — the default cell margins for all cells in the table.
     tbl_cell_mar: Option<CellMargins>,
+    /// `tblPrChange` — the tracked change to the table properties.
+    tblpr_change: Option<TrackedChange>,
 }
 
 impl Border {
@@ -6311,6 +6397,16 @@ impl TableProperties {
     pub fn set_tbl_cell_mar(&mut self, v: Option<CellMargins>) {
         self.tbl_cell_mar = v;
     }
+
+    /// The tracked change to the table properties (`w:tblPrChange`), if set.
+    pub fn tblpr_change(&self) -> Option<&TrackedChange> {
+        self.tblpr_change.as_ref()
+    }
+
+    /// Set the tracked change to the table properties, or `None` to clear.
+    pub fn set_tblpr_change(&mut self, v: Option<TrackedChange>) {
+        self.tblpr_change = v;
+    }
 }
 
 impl TableGrid {
@@ -6471,6 +6567,7 @@ impl TableProperties {
         let mut tbl_borders = None;
         let mut shd = None;
         let mut tbl_cell_mar = None;
+        let mut tblpr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -6527,11 +6624,14 @@ impl TableProperties {
                     tbl_cell_mar = Some(CellMargins::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "tblPrChange" => {
+                    tblpr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 // Other members of `w_CT_TblPrBase` (e.g. `tblpPr`,
                 // `tblOverlap`, `bidiVisual`, `tblStyleRowBandSize`,
                 // `tblStyleColBandSize`, `tblLook`,
-                // `tblCaption`, `tblDescription`) and
-                // `tblPrChange`: accepted but not modelled.
+                // `tblCaption`, `tblDescription`): accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -6547,6 +6647,7 @@ impl TableProperties {
             tbl_borders,
             shd,
             tbl_cell_mar,
+            tblpr_change,
         })
     }
 
@@ -6602,6 +6703,9 @@ impl TableProperties {
             CellMargins::append(v, &mut e, doc, ns);
             el.append_child(e).expect("append w:tblCellMar");
         }
+        if let Some(v) = &p.tblpr_change {
+            tracked_change_append("w:tblPrChange", v, el, doc, ns);
+        }
     }
 }
 
@@ -6639,6 +6743,12 @@ pub struct TableCellProperties {
     hide_mark: Option<ST_OnOff>,
     /// `headers` — the list of named header bands that identify this cell.
     headers: Option<Headers>,
+    /// `cellIns` — the tracked insertion of this cell.
+    cell_ins: Option<TrackedChange>,
+    /// `cellDel` — the tracked deletion of this cell.
+    cell_del: Option<TrackedChange>,
+    /// `cellMerge` — the tracked merge of this cell.
+    cell_merge: Option<TrackedChange>,
 }
 impl TableCellProperties {
     /// Create an empty cell-properties set.
@@ -6776,6 +6886,36 @@ impl TableCellProperties {
     pub fn set_headers(&mut self, v: Option<Headers>) {
         self.headers = v;
     }
+
+    /// The tracked insertion of this cell (`w:cellIns`), if set.
+    pub fn cell_ins(&self) -> Option<&TrackedChange> {
+        self.cell_ins.as_ref()
+    }
+
+    /// The tracked deletion of this cell (`w:cellDel`), if set.
+    pub fn cell_del(&self) -> Option<&TrackedChange> {
+        self.cell_del.as_ref()
+    }
+
+    /// The tracked merge of this cell (`w:cellMerge`), if set.
+    pub fn cell_merge(&self) -> Option<&TrackedChange> {
+        self.cell_merge.as_ref()
+    }
+
+    /// Set the tracked insertion of this cell, or `None` to clear.
+    pub fn set_cell_ins(&mut self, v: Option<TrackedChange>) {
+        self.cell_ins = v;
+    }
+
+    /// Set the tracked deletion of this cell, or `None` to clear.
+    pub fn set_cell_del(&mut self, v: Option<TrackedChange>) {
+        self.cell_del = v;
+    }
+
+    /// Set the tracked merge of this cell, or `None` to clear.
+    pub fn set_cell_merge(&mut self, v: Option<TrackedChange>) {
+        self.cell_merge = v;
+    }
 }
 
 impl TableCellProperties {
@@ -6799,6 +6939,9 @@ impl TableCellProperties {
         let mut v_align = None;
         let mut hide_mark = None;
         let mut headers = None;
+        let mut cell_ins = None;
+        let mut cell_del = None;
+        let mut cell_merge = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -6871,8 +7014,19 @@ impl TableCellProperties {
                     headers = Some(Headers::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // `w_EG_CellMarkupElements`, and `tcPrChange`: accepted but not
-                // modelled.
+                "cellIns" => {
+                    cell_ins = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cellDel" => {
+                    cell_del = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cellMerge" => {
+                    cell_merge = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // `tcPrChange`: accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -6892,6 +7046,9 @@ impl TableCellProperties {
             v_align,
             hide_mark,
             headers,
+            cell_ins,
+            cell_del,
+            cell_merge,
         })
     }
 
@@ -6993,6 +7150,15 @@ impl TableCellProperties {
                 .expect("w:headers");
             Headers::append(v, &mut e, doc, ns);
             el.append_child(e).expect("append w:headers");
+        }
+        if let Some(v) = &p.cell_ins {
+            tracked_change_append("w:cellIns", v, el, doc, ns);
+        }
+        if let Some(v) = &p.cell_del {
+            tracked_change_append("w:cellDel", v, el, doc, ns);
+        }
+        if let Some(v) = &p.cell_merge {
+            tracked_change_append("w:cellMerge", v, el, doc, ns);
         }
     }
 }
@@ -7148,6 +7314,8 @@ pub struct TableRowProperties {
     jc: Option<ST_JcTable>,
     /// `hidden` — hide the row.
     hidden: Option<ST_OnOff>,
+    /// `trPrChange` — the tracked change to the row properties.
+    trpr_change: Option<TrackedChange>,
 }
 
 impl TableRowProperties {
@@ -7274,6 +7442,16 @@ impl TableRowProperties {
     pub fn set_hidden(&mut self, v: Option<ST_OnOff>) {
         self.hidden = v;
     }
+
+    /// The tracked change to the row properties (`w:trPrChange`), if set.
+    pub fn trpr_change(&self) -> Option<&TrackedChange> {
+        self.trpr_change.as_ref()
+    }
+
+    /// Set the tracked change to the row properties, or `None` to clear.
+    pub fn set_trpr_change(&mut self, v: Option<TrackedChange>) {
+        self.trpr_change = v;
+    }
 }
 
 impl TableRowProperties {
@@ -7349,6 +7527,9 @@ impl TableRowProperties {
         if let Some(v) = p.hidden {
             append_onoff_el(doc, "w:hidden", &v, el, ns);
         }
+        if let Some(v) = &p.trpr_change {
+            tracked_change_append("w:trPrChange", v, el, doc, ns);
+        }
     }
 
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
@@ -7370,6 +7551,7 @@ impl TableRowProperties {
         let mut tbl_cell_spacing = None;
         let mut jc = None;
         let mut hidden = None;
+        let mut trpr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -7446,7 +7628,11 @@ impl TableRowProperties {
                     hidden = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // `ins`, `del`, and `trPrChange`: accepted but not modelled.
+                "trPrChange" => {
+                    trpr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // `ins` and `del`: accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -7465,6 +7651,7 @@ impl TableRowProperties {
             tbl_cell_spacing,
             jc,
             hidden,
+            trpr_change,
         })
     }
 }
@@ -11672,6 +11859,154 @@ impl Comment {
             append_block(b, &mut child, doc, ns, _prefix);
             el.append_child(child).expect("append block");
         }
+    }
+}
+
+/// The track-change markup attributes shared by the revision-marking elements
+/// (`w:id`, `w:author`, and the optional `w:date`), corresponding to the
+/// `w_CT_TrackChange` group (ISO/IEC 29500-1 18.4.145).
+///
+/// The tracked-change elements (`w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`,
+/// the `w:cellIns`/`w:cellDel`/`w:cellMerge` cell markup, and the property
+/// change elements `w:pPrChange`, `w:rPrChange`, `w:trPrChange`,
+/// `w:tblPrChange`, `w:sectPrChange`, and `w:numberingChange`) all carry
+/// these attributes; this struct models them once.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TrackChange {
+    /// `w:id` — the revision identifier (required, `w_CT_Markup`).
+    id: Option<ST_DecimalNumber>,
+    /// `w:author` — the author of the revision (required).
+    author: Option<ST_String>,
+    /// `w:date` — the date of the revision (optional, `w_ST_DateTime`).
+    date: Option<ST_String>,
+}
+
+impl TrackChange {
+    /// Create an empty track-change markup.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The revision identifier (`w:id`).
+    pub fn id(&self) -> Option<ST_DecimalNumber> {
+        self.id
+    }
+
+    /// Set the revision identifier, or `None` to clear.
+    pub fn set_id(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.id = v.map(Into::into);
+    }
+
+    /// The author of the revision (`w:author`).
+    pub fn author(&self) -> Option<&ST_String> {
+        self.author.as_ref()
+    }
+
+    /// Set the author, or `None` to clear.
+    pub fn set_author(&mut self, v: Option<impl Into<ST_String>>) {
+        self.author = v.map(Into::into);
+    }
+
+    /// The date of the revision (`w:date`), if set.
+    pub fn date(&self) -> Option<&ST_String> {
+        self.date.as_ref()
+    }
+
+    /// Set the date, or `None` to clear.
+    pub fn set_date(&mut self, v: Option<impl Into<ST_String>>) {
+        self.date = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let id = optional_w_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let author = optional_w_attr(el, expected_ns, "author").map(ST_String::new);
+        let date = optional_w_attr(el, expected_ns, "date").map(ST_String::new);
+        Ok(Self { id, author, date })
+    }
+
+    fn append(&self, el: &mut XmlElement, ns: &str) {
+        if let Some(id) = self.id {
+            el.set_attribute("w:id", Some(ns), Some(&id.to_string()))
+                .expect("w:id");
+        }
+        if let Some(author) = &self.author {
+            el.set_attribute("w:author", Some(ns), Some(author.format()))
+                .expect("w:author");
+        }
+        if let Some(date) = &self.date {
+            el.set_attribute("w:date", Some(ns), Some(date.format()))
+                .expect("w:date");
+        }
+    }
+}
+
+/// A run-level tracked change (`w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`;
+/// `w_CT_RunTrackChange`), pairing the track-change markup attributes with the
+/// run content the revision encloses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackedChange {
+    qname: &'static str,
+    markup: TrackChange,
+    content: Vec<RunContent>,
+}
+
+impl TrackedChange {
+    /// Create a tracked change with the given markup and content.
+    pub fn new(markup: TrackChange, content: Vec<RunContent>) -> Self {
+        Self {
+            qname: "w:ins",
+            markup,
+            content,
+        }
+    }
+
+    /// The schema local name of the tracked-change element (`ins`, `del`,
+    /// `moveFrom`, or `moveTo`).
+    pub fn local_name(&self) -> &'static str {
+        match self.qname {
+            "w:ins" => "ins",
+            "w:del" => "del",
+            "w:moveFrom" => "moveFrom",
+            "w:moveTo" => "moveTo",
+            _ => "ins",
+        }
+    }
+
+    /// The track-change markup attributes (`w:id`, `w:author`, `w:date`).
+    pub fn markup(&self) -> &TrackChange {
+        &self.markup
+    }
+
+    /// The track-change markup attributes, as a mutable reference.
+    pub fn markup_mut(&mut self) -> &mut TrackChange {
+        &mut self.markup
+    }
+
+    /// The run content enclosed by the revision.
+    pub fn content(&self) -> &[RunContent] {
+        &self.content
+    }
+
+    /// The run content enclosed by the revision, as a mutable slice.
+    pub fn content_mut(&mut self) -> &mut Vec<RunContent> {
+        &mut self.content
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let markup = TrackChange::build(el, expected_ns)?;
+        let content = build_run_content_list(el, expected_ns)?;
+        Ok(Self {
+            qname: tracked_change_qname(el.local_name().as_ref()),
+            markup,
+            content,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        self.markup.append(el, ns);
+        append_run_content_list(&self.content, el, doc, ns);
     }
 }
 
@@ -21698,6 +22033,7 @@ impl Paragraph {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
         let mut properties = None;
         let mut runs = Vec::new();
+        let mut tracked_changes = Vec::new();
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -21725,6 +22061,11 @@ impl Paragraph {
                     runs.push(Run::build(&child, expected_ns)?);
                     cursor = next;
                 }
+                "ins" | "del" | "moveFrom" | "moveTo" => {
+                    let next = child.next_element_sibling();
+                    tracked_changes.push(TrackedChange::build(&child, expected_ns)?);
+                    cursor = next;
+                }
                 other => {
                     return Err(unsupported(format!(
                         "run-level content <{other}> inside w:p is not supported (yet)"
@@ -21732,7 +22073,11 @@ impl Paragraph {
                 }
             }
         }
-        Ok(Self { properties, runs })
+        Ok(Self {
+            properties,
+            runs,
+            tracked_changes,
+        })
     }
 
     fn append(
@@ -21751,6 +22096,9 @@ impl Paragraph {
             let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
             Run::append(r, &mut r_el, doc, ns);
             el.append_child(r_el).expect("append w:r");
+        }
+        for tc in &p.tracked_changes {
+            tracked_change_append(tc.qname, tc, el, doc, ns);
         }
     }
 }
@@ -21929,6 +22277,19 @@ impl Run {
                     let next = child.next_element_sibling();
                     let d = drawingml::Drawing::build(&child, expected_ns)?;
                     content.push(RunContent::Drawing(d));
+                    cursor = next;
+                }
+                "ins" | "del" | "moveFrom" | "moveTo" => {
+                    let next = child.next_element_sibling();
+                    let tc = TrackedChange::build(&child, expected_ns)?;
+                    let variant = match local.as_ref() {
+                        "ins" => RunContent::Ins(tc),
+                        "del" => RunContent::Del(tc),
+                        "moveFrom" => RunContent::MoveFrom(tc),
+                        "moveTo" => RunContent::MoveTo(tc),
+                        _ => unreachable!("matched above"),
+                    };
+                    content.push(variant);
                     cursor = next;
                 }
                 other => {
@@ -22124,6 +22485,18 @@ impl Run {
                     d.append(&mut e, doc, ns);
                     el.append_child(e).expect("append w:drawing");
                 }
+                RunContent::Ins(tc) => {
+                    tracked_change_append("w:ins", tc, el, doc, ns);
+                }
+                RunContent::Del(tc) => {
+                    tracked_change_append("w:del", tc, el, doc, ns);
+                }
+                RunContent::MoveFrom(tc) => {
+                    tracked_change_append("w:moveFrom", tc, el, doc, ns);
+                }
+                RunContent::MoveTo(tc) => {
+                    tracked_change_append("w:moveTo", tc, el, doc, ns);
+                }
             }
         }
     }
@@ -22170,6 +22543,7 @@ impl RunProperties {
         let mut east_asian_layout = None;
         let mut spec_vanish = None;
         let mut o_math = None;
+        let mut rpr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -22339,6 +22713,10 @@ impl RunProperties {
                     o_math = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "rPrChange" => {
+                    rpr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 other => {
                     return Err(unsupported(format!(
                         "run property <{other}> is not supported (yet)"
@@ -22386,6 +22764,7 @@ impl RunProperties {
             east_asian_layout,
             spec_vanish,
             o_math,
+            rpr_change,
         })
     }
 
@@ -22588,6 +22967,9 @@ impl RunProperties {
         }
         if let Some(om) = &p.o_math {
             append_onoff_el(doc, "w:oMath", om, el, ns);
+        }
+        if let Some(v) = &p.rpr_change {
+            tracked_change_append("w:rPrChange", v, el, doc, ns);
         }
     }
 }
@@ -22948,6 +23330,136 @@ fn set_optional_onoff(el: &mut XmlElement, ns: &str, name: &str, value: Option<S
     if let Some(flag) = value {
         el.set_attribute(name, Some(ns), Some(flag.format()))
             .expect("attr");
+    }
+}
+
+/// Parse the run-level content children of an element (the
+/// `w_EG_ContentRunContent` / `w_EG_RunLevelElts` group) into a list of
+/// [`RunContent`]. Used by the run-level tracked-change elements (`w:ins`,
+/// `w:del`, `w:moveFrom`, `w:moveTo`).
+fn build_run_content_list(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<Vec<RunContent>, OOXMLPartError> {
+    let mut content = Vec::new();
+    let mut cursor = el.first_element_child();
+    while let Some(child) = cursor {
+        let local = child.local_name();
+        if child.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "within tracked change: <{}> is in {:?} but the document namespace is {expected_ns}",
+                local.as_ref(),
+                child.namespace_name().as_deref()
+            )));
+        }
+        match local.as_ref() {
+            "r" => {
+                let next = child.next_element_sibling();
+                let run = Run::build(&child, expected_ns)?;
+                for item in run.content {
+                    content.push(item);
+                }
+                cursor = next;
+            }
+            other => {
+                return Err(unsupported(format!(
+                    "tracked-change content <{other}> is not supported (yet)"
+                )));
+            }
+        }
+    }
+    Ok(content)
+}
+
+/// Append a list of [`RunContent`] items onto an element, wrapping them in a
+/// single `w:r` run element as required by the schema.
+fn append_run_content_list(
+    content: &[RunContent],
+    el: &mut XmlElement,
+    doc: &anyxml::tree::Document,
+    ns: &str,
+) {
+    if content.is_empty() {
+        return;
+    }
+    let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
+    for item in content {
+        match item {
+            RunContent::Text(t) => {
+                run_content_text_append("w:t", t, &mut r_el, doc, ns);
+            }
+            RunContent::Cr => {
+                emit_empty_run_element("w:cr", &mut r_el, doc, ns);
+            }
+            RunContent::DelText(t) => {
+                run_content_text_append("w:delText", t, &mut r_el, doc, ns);
+            }
+            RunContent::Br(lb) => {
+                let mut br = doc.create_element("w:br", Some(ns.into())).expect("w:br");
+                if let Some(t_type) = lb.t_type() {
+                    br.set_attribute("w:type", Some(ns), Some(t_type.as_str()))
+                        .expect("w:type");
+                }
+                if let Some(clear) = lb.clear() {
+                    br.set_attribute("w:clear", Some(ns), Some(clear.as_str()))
+                        .expect("w:clear");
+                }
+                r_el.append_child(br).expect("append w:br");
+            }
+            RunContent::Tab => {
+                emit_empty_run_element("w:tab", &mut r_el, doc, ns);
+            }
+            RunContent::NoBreakHyphen => {
+                emit_empty_run_element("w:noBreakHyphen", &mut r_el, doc, ns);
+            }
+            RunContent::SoftHyphen => {
+                emit_empty_run_element("w:softHyphen", &mut r_el, doc, ns);
+            }
+            RunContent::InstrText(t) => {
+                run_content_text_append("w:instrText", t, &mut r_el, doc, ns);
+            }
+            RunContent::DelInstrText(t) => {
+                run_content_text_append("w:delInstrText", t, &mut r_el, doc, ns);
+            }
+            RunContent::AnnotationRef => {
+                emit_empty_run_element("w:annotationRef", &mut r_el, doc, ns);
+            }
+            RunContent::LastRenderedPageBreak => {
+                emit_empty_run_element("w:lastRenderedPageBreak", &mut r_el, doc, ns);
+            }
+            other => {
+                // The remaining run-content kinds are not expected inside a
+                // tracked change in the current model; emit nothing rather than
+                // panicking, mirroring the lenient approach used elsewhere.
+                let _ = other;
+            }
+        }
+    }
+    el.append_child(r_el).expect("append w:r");
+}
+
+/// Append a run-level tracked-change element (`w:ins`, `w:del`,
+/// `w:moveFrom`, or `w:moveTo`) with its markup attributes and content.
+fn tracked_change_append(
+    qname: &str,
+    tc: &TrackedChange,
+    el: &mut XmlElement,
+    doc: &anyxml::tree::Document,
+    ns: &str,
+) {
+    let mut e = doc.create_element(qname, Some(ns.into())).expect("tracked change");
+    tc.append(&mut e, doc, ns);
+    el.append_child(e).expect("append tracked change");
+}
+
+/// Map a tracked-change element's local name to its qualified name.
+fn tracked_change_qname(local: &str) -> &'static str {
+    match local {
+        "ins" => "w:ins",
+        "del" => "w:del",
+        "moveFrom" => "w:moveFrom",
+        "moveTo" => "w:moveTo",
+        _ => "w:ins",
     }
 }
 
@@ -26121,5 +26633,64 @@ mod tests {
             Comments::from_xml(&xml2, ConformanceClass::Strict).is_err()
         });
         assert!(err, "transitional comments must not validate as strict");
+    }
+
+    fn tracked_change_test_doc(conformance: ConformanceClass) -> Document {
+        let mut doc = Document::with_conformance(conformance);
+        let mut p = Paragraph::new();
+        let mut markup = TrackChange::new();
+        markup.set_id(Some(ST_DecimalNumber::from(0)));
+        markup.set_author(Some(ST_String::new("Alice")));
+        markup.set_date(Some(ST_String::new("2024-01-01T00:00:00")));
+        p.push_tracked_change(TrackedChange::new(
+            markup,
+            vec![RunContent::Text(Text::new("inserted"))],
+        ));
+        doc.body_mut().push_paragraph(p);
+        doc
+    }
+
+    #[test]
+    fn tracked_change_round_trip_strict() {
+        let doc = tracked_change_test_doc(ConformanceClass::Strict);
+        let xml = doc.to_xml();
+        assert!(xml.contains("<w:ins"), "{xml}");
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("strict round-trip")
+        });
+        let p = &doc2.body().paragraphs()[0];
+        assert_eq!(p.tracked_changes().len(), 1);
+        let tc = &p.tracked_changes()[0];
+        assert_eq!(tc.qname, "w:ins");
+        assert_eq!(tc.markup().id(), Some(ST_DecimalNumber::from(0)));
+        assert_eq!(tc.markup().author().map(|a| a.format()), Some("Alice"));
+        assert_eq!(
+            tc.markup().date().map(|d| d.format()),
+            Some("2024-01-01T00:00:00")
+        );
+        assert_eq!(tc.content(), &[RunContent::Text(Text::new("inserted"))]);
+    }
+
+    #[test]
+    fn tracked_change_round_trip_transitional() {
+        let doc = tracked_change_test_doc(ConformanceClass::Transitional);
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional round-trip")
+        });
+        let p = &doc2.body().paragraphs()[0];
+        assert_eq!(p.tracked_changes().len(), 1);
+        let tc = &p.tracked_changes()[0];
+        assert_eq!(tc.qname, "w:ins");
+        assert_eq!(tc.markup().id(), Some(ST_DecimalNumber::from(0)));
+        assert_eq!(tc.markup().author().map(|a| a.format()), Some("Alice"));
+        assert_eq!(tc.content(), &[RunContent::Text(Text::new("inserted"))]);
     }
 }

@@ -1235,6 +1235,91 @@ impl From<ST_HdrFtr> for String {
     }
 }
 
+/// The vertical-merge annotation of a tracked cell merge
+/// (ECMA-376 18.4.9 `w_ST_AnnotationVMerge`, used by `w:cellMerge`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_AnnotationVMerge {
+    /// `cont` — the cell continues a vertical merge.
+    Cont,
+    /// `rest` — the cell is the rest of a vertical merge.
+    Rest,
+}
+
+impl ST_AnnotationVMerge {
+    /// Parse an `ST_AnnotationVMerge` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_AnnotationVMerge::*;
+        Ok(match s.trim() {
+            "cont" => Cont,
+            "rest" => Rest,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Cont => "cont",
+            Self::Rest => "rest",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_AnnotationVMerge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_AnnotationVMerge> for String {
+    fn from(v: ST_AnnotationVMerge) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// How a range markup element is displaced by custom XML
+/// (ECMA-376 18.4.55 `w_ST_DisplacedByCustomXml`, the `w:displacedByCustomXml`
+/// attribute of `w_CT_TrackChangeRange` and `w_CT_MarkupRange`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_DisplacedByCustomXml {
+    /// `next` — displaced to the next element.
+    Next,
+    /// `prev` — displaced to the previous element.
+    Prev,
+}
+
+impl ST_DisplacedByCustomXml {
+    /// Parse an `ST_DisplacedByCustomXml` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_DisplacedByCustomXml::*;
+        Ok(match s.trim() {
+            "next" => Next,
+            "prev" => Prev,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Next => "next",
+            Self::Prev => "prev",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_DisplacedByCustomXml {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_DisplacedByCustomXml> for String {
+    fn from(v: ST_DisplacedByCustomXml) -> Self {
+        v.format().to_string()
+    }
+}
+
 /// The pitch of a font in the font table (ECMA-376 18.4.6 ST_Pitch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_Pitch {
