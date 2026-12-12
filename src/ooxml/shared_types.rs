@@ -1081,6 +1081,230 @@ impl From<ST_Merge> for String {
     }
 }
 
+/// Tab-stop justification (`w_ST_TabJc`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TabJc {
+    /// `clear` — clear any tab stop at the position.
+    Clear,
+    /// `start` — a left-aligned (or first-line indent) tab.
+    Start,
+    /// `center` — a centred tab.
+    Center,
+    /// `end` — a right-aligned tab.
+    End,
+    /// `decimal` — a decimal-point-aligned tab.
+    Decimal,
+    /// `bar` — a bar tab.
+    Bar,
+    /// `num` — a numeric tab.
+    Num,
+}
+
+impl ST_TabJc {
+    /// Parse an `ST_TabJc` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TabJc::*;
+        Ok(match s.trim() {
+            "clear" => Clear,
+            "start" => Start,
+            "center" => Center,
+            "end" => End,
+            "decimal" => Decimal,
+            "bar" => Bar,
+            "num" => Num,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Start => "start",
+            Self::Center => "center",
+            Self::End => "end",
+            Self::Decimal => "decimal",
+            Self::Bar => "bar",
+            Self::Num => "num",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TabJc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TabJc> for String {
+    fn from(v: ST_TabJc) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Tab-stop leader character (`w_ST_TabTlc`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TabTlc {
+    /// `none` — no leader.
+    None,
+    /// `dot` — dots fill the space up to the tab.
+    Dot,
+    /// `hyphen` — hyphens fill the space up to the tab.
+    Hyphen,
+    /// `underscore` — underscores fill the space up to the tab.
+    Underscore,
+    /// `heavy` — heavy (thick) dots fill the space up to the tab.
+    Heavy,
+    /// `middleDot` — middle dots fill the space up to the tab.
+    MiddleDot,
+}
+
+impl ST_TabTlc {
+    /// Parse an `ST_TabTlc` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TabTlc::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "dot" => Dot,
+            "hyphen" => Hyphen,
+            "underscore" => Underscore,
+            "heavy" => Heavy,
+            "middleDot" => MiddleDot,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Dot => "dot",
+            Self::Hyphen => "hyphen",
+            Self::Underscore => "underscore",
+            Self::Heavy => "heavy",
+            Self::MiddleDot => "middleDot",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TabTlc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TabTlc> for String {
+    fn from(v: ST_TabTlc) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Text alignment of a paragraph within a text box (`w_ST_TextboxTightWrap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TextboxTightWrap {
+    /// `none` — no tight wrap.
+    None,
+    /// `allLines` — all lines wrap tightly around the text box.
+    AllLines,
+    /// `firstAndLastLine` — the first and last lines wrap tightly.
+    FirstAndLastLine,
+    /// `firstLineOnly` — only the first line wraps tightly.
+    FirstLineOnly,
+    /// `lastLineOnly` — only the last line wraps tightly.
+    LastLineOnly,
+}
+
+impl ST_TextboxTightWrap {
+    /// Parse an `ST_TextboxTightWrap` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TextboxTightWrap::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "allLines" => AllLines,
+            "firstAndLastLine" => FirstAndLastLine,
+            "firstLineOnly" => FirstLineOnly,
+            "lastLineOnly" => LastLineOnly,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::AllLines => "allLines",
+            Self::FirstAndLastLine => "firstAndLastLine",
+            Self::FirstLineOnly => "firstLineOnly",
+            Self::LastLineOnly => "lastLineOnly",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TextboxTightWrap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TextboxTightWrap> for String {
+    fn from(v: ST_TextboxTightWrap) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Text alignment of a paragraph (`w_ST_TextAlignment`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TextAlignment {
+    /// `top` — align to the top of the line.
+    Top,
+    /// `center` — centre on the line.
+    Center,
+    /// `baseline` — align to the baseline.
+    Baseline,
+    /// `bottom` — align to the bottom of the line.
+    Bottom,
+    /// `auto` — automatic alignment.
+    Auto,
+}
+
+impl ST_TextAlignment {
+    /// Parse an `ST_TextAlignment` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TextAlignment::*;
+        Ok(match s.trim() {
+            "top" => Top,
+            "center" => Center,
+            "baseline" => Baseline,
+            "bottom" => Bottom,
+            "auto" => Auto,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Center => "center",
+            Self::Baseline => "baseline",
+            Self::Bottom => "bottom",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TextAlignment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TextAlignment> for String {
+    fn from(v: ST_TextAlignment) -> Self {
+        v.format().to_string()
+    }
+}
+
 /// Text direction of a paragraph or table cell (ECMA-376 18.18.154 ST_TextDirection).
 ///
 /// The vertical variants (`tbV`, `rlV`, `lrV`) rotate the text and are
@@ -1464,6 +1688,198 @@ impl std::fmt::Display for ST_FrameScrollbar {
 
 impl From<ST_FrameScrollbar> for String {
     fn from(v: ST_FrameScrollbar) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The text wrapping around a frame (`w_ST_Wrap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_Wrap {
+    /// `auto` — automatic wrapping.
+    Auto,
+    /// `notBeside` — no wrapping beside the frame.
+    NotBeside,
+    /// `around` — text wraps around the frame.
+    Around,
+    /// `tight` — text wraps tightly around the frame.
+    Tight,
+    /// `through` — text wraps through the frame.
+    Through,
+    /// `none` — no wrapping.
+    None,
+}
+
+impl ST_Wrap {
+    /// Parse an `ST_Wrap` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Wrap::*;
+        Ok(match s.trim() {
+            "auto" => Auto,
+            "notBeside" => NotBeside,
+            "around" => Around,
+            "tight" => Tight,
+            "through" => Through,
+            "none" => None,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::NotBeside => "notBeside",
+            Self::Around => "around",
+            Self::Tight => "tight",
+            Self::Through => "through",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Wrap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Wrap> for String {
+    fn from(v: ST_Wrap) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The vertical anchor of a frame (`w_ST_VAnchor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_VAnchor {
+    /// `text` — anchor to the text.
+    Text,
+    /// `margin` — anchor to the margin.
+    Margin,
+    /// `page` — anchor to the page.
+    Page,
+}
+
+impl ST_VAnchor {
+    /// Parse an `ST_VAnchor` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_VAnchor::*;
+        Ok(match s.trim() {
+            "text" => Text,
+            "margin" => Margin,
+            "page" => Page,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Margin => "margin",
+            Self::Page => "page",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_VAnchor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_VAnchor> for String {
+    fn from(v: ST_VAnchor) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The horizontal anchor of a frame (`w_ST_HAnchor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_HAnchor {
+    /// `text` — anchor to the text.
+    Text,
+    /// `margin` — anchor to the margin.
+    Margin,
+    /// `page` — anchor to the page.
+    Page,
+}
+
+impl ST_HAnchor {
+    /// Parse an `ST_HAnchor` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_HAnchor::*;
+        Ok(match s.trim() {
+            "text" => Text,
+            "margin" => Margin,
+            "page" => Page,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Margin => "margin",
+            Self::Page => "page",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_HAnchor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_HAnchor> for String {
+    fn from(v: ST_HAnchor) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The drop-cap style of a frame (`w_ST_DropCap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_DropCap {
+    /// `none` — no drop cap.
+    None,
+    /// `drop` — a dropped capital letter.
+    Drop,
+    /// `margin` — a capital letter in the margin.
+    Margin,
+}
+
+impl ST_DropCap {
+    /// Parse an `ST_DropCap` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_DropCap::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "drop" => Drop,
+            "margin" => Margin,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Drop => "drop",
+            Self::Margin => "margin",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_DropCap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_DropCap> for String {
+    fn from(v: ST_DropCap) -> Self {
         v.format().to_string()
     }
 }
