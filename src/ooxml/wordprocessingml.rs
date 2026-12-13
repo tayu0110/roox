@@ -2818,8 +2818,11 @@ pub struct ParagraphProperties {
     div_id: Option<ST_DecimalNumber>,
     /// `w:cnfStyle` — conditional-formatting style flags.
     cnf_style: Option<CnfStyle>,
+    /// `w:rPr` — the run properties for the paragraph mark
+    /// (`w_CT_ParaRPr`: track changes + `w_EG_RPrBase` + `w:rPrChange`).
+    r_pr: Option<RunProperties>,
     /// `w:pPrChange` — the tracked change to the paragraph properties.
-    ppr_change: Option<TrackedChange>,
+    ppr_change: Option<PropertyChange>,
 }
 
 impl ParagraphProperties {
@@ -2959,12 +2962,12 @@ impl ParagraphProperties {
     }
 
     /// The tracked change to the paragraph properties (`w:pPrChange`), if set.
-    pub fn ppr_change(&self) -> Option<&TrackedChange> {
+    pub fn ppr_change(&self) -> Option<&PropertyChange> {
         self.ppr_change.as_ref()
     }
 
     /// Set the tracked change to the paragraph properties, or `None` to clear.
-    pub fn set_ppr_change(&mut self, v: Option<TrackedChange>) {
+    pub fn set_ppr_change(&mut self, v: Option<PropertyChange>) {
         self.ppr_change = v;
     }
 
@@ -3167,6 +3170,16 @@ impl ParagraphProperties {
     pub fn set_cnf_style(&mut self, v: Option<CnfStyle>) {
         self.cnf_style = v;
     }
+
+    /// The run properties for the paragraph mark (`w:rPr`), if set.
+    pub fn r_pr(&self) -> Option<&RunProperties> {
+        self.r_pr.as_ref()
+    }
+
+    /// Set the paragraph-mark run properties, or `None` to clear.
+    pub fn set_r_pr(&mut self, v: Option<RunProperties>) {
+        self.r_pr = v;
+    }
 }
 
 impl ParagraphProperties {
@@ -3212,6 +3225,7 @@ impl ParagraphProperties {
         let mut outline_lvl = None;
         let mut div_id = None;
         let mut cnf_style = None;
+        let mut r_pr = None;
         let mut ppr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
@@ -3371,10 +3385,14 @@ impl ParagraphProperties {
                     cursor = child.next_element_sibling();
                 }
                 "pPrChange" => {
-                    ppr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    ppr_change = Some(PropertyChange::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                "rPr" | "sectPr" => {
+                "rPr" => {
+                    r_pr = Some(RunProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "sectPr" => {
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -3418,6 +3436,7 @@ impl ParagraphProperties {
             outline_lvl,
             div_id,
             cnf_style,
+            r_pr,
             ppr_change,
         })
     }
@@ -3486,9 +3505,6 @@ impl ParagraphProperties {
             e.set_attribute("w:val", Some(ns), Some(&val))
                 .expect("w:outlineLvl val");
             el.append_child(e).expect("append w:outlineLvl");
-        }
-        if let Some(v) = &p.ppr_change {
-            tracked_change_append("w:pPrChange", v, el, doc, ns);
         }
         if let Some(v) = &p.frame_pr {
             let mut e = doc.create_element("w:framePr", Some(ns.into())).expect("w:framePr");
@@ -3580,6 +3596,16 @@ impl ParagraphProperties {
             let mut e = doc.create_element("w:cnfStyle", Some(ns.into())).expect("w:cnfStyle");
             CnfStyle::append(v, &mut e, ns);
             el.append_child(e).expect("append w:cnfStyle");
+        }
+        if let Some(v) = &p.r_pr {
+            let mut e = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:rPr");
+        }
+        if let Some(v) = &p.ppr_change {
+            let mut e = doc.create_element("w:pPrChange", Some(ns.into())).expect("w:pPrChange");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:pPrChange");
         }
     }
 }
@@ -13281,6 +13307,89 @@ impl TrackedChange {
     fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
         self.markup.append(el, ns);
         append_run_content_list(&self.content, el, doc, ns);
+    }
+}
+
+/// A tracked change to a property element (`w:pPrChange`, `w:rPrChange`, etc.),
+/// storing the track-change markup and the original property value.
+///
+/// Property-change revisions record what the property looked like before a
+/// revision. The nested element (`w:pPr`, `w:rPr`, etc.) is required by the
+/// schema, unlike [`TrackedChange`] where the run content may be empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropertyChange {
+    qname: &'static str,
+    markup: TrackChange,
+    original: Option<Box<[u8]>>,
+}
+
+impl PropertyChange {
+    /// Create a property-change revision for the given element name.
+    ///
+    /// The `qname` should be the fully-qualified element name (e.g., `"w:pPrChange"`).
+    pub fn new(qname: &'static str, markup: TrackChange) -> Self {
+        Self {
+            qname,
+            markup,
+            original: None,
+        }
+    }
+
+    /// The schema local name of the property-change element (`pPrChange`, `rPrChange`, etc.).
+    pub fn local_name(&self) -> &'static str {
+        match self.qname {
+            "w:pPrChange" => "pPrChange",
+            "w:rPrChange" => "rPrChange",
+            "w:paraRPrChange" => "paraRPrChange",
+            "w:trPrChange" => "trPrChange",
+            "w:tblPrChange" => "tblPrChange",
+            "w:sectPrChange" => "sectPrChange",
+            _ => "unknown",
+        }
+    }
+
+    /// The track-change markup attributes (`w:id`, `w:author`, `w:date`).
+    pub fn markup(&self) -> &TrackChange {
+        &self.markup
+    }
+
+    /// The track-change markup attributes, as a mutable reference.
+    pub fn markup_mut(&mut self) -> &mut TrackChange {
+        &mut self.markup
+    }
+
+    /// The original property value, if present.
+    pub fn original(&self) -> Option<&[u8]> {
+        self.original.as_deref()
+    }
+
+    /// Set the original property value.
+    pub fn set_original(&mut self, value: Option<Box<[u8]>>) {
+        self.original = value;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let markup = TrackChange::build(el, expected_ns)?;
+        let qname = format!("w:{}", el.local_name()).leak() as &'static str;
+        Ok(Self {
+            qname,
+            markup,
+            original: None,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        self.markup.append(el, ns);
+        // Property-change revisions require a nested element containing the original value.
+        // For now, emit an empty nested element to satisfy the schema requirement.
+        // TODO: Store and emit the actual original property value.
+        let nested = doc
+            .create_element(
+                format!("w:{}", self.local_name()).replace("Change", "").as_str(),
+                Some(ns.into()),
+            )
+            .expect("property-change nested element");
+        el.append_child(nested).expect("append nested element");
     }
 }
 
@@ -28062,6 +28171,21 @@ mod tests {
         cnf.set_last_column(Some(ST_OnOff::from(false)));
         props.set_cnf_style(Some(cnf));
 
+        // Set the paragraph-mark run properties (`w:pPr/w:rPr`).
+        let mut r_pr = RunProperties::new();
+        r_pr.set_bold(Some(true));
+        r_pr.set_color(Some(ST_HexColor::parse("FF0000").unwrap()));
+        r_pr.set_sz(Some(ST_HpsMeasure::hps(24)));
+        props.set_r_pr(Some(r_pr));
+
+        // Set the tracked change to the paragraph properties (`w:pPrChange`).
+        let mut markup = TrackChange::new();
+        markup.set_id(Some(ST_DecimalNumber::from(7)));
+        markup.set_author(Some(ST_String::new("Alice")));
+        let mut pc = PropertyChange::new("w:pPrChange", markup);
+        pc.markup_mut().set_date(Some(ST_String::new("2026-12-13T00:00:00Z")));
+        props.set_ppr_change(Some(pc));
+
         p.set_properties(Some(props));
         doc.body_mut().push_paragraph(p);
 
@@ -28108,5 +28232,25 @@ mod tests {
         let cnf2 = props2.cnf_style().expect("cnfStyle");
         assert_eq!(cnf2.first_row(), Some(ST_OnOff::from(true)));
         assert_eq!(cnf2.last_column(), Some(ST_OnOff::from(false)));
+
+        // `w:pPr/w:rPr` (paragraph-mark run properties) round-trips.
+        let r_pr2 = props2.r_pr().expect("pPr rPr");
+        assert_eq!(r_pr2.bold(), Some(true));
+        assert_eq!(
+            r_pr2.color(),
+            Some(&ST_HexColor::parse("FF0000").unwrap())
+        );
+        assert_eq!(r_pr2.sz(), Some(&ST_HpsMeasure::hps(24)));
+
+        // `w:pPrChange` round-trips and is emitted last in `w:pPr`.
+        let ppr_change = props2.ppr_change().expect("pPrChange");
+        assert_eq!(ppr_change.markup().id(), Some(ST_DecimalNumber::from(7)));
+        assert_eq!(
+            ppr_change.markup().author(),
+            Some(&ST_String::new("Alice"))
+        );
+        let ppr_idx = xml.find("<w:pPrChange").expect("w:pPrChange");
+        let rpr_idx = xml.find("<w:rPr").expect("w:rPr");
+        assert!(rpr_idx < ppr_idx, "w:rPr must precede w:pPrChange: {xml}");
     }
 }
