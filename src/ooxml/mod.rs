@@ -23,6 +23,7 @@ pub mod part_name;
 pub mod resources;
 pub mod schema;
 pub mod shared_types;
+pub mod spreadsheetml;
 pub mod wordprocessingml;
 
 pub use drawingml::Drawing;
