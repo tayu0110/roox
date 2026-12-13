@@ -13320,7 +13320,7 @@ impl TrackedChange {
 pub struct PropertyChange {
     qname: &'static str,
     markup: TrackChange,
-    original: Option<Box<[u8]>>,
+    original_ppr: Option<Box<ParagraphProperties>>,
 }
 
 impl PropertyChange {
@@ -13331,7 +13331,7 @@ impl PropertyChange {
         Self {
             qname,
             markup,
-            original: None,
+            original_ppr: None,
         }
     }
 
@@ -13358,38 +13358,62 @@ impl PropertyChange {
         &mut self.markup
     }
 
-    /// The original property value, if present.
-    pub fn original(&self) -> Option<&[u8]> {
-        self.original.as_deref()
+    /// The original paragraph properties, if present.
+    ///
+    /// For `w:pPrChange`, this stores the original `w:pPr` content before the revision.
+    /// Returns `None` for other property-change types (currently only `w:pPrChange` is supported).
+    pub fn original_ppr(&self) -> Option<&ParagraphProperties> {
+        self.original_ppr.as_deref()
     }
 
-    /// Set the original property value.
-    pub fn set_original(&mut self, value: Option<Box<[u8]>>) {
-        self.original = value;
+    /// Set the original paragraph properties.
+    ///
+    /// For `w:pPrChange`, this stores the original `w:pPr` content before the revision.
+    /// Currently only `w:pPrChange` uses this field; other property-change types ignore it.
+    pub fn set_original_ppr(&mut self, v: Option<ParagraphProperties>) {
+        self.original_ppr = v.map(Box::new);
     }
 
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
         let markup = TrackChange::build(el, expected_ns)?;
         let qname = format!("w:{}", el.local_name()).leak() as &'static str;
+        
+        // Parse the nested property element (w:pPr, w:rPr, etc.)
+        let original_ppr = if el.local_name().as_ref() == "pPrChange" {
+            // For w:pPrChange, parse the nested w:pPr element
+            if let Some(p_pr_el) = el.first_element_child() {
+                if p_pr_el.local_name().as_ref() == "pPr" {
+                    Some(Box::new(ParagraphProperties::build(&p_pr_el, expected_ns)?))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            // Other property-change types not yet supported
+            None
+        };
+        
         Ok(Self {
             qname,
             markup,
-            original: None,
+            original_ppr,
         })
     }
 
     fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
         self.markup.append(el, ns);
-        // Property-change revisions require a nested element containing the original value.
-        // For now, emit an empty nested element to satisfy the schema requirement.
-        // TODO: Store and emit the actual original property value.
-        let nested = doc
-            .create_element(
-                format!("w:{}", self.local_name()).replace("Change", "").as_str(),
-                Some(ns.into()),
-            )
-            .expect("property-change nested element");
-        el.append_child(nested).expect("append nested element");
+        
+        // Emit the nested property element with the original value
+        if let Some(ref original_ppr) = self.original_ppr {
+            let nested_name = format!("w:{}", self.local_name()).replace("Change", "");
+            let mut nested = doc
+                .create_element(nested_name.as_str(), Some(ns.into()))
+                .expect("property-change nested element");
+            ParagraphProperties::append(original_ppr, &mut nested, doc, ns);
+            el.append_child(nested).expect("append nested element");
+        }
     }
 }
 
@@ -28184,6 +28208,13 @@ mod tests {
         markup.set_author(Some(ST_String::new("Alice")));
         let mut pc = PropertyChange::new("w:pPrChange", markup);
         pc.markup_mut().set_date(Some(ST_String::new("2026-12-13T00:00:00Z")));
+        
+        // Set the original paragraph properties that were changed
+        let mut original_ppr = ParagraphProperties::new();
+        original_ppr.set_alignment(Some(ST_Jc::Start));
+        original_ppr.set_widow_control(Some(ST_OnOff::from(true)));
+        pc.set_original_ppr(Some(original_ppr));
+        
         props.set_ppr_change(Some(pc));
 
         p.set_properties(Some(props));
