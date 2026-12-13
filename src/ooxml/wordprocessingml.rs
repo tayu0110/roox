@@ -2764,7 +2764,7 @@ pub struct ParagraphProperties {
     /// `w:widowControl` — control widows/orphans (default on).
     widow_control: Option<ST_OnOff>,
     /// `w:numPr` — paragraph-numbering properties.
-    num_pr: Option<Numbering>,
+    num_pr: Option<NumPr>,
     /// `w:suppressLineNumbers` — do not show this paragraph in line-numbering.
     suppress_line_numbers: Option<ST_OnOff>,
     /// `w:pBdr` — paragraph borders.
@@ -2816,8 +2816,8 @@ pub struct ParagraphProperties {
     outline_lvl: Option<ST_DecimalNumber>,
     /// `w:divId` — division ID.
     div_id: Option<ST_DecimalNumber>,
-    /// `w:cnfStyle` — conditional-formatting style.
-    cnf_style: Option<ST_String>,
+    /// `w:cnfStyle` — conditional-formatting style flags.
+    cnf_style: Option<CnfStyle>,
     /// `w:pPrChange` — the tracked change to the paragraph properties.
     ppr_change: Option<TrackedChange>,
 }
@@ -2979,12 +2979,12 @@ impl ParagraphProperties {
     }
 
     /// Paragraph-numbering properties (`w:numPr`), if set.
-    pub fn num_pr(&self) -> Option<&Numbering> {
+    pub fn num_pr(&self) -> Option<&NumPr> {
         self.num_pr.as_ref()
     }
 
     /// Set paragraph-numbering properties, or `None` to clear.
-    pub fn set_num_pr(&mut self, v: Option<Numbering>) {
+    pub fn set_num_pr(&mut self, v: Option<NumPr>) {
         self.num_pr = v;
     }
 
@@ -3158,13 +3158,13 @@ impl ParagraphProperties {
         self.div_id = v;
     }
 
-    /// Conditional-formatting style (`w:cnfStyle`), if set.
-    pub fn cnf_style(&self) -> Option<&ST_String> {
+    /// Conditional-formatting style flags (`w:cnfStyle`), if set.
+    pub fn cnf_style(&self) -> Option<&CnfStyle> {
         self.cnf_style.as_ref()
     }
 
-    /// Set conditional-formatting style, or `None` to clear.
-    pub fn set_cnf_style(&mut self, v: Option<ST_String>) {
+    /// Set the conditional-formatting style flags, or `None` to clear.
+    pub fn set_cnf_style(&mut self, v: Option<CnfStyle>) {
         self.cnf_style = v;
     }
 }
@@ -3251,7 +3251,7 @@ impl ParagraphProperties {
                     cursor = child.next_element_sibling();
                 }
                 "numPr" => {
-                    num_pr = Some(Numbering::build(&child, ConformanceClass::Strict)?);
+                    num_pr = Some(NumPr::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "suppressLineNumbers" => {
@@ -3367,9 +3367,7 @@ impl ParagraphProperties {
                     cursor = child.next_element_sibling();
                 }
                 "cnfStyle" => {
-                    let v = read(&child, expected_ns, "val")
-                        .ok_or_else(|| unsupported("w:cnfStyle requires w:val"))?;
-                    cnf_style = Some(ST_String::new(v));
+                    cnf_style = Some(CnfStyle::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "pPrChange" => {
@@ -3497,8 +3495,10 @@ impl ParagraphProperties {
             FrameProperties::append(v, &mut e, ns);
             el.append_child(e).expect("append w:framePr");
         }
-        if let Some(_v) = &p.num_pr {
-            // TODO: Implement w:numPr serialization
+        if let Some(v) = &p.num_pr {
+            let mut e = doc.create_element("w:numPr", Some(ns.into())).expect("w:numPr");
+            NumPr::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:numPr");
         }
         if let Some(v) = &p.p_bdr {
             let mut e = doc.create_element("w:pBdr", Some(ns.into())).expect("w:pBdr");
@@ -3578,9 +3578,7 @@ impl ParagraphProperties {
         }
         if let Some(v) = &p.cnf_style {
             let mut e = doc.create_element("w:cnfStyle", Some(ns.into())).expect("w:cnfStyle");
-            let val = v.format();
-            e.set_attribute("w:val", Some(ns), Some(val))
-                .expect("w:cnfStyle val");
+            CnfStyle::append(v, &mut e, ns);
             el.append_child(e).expect("append w:cnfStyle");
         }
     }
@@ -5313,6 +5311,134 @@ impl FrameProperties {
             y_align,
             h_rule,
             anchor_lock,
+        })
+    }
+}
+
+/// Paragraph numbering properties (`w_CT_NumPr`, used by `w:numPr`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NumPr {
+    /// `w:ilvl` — the numbering level within the numbering definition.
+    ilvl: Option<ST_DecimalNumber>,
+    /// `w:numId` — the identifier of the numbering definition.
+    num_id: Option<ST_DecimalNumber>,
+    /// `w:ins` — the tracked insertion of the numbering properties.
+    ins: Option<TrackedChange>,
+}
+
+impl NumPr {
+    /// Create an empty numbering-properties set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The numbering level (`w:ilvl`), if set.
+    pub fn ilvl(&self) -> Option<ST_DecimalNumber> {
+        self.ilvl
+    }
+
+    /// The numbering-definition identifier (`w:numId`), if set.
+    pub fn num_id(&self) -> Option<ST_DecimalNumber> {
+        self.num_id
+    }
+
+    /// The tracked insertion of the numbering properties (`w:ins`), if set.
+    pub fn ins(&self) -> Option<&TrackedChange> {
+        self.ins.as_ref()
+    }
+
+    /// Set the numbering level, or `None` to clear.
+    pub fn set_ilvl(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ilvl = v;
+    }
+
+    /// Set the numbering-definition identifier, or `None` to clear.
+    pub fn set_num_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.num_id = v;
+    }
+
+    /// Set the tracked insertion, or `None` to clear.
+    pub fn set_ins(&mut self, v: Option<TrackedChange>) {
+        self.ins = v;
+    }
+}
+
+impl NumPr {
+    fn append(n: &NumPr, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = n.ilvl {
+            let mut e = doc.create_element("w:ilvl", Some(ns.into())).expect("w:ilvl");
+            let val = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:ilvl val");
+            el.append_child(e).expect("append w:ilvl");
+        }
+        if let Some(v) = n.num_id {
+            let mut e = doc.create_element("w:numId", Some(ns.into())).expect("w:numId");
+            let val = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:numId val");
+            el.append_child(e).expect("append w:numId");
+        }
+        if let Some(v) = &n.ins {
+            tracked_change_append("w:ins", v, el, doc, ns);
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "numPr" {
+            return Err(unsupported(format!(
+                "expected w:numPr but got <{}>",
+                el.local_name()
+            )));
+        }
+        fn val_attr(el: &XmlElement, ns: &str, name: &str) -> Option<String> {
+            el.attributes()
+                .find(|a| {
+                    a.local_name().as_ref() == name && a.namespace_name().as_deref() == Some(ns)
+                })
+                .map(|a| a.value())
+        }
+        let mut ilvl = None;
+        let mut num_id = None;
+        let mut ins = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:numPr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    child.local_name(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match child.local_name().as_ref() {
+                "ilvl" => {
+                    let v = val_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:ilvl requires w:val"))?;
+                    ilvl = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numId" => {
+                    let v = val_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:numId requires w:val"))?;
+                    num_id = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "ins" => {
+                    ins = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                _ => {
+                    return Err(unsupported(format!(
+                        "within <w:numPr>: <{}> is not supported (yet)",
+                        child.local_name()
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            ilvl,
+            num_id,
+            ins,
         })
     }
 }
@@ -27925,9 +28051,16 @@ mod tests {
         props.set_text_alignment(Some(ST_TextAlignment::parse("center").unwrap()));
         props.set_textbox_tight_wrap(Some(ST_TextboxTightWrap::parse("allLines").unwrap()));
 
-        // Set divId
+        // Set divId, numPr and cnfStyle
         props.set_div_id(Some(ST_DecimalNumber::from(42)));
-        // Note: cnfStyle is complex (multiple attributes), skipping for now
+        let mut num_pr = NumPr::new();
+        num_pr.set_ilvl(Some(ST_DecimalNumber::from(0)));
+        num_pr.set_num_id(Some(ST_DecimalNumber::from(3)));
+        props.set_num_pr(Some(num_pr));
+        let mut cnf = CnfStyle::new();
+        cnf.set_first_row(Some(ST_OnOff::from(true)));
+        cnf.set_last_column(Some(ST_OnOff::from(false)));
+        props.set_cnf_style(Some(cnf));
 
         p.set_properties(Some(props));
         doc.body_mut().push_paragraph(p);
@@ -27941,6 +28074,8 @@ mod tests {
         assert!(xml.contains("<w:textAlignment"), "{xml}");
         assert!(xml.contains("<w:textboxTightWrap"), "{xml}");
         assert!(xml.contains("<w:divId"), "{xml}");
+        assert!(xml.contains("<w:numPr"), "{xml}");
+        assert!(xml.contains("<w:cnfStyle"), "{xml}");
 
         let xml2 = xml.clone();
         let doc2 = super::super::with_large_stack(move || {
@@ -27966,6 +28101,12 @@ mod tests {
         assert!(props2.text_direction().is_some());
         assert!(props2.text_alignment().is_some());
         assert!(props2.textbox_tight_wrap().is_some());
-        assert!(props2.div_id().is_some());
+        assert_eq!(props2.div_id(), Some(ST_DecimalNumber::from(42)));
+        let num_pr2 = props2.num_pr().expect("numPr");
+        assert_eq!(num_pr2.ilvl(), Some(ST_DecimalNumber::from(0)));
+        assert_eq!(num_pr2.num_id(), Some(ST_DecimalNumber::from(3)));
+        let cnf2 = props2.cnf_style().expect("cnfStyle");
+        assert_eq!(cnf2.first_row(), Some(ST_OnOff::from(true)));
+        assert_eq!(cnf2.last_column(), Some(ST_OnOff::from(false)));
     }
 }
