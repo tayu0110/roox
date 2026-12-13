@@ -133,6 +133,26 @@ pub fn parse_schema(
     Ok(schema)
 }
 
+thread_local! {
+    static SCHEMA_CACHE: std::cell::RefCell<std::collections::HashMap<(PartName, ConformanceClass), RelaxNGSchema>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn cached_schema(
+    name: PartName,
+    conformance: ConformanceClass,
+) -> Result<RelaxNGSchema, OOXMLPartError> {
+    SCHEMA_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(schema) = cache.get(&(name, conformance)) {
+            return Ok(schema.clone());
+        }
+        let schema = super::with_large_stack(|| parse_schema(name, conformance))?;
+        cache.insert((name, conformance), schema.clone());
+        Ok(schema)
+    })
+}
+
 /// Parse an XML part into a document tree.
 fn parse_part<R: Read>(mut reader: R) -> Result<Element, OOXMLPartError> {
     let mut buf = Vec::new();
@@ -155,6 +175,12 @@ fn parse_part<R: Read>(mut reader: R) -> Result<Element, OOXMLPartError> {
 }
 
 /// Validate an XML string against the part schema. Returns the parsed document.
+///
+/// The RELAX NG validator recurses deeply when building and validating the
+/// transitional WordprocessingML grammars, so validation runs on a dedicated
+/// thread with an enlarged stack. The
+/// compiled schema is cached so the deep grammar build happens at most once
+/// per part and conformance class.
 pub fn validate_xml(
     name: PartName,
     conformance: ConformanceClass,
@@ -162,7 +188,7 @@ pub fn validate_xml(
 ) -> Result<Element, OOXMLPartError> {
     let root = parse_part(std::io::Cursor::new(src.as_bytes()))?;
     let mut handler = RncSchemaHandler::default();
-    let mut schema = parse_schema(name, conformance)?;
+    let mut schema = cached_schema(name, conformance)?;
     schema
         .validate(&root, &mut handler)
         .map_err(OOXMLPartError::XMLError)?;

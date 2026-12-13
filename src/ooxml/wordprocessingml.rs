@@ -72,20 +72,31 @@
 //! - ISO/IEC 29500-1:2021, Clause 22 (WordprocessingML)
 //! - ISO/IEC 29500-4:2021
 
+// The simple types retain their specification names (ECMA-376 `ST_*`) rather
+// than the conventional upper-camel-case Rust type names.
+#![allow(non_camel_case_types)]
+
 use anyxml::sax::XMLReader;
 use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
-    ST_Border, ST_ChapterSep, ST_CombineBrackets, ST_DecimalNumber, ST_DocGrid, ST_Em,
-    ST_HeightRule, ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
-    ST_LineNumberRestart, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat,
-    ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
-    ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
-    ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType, ST_TextDirection,
-    ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UnsignedDecimalNumber,
-    ST_VerticalAlignRun, ST_VerticalJc,
+    ST_Border, ST_CaptionPos, ST_ChapterSep, ST_CharacterSpacing, ST_CombineBrackets,
+    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_DropCap, ST_Em, ST_FrameLayout,
+    ST_FrameScrollbar, ST_FtnEdn, ST_FontFamily, ST_Guid, ST_HAnchor, ST_HdrFtr, ST_HeightRule,
+    ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix,
+    ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber, ST_MailMergeDataType,
+    ST_MailMergeDest, ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
+    ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
+    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
+    ST_Panose, ST_Pitch, ST_PixelsMeasure, ST_Proof, ST_RelationshipId, ST_SectionMark, ST_Shd,
+    ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleSort,
+    ST_StyleType, ST_TabJc, ST_TabTlc, ST_TargetScreenSz, ST_TblLayoutType,
+    ST_TblStyleOverrideType, ST_TblWidthType, ST_TextAlignment, ST_TextDirection, ST_TextEffect,
+    ST_TextScale, ST_TextboxTightWrap, ST_Theme, ST_TwipsMeasure, ST_Underline,
+    ST_UnsignedDecimalNumber, ST_VAnchor, ST_VerticalAlignRun, ST_VerticalJc, ST_View,
+    ST_WmlColorSchemeIndex, ST_Wrap, ST_XAlign, ST_YAlign, ST_Zoom,
 };
 use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, drawingml, validate_xml};
 
@@ -207,6 +218,18 @@ pub enum RunContent {
     ContinuationSeparator,
     /// A last-rendered page break marker (`w:lastRenderedPageBreak`).
     LastRenderedPageBreak,
+    /// A tracked insertion (`w:ins`): a run-level revision that marks the
+    /// enclosed run content as inserted by the given author.
+    Ins(TrackedChange),
+    /// A tracked deletion (`w:del`): a run-level revision that marks the
+    /// enclosed run content as deleted by the given author.
+    Del(TrackedChange),
+    /// A tracked move origin (`w:moveFrom`): a run-level revision that marks
+    /// the enclosed run content as moved from another location.
+    MoveFrom(TrackedChange),
+    /// A tracked move destination (`w:moveTo`): a run-level revision that
+    /// marks the enclosed run content as moved to this location.
+    MoveTo(TrackedChange),
 }
 
 /// A text item (`w:t` element).
@@ -1981,6 +2004,8 @@ pub struct RunProperties {
     spec_vanish: Option<ST_OnOff>,
     /// OMML run (`w:oMath`).
     o_math: Option<ST_OnOff>,
+    /// `w:rPrChange` — the tracked change to the run properties.
+    rpr_change: Option<TrackedChange>,
 }
 
 impl RunProperties {
@@ -2381,6 +2406,16 @@ impl RunProperties {
     pub fn set_o_math(&mut self, v: Option<impl Into<ST_OnOff>>) {
         self.o_math = v.map(Into::into);
     }
+
+    /// The tracked change to the run properties (`w:rPrChange`), if set.
+    pub fn rpr_change(&self) -> Option<&TrackedChange> {
+        self.rpr_change.as_ref()
+    }
+
+    /// Set the tracked change to the run properties, or `None` to clear.
+    pub fn set_rpr_change(&mut self, v: Option<TrackedChange>) {
+        self.rpr_change = v;
+    }
 }
 
 /// Spacing around a paragraph (`w:spacing` element, `w_CT_Spacing`).
@@ -2724,14 +2759,40 @@ pub struct ParagraphProperties {
     keep_lines: Option<ST_OnOff>,
     /// `w:pageBreakBefore` — break the page before this paragraph.
     page_break_before: Option<ST_OnOff>,
+    /// `w:framePr` — text-frame positioning properties.
+    frame_pr: Option<FrameProperties>,
     /// `w:widowControl` — control widows/orphans (default on).
     widow_control: Option<ST_OnOff>,
+    /// `w:numPr` — paragraph-numbering properties.
+    num_pr: Option<NumPr>,
     /// `w:suppressLineNumbers` — do not show this paragraph in line-numbering.
     suppress_line_numbers: Option<ST_OnOff>,
-    /// `w:bidi` — paragraph flows right-to-left (Arabic/Hebrew).
-    bidi: Option<ST_OnOff>,
+    /// `w:pBdr` — paragraph borders.
+    p_bdr: Option<ParagraphBorders>,
+    /// `w:shd` — paragraph shading.
+    shd: Option<Shading>,
+    /// `w:tabs` — custom tab stops.
+    tabs: Option<Tabs>,
+    /// `w:suppressAutoHyphens` — suppress automatic hyphenation.
+    suppress_auto_hyphens: Option<ST_OnOff>,
+    /// `w:kinsoku` — East-Asian line-breaking control.
+    kinsoku: Option<ST_OnOff>,
     /// `w:wordWrap` — allow word-wrap (default on).
     word_wrap: Option<ST_OnOff>,
+    /// `w:overflowPunct` — allow punctuation to overflow.
+    overflow_punct: Option<ST_OnOff>,
+    /// `w:topLinePunct` — top-line punctuation control.
+    top_line_punct: Option<ST_OnOff>,
+    /// `w:autoSpaceDE` — automatic spacing for East-Asian.
+    auto_space_de: Option<ST_OnOff>,
+    /// `w:autoSpaceDN` — automatic spacing for digits/numbers.
+    auto_space_dn: Option<ST_OnOff>,
+    /// `w:bidi` — paragraph flows right-to-left (Arabic/Hebrew).
+    bidi: Option<ST_OnOff>,
+    /// `w:adjustRightInd` — adjust the right indent.
+    adjust_right_ind: Option<ST_OnOff>,
+    /// `w:snapToGrid` — snap to the document grid.
+    snap_to_grid: Option<ST_OnOff>,
     /// `w:spacing` — vertical spacing around the paragraph and line height.
     spacing: Option<Spacing>,
     /// `w:ind` — indentation of the paragraph.
@@ -2739,10 +2800,29 @@ pub struct ParagraphProperties {
     /// `w:contextualSpacing` — suppress space before first/after last lines
     /// of a block of paragraphs.
     contextual_spacing: Option<ST_OnOff>,
+    /// `w:mirrorIndents` — mirror the indentation.
+    mirror_indents: Option<ST_OnOff>,
+    /// `w:suppressOverlap` — suppress frame overlap.
+    suppress_overlap: Option<ST_OnOff>,
     /// `w:jc` — alignment (justify).
     jc: Option<ST_Jc>,
+    /// `w:textDirection` — paragraph text direction.
+    text_direction: Option<ST_TextDirection>,
+    /// `w:textAlignment` — paragraph text alignment.
+    text_alignment: Option<ST_TextAlignment>,
+    /// `w:textboxTightWrap` — text-box tight wrapping.
+    textbox_tight_wrap: Option<ST_TextboxTightWrap>,
     /// `w:outlineLvl` — outline level for navigation panes.
     outline_lvl: Option<ST_DecimalNumber>,
+    /// `w:divId` — division ID.
+    div_id: Option<ST_DecimalNumber>,
+    /// `w:cnfStyle` — conditional-formatting style flags.
+    cnf_style: Option<CnfStyle>,
+    /// `w:rPr` — the run properties for the paragraph mark
+    /// (`w_CT_ParaRPr`: track changes + `w_EG_RPrBase` + `w:rPrChange`).
+    r_pr: Option<RunProperties>,
+    /// `w:pPrChange` — the tracked change to the paragraph properties.
+    ppr_change: Option<PropertyChange>,
 }
 
 impl ParagraphProperties {
@@ -2880,6 +2960,226 @@ impl ParagraphProperties {
     pub fn set_outline_lvl(&mut self, v: Option<ST_DecimalNumber>) {
         self.outline_lvl = v;
     }
+
+    /// The tracked change to the paragraph properties (`w:pPrChange`), if set.
+    pub fn ppr_change(&self) -> Option<&PropertyChange> {
+        self.ppr_change.as_ref()
+    }
+
+    /// Set the tracked change to the paragraph properties, or `None` to clear.
+    pub fn set_ppr_change(&mut self, v: Option<PropertyChange>) {
+        self.ppr_change = v;
+    }
+
+    /// Text-frame positioning properties (`w:framePr`), if set.
+    pub fn frame_pr(&self) -> Option<&FrameProperties> {
+        self.frame_pr.as_ref()
+    }
+
+    /// Set text-frame positioning properties, or `None` to clear.
+    pub fn set_frame_pr(&mut self, v: Option<FrameProperties>) {
+        self.frame_pr = v;
+    }
+
+    /// Paragraph-numbering properties (`w:numPr`), if set.
+    pub fn num_pr(&self) -> Option<&NumPr> {
+        self.num_pr.as_ref()
+    }
+
+    /// Set paragraph-numbering properties, or `None` to clear.
+    pub fn set_num_pr(&mut self, v: Option<NumPr>) {
+        self.num_pr = v;
+    }
+
+    /// Paragraph borders (`w:pBdr`), if set.
+    pub fn p_bdr(&self) -> Option<&ParagraphBorders> {
+        self.p_bdr.as_ref()
+    }
+
+    /// Set paragraph borders, or `None` to clear.
+    pub fn set_p_bdr(&mut self, v: Option<ParagraphBorders>) {
+        self.p_bdr = v;
+    }
+
+    /// Paragraph shading (`w:shd`), if set.
+    pub fn shd(&self) -> Option<&Shading> {
+        self.shd.as_ref()
+    }
+
+    /// Set paragraph shading, or `None` to clear.
+    pub fn set_shd(&mut self, v: Option<Shading>) {
+        self.shd = v;
+    }
+
+    /// Custom tab stops (`w:tabs`), if set.
+    pub fn tabs(&self) -> Option<&Tabs> {
+        self.tabs.as_ref()
+    }
+
+    /// Set custom tab stops, or `None` to clear.
+    pub fn set_tabs(&mut self, v: Option<Tabs>) {
+        self.tabs = v;
+    }
+
+    /// Suppress automatic hyphenation (`w:suppressAutoHyphens`), if set.
+    pub fn suppress_auto_hyphens(&self) -> Option<bool> {
+        self.suppress_auto_hyphens.map(|v| v.as_bool())
+    }
+
+    /// Set suppress-automatic-hyphenation, or `None` to clear.
+    pub fn set_suppress_auto_hyphens(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_auto_hyphens = v.map(Into::into);
+    }
+
+    /// East-Asian line-breaking control (`w:kinsoku`), if set.
+    pub fn kinsoku(&self) -> Option<bool> {
+        self.kinsoku.map(|v| v.as_bool())
+    }
+
+    /// Set kinsoku, or `None` to clear.
+    pub fn set_kinsoku(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.kinsoku = v.map(Into::into);
+    }
+
+    /// Allow punctuation to overflow (`w:overflowPunct`), if set.
+    pub fn overflow_punct(&self) -> Option<bool> {
+        self.overflow_punct.map(|v| v.as_bool())
+    }
+
+    /// Set overflow-punctuation, or `None` to clear.
+    pub fn set_overflow_punct(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.overflow_punct = v.map(Into::into);
+    }
+
+    /// Top-line punctuation control (`w:topLinePunct`), if set.
+    pub fn top_line_punct(&self) -> Option<bool> {
+        self.top_line_punct.map(|v| v.as_bool())
+    }
+
+    /// Set top-line-punctuation, or `None` to clear.
+    pub fn set_top_line_punct(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.top_line_punct = v.map(Into::into);
+    }
+
+    /// Automatic spacing for East-Asian (`w:autoSpaceDE`), if set.
+    pub fn auto_space_de(&self) -> Option<bool> {
+        self.auto_space_de.map(|v| v.as_bool())
+    }
+
+    /// Set auto-space-DE, or `None` to clear.
+    pub fn set_auto_space_de(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.auto_space_de = v.map(Into::into);
+    }
+
+    /// Automatic spacing for digits/numbers (`w:autoSpaceDN`), if set.
+    pub fn auto_space_dn(&self) -> Option<bool> {
+        self.auto_space_dn.map(|v| v.as_bool())
+    }
+
+    /// Set auto-space-DN, or `None` to clear.
+    pub fn set_auto_space_dn(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.auto_space_dn = v.map(Into::into);
+    }
+
+    /// Adjust the right indent (`w:adjustRightInd`), if set.
+    pub fn adjust_right_ind(&self) -> Option<bool> {
+        self.adjust_right_ind.map(|v| v.as_bool())
+    }
+
+    /// Set adjust-right-indent, or `None` to clear.
+    pub fn set_adjust_right_ind(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.adjust_right_ind = v.map(Into::into);
+    }
+
+    /// Snap to the document grid (`w:snapToGrid`), if set.
+    pub fn snap_to_grid(&self) -> Option<bool> {
+        self.snap_to_grid.map(|v| v.as_bool())
+    }
+
+    /// Set snap-to-grid, or `None` to clear.
+    pub fn set_snap_to_grid(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.snap_to_grid = v.map(Into::into);
+    }
+
+    /// Mirror the indentation (`w:mirrorIndents`), if set.
+    pub fn mirror_indents(&self) -> Option<bool> {
+        self.mirror_indents.map(|v| v.as_bool())
+    }
+
+    /// Set mirror-indents, or `None` to clear.
+    pub fn set_mirror_indents(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.mirror_indents = v.map(Into::into);
+    }
+
+    /// Suppress frame overlap (`w:suppressOverlap`), if set.
+    pub fn suppress_overlap(&self) -> Option<bool> {
+        self.suppress_overlap.map(|v| v.as_bool())
+    }
+
+    /// Set suppress-overlap, or `None` to clear.
+    pub fn set_suppress_overlap(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_overlap = v.map(Into::into);
+    }
+
+    /// Paragraph text direction (`w:textDirection`), if set.
+    pub fn text_direction(&self) -> Option<ST_TextDirection> {
+        self.text_direction
+    }
+
+    /// Set paragraph text direction, or `None` to clear.
+    pub fn set_text_direction(&mut self, v: Option<ST_TextDirection>) {
+        self.text_direction = v;
+    }
+
+    /// Paragraph text alignment (`w:textAlignment`), if set.
+    pub fn text_alignment(&self) -> Option<ST_TextAlignment> {
+        self.text_alignment
+    }
+
+    /// Set paragraph text alignment, or `None` to clear.
+    pub fn set_text_alignment(&mut self, v: Option<ST_TextAlignment>) {
+        self.text_alignment = v;
+    }
+
+    /// Text-box tight wrapping (`w:textboxTightWrap`), if set.
+    pub fn textbox_tight_wrap(&self) -> Option<ST_TextboxTightWrap> {
+        self.textbox_tight_wrap
+    }
+
+    /// Set text-box tight wrapping, or `None` to clear.
+    pub fn set_textbox_tight_wrap(&mut self, v: Option<ST_TextboxTightWrap>) {
+        self.textbox_tight_wrap = v;
+    }
+
+    /// Division ID (`w:divId`), if set.
+    pub fn div_id(&self) -> Option<ST_DecimalNumber> {
+        self.div_id
+    }
+
+    /// Set division ID, or `None` to clear.
+    pub fn set_div_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.div_id = v;
+    }
+
+    /// Conditional-formatting style flags (`w:cnfStyle`), if set.
+    pub fn cnf_style(&self) -> Option<&CnfStyle> {
+        self.cnf_style.as_ref()
+    }
+
+    /// Set the conditional-formatting style flags, or `None` to clear.
+    pub fn set_cnf_style(&mut self, v: Option<CnfStyle>) {
+        self.cnf_style = v;
+    }
+
+    /// The run properties for the paragraph mark (`w:rPr`), if set.
+    pub fn r_pr(&self) -> Option<&RunProperties> {
+        self.r_pr.as_ref()
+    }
+
+    /// Set the paragraph-mark run properties, or `None` to clear.
+    pub fn set_r_pr(&mut self, v: Option<RunProperties>) {
+        self.r_pr = v;
+    }
 }
 
 impl ParagraphProperties {
@@ -2896,15 +3196,37 @@ impl ParagraphProperties {
         let mut keep_next = None;
         let mut keep_lines = None;
         let mut page_break_before = None;
+        let mut frame_pr = None;
         let mut widow_control = None;
+        let mut num_pr = None;
         let mut suppress_line_numbers = None;
-        let mut bidi = None;
+        let mut p_bdr = None;
+        let mut shd = None;
+        let mut tabs = None;
+        let mut suppress_auto_hyphens = None;
+        let mut kinsoku = None;
         let mut word_wrap = None;
+        let mut overflow_punct = None;
+        let mut top_line_punct = None;
+        let mut auto_space_de = None;
+        let mut auto_space_dn = None;
+        let mut bidi = None;
+        let mut adjust_right_ind = None;
+        let mut snap_to_grid = None;
         let mut spacing = None;
         let mut ind = None;
         let mut contextual_spacing = None;
+        let mut mirror_indents = None;
+        let mut suppress_overlap = None;
         let mut jc = None;
+        let mut text_direction = None;
+        let mut text_alignment = None;
+        let mut textbox_tight_wrap = None;
         let mut outline_lvl = None;
+        let mut div_id = None;
+        let mut cnf_style = None;
+        let mut r_pr = None;
+        let mut ppr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -2934,20 +3256,72 @@ impl ParagraphProperties {
                     page_break_before = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "framePr" => {
+                    frame_pr = Some(FrameProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "widowControl" => {
                     widow_control = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numPr" => {
+                    num_pr = Some(NumPr::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "suppressLineNumbers" => {
                     suppress_line_numbers = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                "bidi" => {
-                    bidi = Some(w_val_onoff(&child, expected_ns)?);
+                "pBdr" => {
+                    p_bdr = Some(ParagraphBorders::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "shd" => {
+                    shd = Some(Shading::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tabs" => {
+                    tabs = Some(Tabs::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressAutoHyphens" => {
+                    suppress_auto_hyphens = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "kinsoku" => {
+                    kinsoku = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "wordWrap" => {
                     word_wrap = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "overflowPunct" => {
+                    overflow_punct = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "topLinePunct" => {
+                    top_line_punct = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autoSpaceDE" => {
+                    auto_space_de = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autoSpaceDN" => {
+                    auto_space_dn = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bidi" => {
+                    bidi = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "adjustRightInd" => {
+                    adjust_right_ind = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "snapToGrid" => {
+                    snap_to_grid = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "spacing" => {
@@ -2962,10 +3336,36 @@ impl ParagraphProperties {
                     contextual_spacing = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "mirrorIndents" => {
+                    mirror_indents = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressOverlap" => {
+                    suppress_overlap = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 "jc" => {
                     let v = read(&child, expected_ns, "val")
                         .ok_or_else(|| unsupported("w:jc requires w:val"))?;
                     jc = Some(ST_Jc::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "textDirection" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textDirection requires w:val"))?;
+                    text_direction = Some(ST_TextDirection::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "textAlignment" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textAlignment requires w:val"))?;
+                    text_alignment = Some(ST_TextAlignment::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "textboxTightWrap" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textboxTightWrap requires w:val"))?;
+                    textbox_tight_wrap = Some(ST_TextboxTightWrap::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
                 "outlineLvl" => {
@@ -2974,11 +3374,25 @@ impl ParagraphProperties {
                     outline_lvl = Some(ST_DecimalNumber::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
-                // Members of w_CT_PPrBase not yet modelled (accepted so that
-                // valid documents still parse), plus w_CT_PPr's rPr, sectPr,
-                // and pPrChange.
-                "rPr" | "sectPr" | "pPrChange" | "numPr" | "textDirection" | "textAlignment"
-                | "textboxTightWrap" | "divId" | "cnfStyle" => {
+                "divId" => {
+                    let v = read(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divId requires w:val"))?;
+                    div_id = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cnfStyle" => {
+                    cnf_style = Some(CnfStyle::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pPrChange" => {
+                    ppr_change = Some(PropertyChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rPr" => {
+                    r_pr = Some(RunProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "sectPr" => {
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -2993,15 +3407,37 @@ impl ParagraphProperties {
             keep_next,
             keep_lines,
             page_break_before,
+            frame_pr,
             widow_control,
+            num_pr,
             suppress_line_numbers,
-            bidi,
+            p_bdr,
+            shd,
+            tabs,
+            suppress_auto_hyphens,
+            kinsoku,
             word_wrap,
+            overflow_punct,
+            top_line_punct,
+            auto_space_de,
+            auto_space_dn,
+            bidi,
+            adjust_right_ind,
+            snap_to_grid,
             spacing,
             ind,
             contextual_spacing,
+            mirror_indents,
+            suppress_overlap,
             jc,
+            text_direction,
+            text_alignment,
+            textbox_tight_wrap,
             outline_lvl,
+            div_id,
+            cnf_style,
+            r_pr,
+            ppr_change,
         })
     }
 
@@ -3069,6 +3505,107 @@ impl ParagraphProperties {
             e.set_attribute("w:val", Some(ns), Some(&val))
                 .expect("w:outlineLvl val");
             el.append_child(e).expect("append w:outlineLvl");
+        }
+        if let Some(v) = &p.frame_pr {
+            let mut e = doc.create_element("w:framePr", Some(ns.into())).expect("w:framePr");
+            FrameProperties::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:framePr");
+        }
+        if let Some(v) = &p.num_pr {
+            let mut e = doc.create_element("w:numPr", Some(ns.into())).expect("w:numPr");
+            NumPr::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:numPr");
+        }
+        if let Some(v) = &p.p_bdr {
+            let mut e = doc.create_element("w:pBdr", Some(ns.into())).expect("w:pBdr");
+            ParagraphBorders::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:pBdr");
+        }
+        if let Some(v) = &p.shd {
+            let mut e = doc.create_element("w:shd", Some(ns.into())).expect("w:shd");
+            Shading::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:shd");
+        }
+        if let Some(v) = &p.tabs {
+            let mut e = doc.create_element("w:tabs", Some(ns.into())).expect("w:tabs");
+            Tabs::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tabs");
+        }
+        if let Some(v) = &p.suppress_auto_hyphens {
+            append_onoff_el(doc, "w:suppressAutoHyphens", v, el, ns);
+        }
+        if let Some(v) = &p.kinsoku {
+            append_onoff_el(doc, "w:kinsoku", v, el, ns);
+        }
+        if let Some(v) = &p.overflow_punct {
+            append_onoff_el(doc, "w:overflowPunct", v, el, ns);
+        }
+        if let Some(v) = &p.top_line_punct {
+            append_onoff_el(doc, "w:topLinePunct", v, el, ns);
+        }
+        if let Some(v) = &p.auto_space_de {
+            append_onoff_el(doc, "w:autoSpaceDE", v, el, ns);
+        }
+        if let Some(v) = &p.auto_space_dn {
+            append_onoff_el(doc, "w:autoSpaceDN", v, el, ns);
+        }
+        if let Some(v) = &p.adjust_right_ind {
+            append_onoff_el(doc, "w:adjustRightInd", v, el, ns);
+        }
+        if let Some(v) = &p.snap_to_grid {
+            append_onoff_el(doc, "w:snapToGrid", v, el, ns);
+        }
+        if let Some(v) = &p.mirror_indents {
+            append_onoff_el(doc, "w:mirrorIndents", v, el, ns);
+        }
+        if let Some(v) = &p.suppress_overlap {
+            append_onoff_el(doc, "w:suppressOverlap", v, el, ns);
+        }
+        if let Some(v) = &p.text_direction {
+            let mut e = doc
+                .create_element("w:textDirection", Some(ns.into()))
+                .expect("w:textDirection");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:textDirection val");
+            el.append_child(e).expect("append w:textDirection");
+        }
+        if let Some(v) = &p.text_alignment {
+            let mut e = doc
+                .create_element("w:textAlignment", Some(ns.into()))
+                .expect("w:textAlignment");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:textAlignment val");
+            el.append_child(e).expect("append w:textAlignment");
+        }
+        if let Some(v) = &p.textbox_tight_wrap {
+            let mut e = doc
+                .create_element("w:textboxTightWrap", Some(ns.into()))
+                .expect("w:textboxTightWrap");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:textboxTightWrap val");
+            el.append_child(e).expect("append w:textboxTightWrap");
+        }
+        if let Some(v) = &p.div_id {
+            let mut e = doc.create_element("w:divId", Some(ns.into())).expect("w:divId");
+            let val = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:divId val");
+            el.append_child(e).expect("append w:divId");
+        }
+        if let Some(v) = &p.cnf_style {
+            let mut e = doc.create_element("w:cnfStyle", Some(ns.into())).expect("w:cnfStyle");
+            CnfStyle::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:cnfStyle");
+        }
+        if let Some(v) = &p.r_pr {
+            let mut e = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:rPr");
+        }
+        if let Some(v) = &p.ppr_change {
+            let mut e = doc.create_element("w:pPrChange", Some(ns.into())).expect("w:pPrChange");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:pPrChange");
         }
     }
 }
@@ -3266,6 +3803,7 @@ impl Run {
 pub struct Paragraph {
     properties: Option<ParagraphProperties>,
     runs: Vec<Run>,
+    tracked_changes: Vec<TrackedChange>,
 }
 
 impl Paragraph {
@@ -3279,6 +3817,7 @@ impl Paragraph {
         Self {
             properties: None,
             runs: vec![Run::text(s)],
+            tracked_changes: Vec::new(),
         }
     }
 
@@ -3287,6 +3826,7 @@ impl Paragraph {
         Self {
             properties: Some(properties),
             runs: vec![Run::text(s)],
+            tracked_changes: Vec::new(),
         }
     }
 
@@ -3313,6 +3853,22 @@ impl Paragraph {
     /// Append a run to the paragraph.
     pub fn push_run(&mut self, r: Run) {
         self.runs.push(r);
+    }
+
+    /// The paragraph-level tracked changes (`w:ins`, `w:del`, `w:moveFrom`,
+    /// `w:moveTo`).
+    pub fn tracked_changes(&self) -> &[TrackedChange] {
+        &self.tracked_changes
+    }
+
+    /// The paragraph-level tracked changes, as a mutable slice.
+    pub fn tracked_changes_mut(&mut self) -> &mut Vec<TrackedChange> {
+        &mut self.tracked_changes
+    }
+
+    /// Append a paragraph-level tracked change.
+    pub fn push_tracked_change(&mut self, tc: TrackedChange) {
+        self.tracked_changes.push(tc);
     }
 }
 
@@ -4191,6 +4747,725 @@ impl Headers {
             }
         }
         Ok(Self { headers })
+    }
+}
+
+/// A tab stop (`w_CT_TabStop`) of a paragraph (`w:tabs` → `w:tab`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TabStop {
+    /// `w:val` — the justification of the tab (required).
+    val: Option<ST_TabJc>,
+    /// `w:leader` — the leader character filling up to the tab.
+    leader: Option<ST_TabTlc>,
+    /// `w:pos` — the position of the tab, in twips (required).
+    pos: Option<ST_SignedTwipsMeasure>,
+}
+
+impl TabStop {
+    /// Create an empty tab stop (no attributes set).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The tab justification (`w:val`).
+    pub fn val(&self) -> Option<ST_TabJc> {
+        self.val
+    }
+
+    /// The leader character (`w:leader`), if set.
+    pub fn leader(&self) -> Option<ST_TabTlc> {
+        self.leader
+    }
+
+    /// The position in twips (`w:pos`).
+    pub fn pos(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.pos.as_ref()
+    }
+
+    /// Set the tab justification, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<ST_TabJc>) {
+        self.val = v;
+    }
+
+    /// Set the leader, or `None` to clear.
+    pub fn set_leader(&mut self, v: Option<ST_TabTlc>) {
+        self.leader = v;
+    }
+
+    /// Set the position in twips, or `None` to clear.
+    pub fn set_pos(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.pos = v;
+    }
+}
+
+impl TabStop {
+    fn append(t: &TabStop, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = t.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = t.leader {
+            el.set_attribute("w:leader", Some(ns), Some(v.format()))
+                .expect("w:leader");
+        }
+        if let Some(v) = &t.pos {
+            el.set_attribute("w:pos", Some(ns), Some(&v.to_string()))
+                .expect("w:pos");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = tbl_width_attr(el, expected_ns, "val")
+            .map(|v| ST_TabJc::parse(&v))
+            .transpose()?;
+        let leader = tbl_width_attr(el, expected_ns, "leader")
+            .map(|v| ST_TabTlc::parse(&v))
+            .transpose()?;
+        let pos = tbl_width_attr(el, expected_ns, "pos")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        Ok(Self { val, leader, pos })
+    }
+}
+
+/// A list of paragraph tab stops (`w:tabs` → `w:tab+`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tabs {
+    tab_stops: Vec<TabStop>,
+}
+
+impl Tabs {
+    /// Create an empty list of tab stops.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The tab stops, in declaration order.
+    pub fn tab_stops(&self) -> &[TabStop] {
+        &self.tab_stops
+    }
+
+    /// The tab stops, as a mutable slice.
+    pub fn tab_stops_mut(&mut self) -> &mut Vec<TabStop> {
+        &mut self.tab_stops
+    }
+
+    /// Append a tab stop.
+    pub fn push(&mut self, t: TabStop) {
+        self.tab_stops.push(t);
+    }
+}
+
+impl Tabs {
+    fn append(t: &Tabs, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for ts in &t.tab_stops {
+            let mut e = doc.create_element("w:tab", Some(ns.into())).expect("w:tab");
+            TabStop::append(ts, &mut e, ns);
+            el.append_child(e).expect("append w:tab");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut tab_stops = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:tabs>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "tab" => {
+                    tab_stops.push(TabStop::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "w:tabs child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { tab_stops })
+    }
+}
+
+/// Paragraph borders (`w:pBdr`, `w_CT_PBdr`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParagraphBorders {
+    /// `w:top`.
+    top: Option<Border>,
+    /// `w:left`.
+    left: Option<Border>,
+    /// `w:bottom`.
+    bottom: Option<Border>,
+    /// `w:right`.
+    right: Option<Border>,
+    /// `w:between`.
+    between: Option<Border>,
+    /// `w:bar`.
+    bar: Option<Border>,
+}
+
+impl ParagraphBorders {
+    /// Create an empty set of paragraph borders.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `w:top`, if set.
+    pub fn top(&self) -> Option<&Border> {
+        self.top.as_ref()
+    }
+    /// `w:left`, if set.
+    pub fn left(&self) -> Option<&Border> {
+        self.left.as_ref()
+    }
+    /// `w:bottom`, if set.
+    pub fn bottom(&self) -> Option<&Border> {
+        self.bottom.as_ref()
+    }
+    /// `w:right`, if set.
+    pub fn right(&self) -> Option<&Border> {
+        self.right.as_ref()
+    }
+    /// `w:between`, if set.
+    pub fn between(&self) -> Option<&Border> {
+        self.between.as_ref()
+    }
+    /// `w:bar`, if set.
+    pub fn bar(&self) -> Option<&Border> {
+        self.bar.as_ref()
+    }
+
+    /// Set `w:top`, or `None` to clear.
+    pub fn set_top(&mut self, v: Option<Border>) {
+        self.top = v;
+    }
+    /// Set `w:left`, or `None` to clear.
+    pub fn set_left(&mut self, v: Option<Border>) {
+        self.left = v;
+    }
+    /// Set `w:bottom`, or `None` to clear.
+    pub fn set_bottom(&mut self, v: Option<Border>) {
+        self.bottom = v;
+    }
+    /// Set `w:right`, or `None` to clear.
+    pub fn set_right(&mut self, v: Option<Border>) {
+        self.right = v;
+    }
+    /// Set `w:between`, or `None` to clear.
+    pub fn set_between(&mut self, v: Option<Border>) {
+        self.between = v;
+    }
+    /// Set `w:bar`, or `None` to clear.
+    pub fn set_bar(&mut self, v: Option<Border>) {
+        self.bar = v;
+    }
+}
+
+impl ParagraphBorders {
+    fn append(b: &ParagraphBorders, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for (name, border) in [
+            ("top", &b.top),
+            ("left", &b.left),
+            ("bottom", &b.bottom),
+            ("right", &b.right),
+            ("between", &b.between),
+            ("bar", &b.bar),
+        ] {
+            if let Some(v) = border {
+                let mut e = doc
+                    .create_element(format!("w:{name}"), Some(ns.into()))
+                    .expect("w:pBdr child");
+                Border::append(v, &mut e, ns);
+                el.append_child(e).expect("append w:pBdr child");
+            }
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut top = None;
+        let mut left = None;
+        let mut bottom = None;
+        let mut right = None;
+        let mut between = None;
+        let mut bar = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:pBdr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "top" => {
+                    top = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "left" => {
+                    left = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bottom" => {
+                    bottom = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "right" => {
+                    right = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "between" => {
+                    between = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bar" => {
+                    bar = Some(Border::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "w:pBdr child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            top,
+            left,
+            bottom,
+            right,
+            between,
+            bar,
+        })
+    }
+}
+
+/// Frame properties (`w:framePr`, `w_CT_FramePr`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FrameProperties {
+    /// `w:dropCap` — the drop-cap style.
+    drop_cap: Option<ST_DropCap>,
+    /// `w:lines` — the number of text lines the frame occupies.
+    lines: Option<ST_DecimalNumber>,
+    /// `w:w` — the frame width, in twips.
+    w: Option<ST_TwipsMeasure>,
+    /// `w:h` — the frame height, in twips.
+    h: Option<ST_TwipsMeasure>,
+    /// `w:vSpace` — the vertical spacing, in twips.
+    v_space: Option<ST_TwipsMeasure>,
+    /// `w:hSpace` — the horizontal spacing, in twips.
+    h_space: Option<ST_TwipsMeasure>,
+    /// `w:wrap` — the text wrapping around the frame.
+    wrap: Option<ST_Wrap>,
+    /// `w:hAnchor` — the horizontal anchor.
+    h_anchor: Option<ST_HAnchor>,
+    /// `w:vAnchor` — the vertical anchor.
+    v_anchor: Option<ST_VAnchor>,
+    /// `w:x` — the horizontal position, in twips.
+    x: Option<ST_SignedTwipsMeasure>,
+    /// `w:xAlign` — the horizontal alignment.
+    x_align: Option<ST_XAlign>,
+    /// `w:y` — the vertical position, in twips.
+    y: Option<ST_SignedTwipsMeasure>,
+    /// `w:yAlign` — the vertical alignment.
+    y_align: Option<ST_YAlign>,
+    /// `w:hRule` — the height rule.
+    h_rule: Option<ST_HeightRule>,
+    /// `w:anchorLock` — lock the anchor.
+    anchor_lock: Option<ST_OnOff>,
+}
+
+impl FrameProperties {
+    /// Create an empty frame-properties set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The drop-cap style (`w:dropCap`), if set.
+    pub fn drop_cap(&self) -> Option<ST_DropCap> {
+        self.drop_cap
+    }
+    /// The number of lines the frame occupies (`w:lines`), if set.
+    pub fn lines(&self) -> Option<ST_DecimalNumber> {
+        self.lines
+    }
+    /// The frame width (`w:w`), if set.
+    pub fn w(&self) -> Option<&ST_TwipsMeasure> {
+        self.w.as_ref()
+    }
+    /// The frame height (`w:h`), if set.
+    pub fn h(&self) -> Option<&ST_TwipsMeasure> {
+        self.h.as_ref()
+    }
+    /// The vertical spacing (`w:vSpace`), if set.
+    pub fn v_space(&self) -> Option<&ST_TwipsMeasure> {
+        self.v_space.as_ref()
+    }
+    /// The horizontal spacing (`w:hSpace`), if set.
+    pub fn h_space(&self) -> Option<&ST_TwipsMeasure> {
+        self.h_space.as_ref()
+    }
+    /// The text wrapping (`w:wrap`), if set.
+    pub fn wrap(&self) -> Option<ST_Wrap> {
+        self.wrap
+    }
+    /// The horizontal anchor (`w:hAnchor`), if set.
+    pub fn h_anchor(&self) -> Option<ST_HAnchor> {
+        self.h_anchor
+    }
+    /// The vertical anchor (`w:vAnchor`), if set.
+    pub fn v_anchor(&self) -> Option<ST_VAnchor> {
+        self.v_anchor
+    }
+    /// The horizontal position (`w:x`), if set.
+    pub fn x(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.x.as_ref()
+    }
+    /// The horizontal alignment (`w:xAlign`), if set.
+    pub fn x_align(&self) -> Option<ST_XAlign> {
+        self.x_align.clone()
+    }
+    /// The vertical position (`w:y`), if set.
+    pub fn y(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.y.as_ref()
+    }
+    /// The vertical alignment (`w:yAlign`), if set.
+    pub fn y_align(&self) -> Option<ST_YAlign> {
+        self.y_align.clone()
+    }
+    /// The height rule (`w:hRule`), if set.
+    pub fn h_rule(&self) -> Option<ST_HeightRule> {
+        self.h_rule
+    }
+    /// The anchor lock (`w:anchorLock`), if set.
+    pub fn anchor_lock(&self) -> Option<ST_OnOff> {
+        self.anchor_lock
+    }
+
+    /// Set the drop-cap style, or `None` to clear.
+    pub fn set_drop_cap(&mut self, v: Option<ST_DropCap>) {
+        self.drop_cap = v;
+    }
+    /// Set the number of lines, or `None` to clear.
+    pub fn set_lines(&mut self, v: Option<ST_DecimalNumber>) {
+        self.lines = v;
+    }
+    /// Set the frame width, or `None` to clear.
+    pub fn set_w(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.w = v;
+    }
+    /// Set the frame height, or `None` to clear.
+    pub fn set_h(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.h = v;
+    }
+    /// Set the vertical spacing, or `None` to clear.
+    pub fn set_v_space(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.v_space = v;
+    }
+    /// Set the horizontal spacing, or `None` to clear.
+    pub fn set_h_space(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.h_space = v;
+    }
+    /// Set the text wrapping, or `None` to clear.
+    pub fn set_wrap(&mut self, v: Option<ST_Wrap>) {
+        self.wrap = v;
+    }
+    /// Set the horizontal anchor, or `None` to clear.
+    pub fn set_h_anchor(&mut self, v: Option<ST_HAnchor>) {
+        self.h_anchor = v;
+    }
+    /// Set the vertical anchor, or `None` to clear.
+    pub fn set_v_anchor(&mut self, v: Option<ST_VAnchor>) {
+        self.v_anchor = v;
+    }
+    /// Set the horizontal position, or `None` to clear.
+    pub fn set_x(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.x = v;
+    }
+    /// Set the horizontal alignment, or `None` to clear.
+    pub fn set_x_align(&mut self, v: Option<ST_XAlign>) {
+        self.x_align = v;
+    }
+    /// Set the vertical position, or `None` to clear.
+    pub fn set_y(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.y = v;
+    }
+    /// Set the vertical alignment, or `None` to clear.
+    pub fn set_y_align(&mut self, v: Option<ST_YAlign>) {
+        self.y_align = v;
+    }
+    /// Set the height rule, or `None` to clear.
+    pub fn set_h_rule(&mut self, v: Option<ST_HeightRule>) {
+        self.h_rule = v;
+    }
+    /// Set the anchor lock, or `None` to clear.
+    pub fn set_anchor_lock(&mut self, v: Option<ST_OnOff>) {
+        self.anchor_lock = v;
+    }
+}
+
+impl FrameProperties {
+    fn append(f: &FrameProperties, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = f.drop_cap {
+            el.set_attribute("w:dropCap", Some(ns), Some(v.format()))
+                .expect("w:dropCap");
+        }
+        if let Some(v) = f.lines {
+            el.set_attribute("w:lines", Some(ns), Some(&v.to_string()))
+                .expect("w:lines");
+        }
+        if let Some(v) = &f.w {
+            el.set_attribute("w:w", Some(ns), Some(&v.to_string()))
+                .expect("w:w");
+        }
+        if let Some(v) = &f.h {
+            el.set_attribute("w:h", Some(ns), Some(&v.to_string()))
+                .expect("w:h");
+        }
+        if let Some(v) = &f.v_space {
+            el.set_attribute("w:vSpace", Some(ns), Some(&v.to_string()))
+                .expect("w:vSpace");
+        }
+        if let Some(v) = &f.h_space {
+            el.set_attribute("w:hSpace", Some(ns), Some(&v.to_string()))
+                .expect("w:hSpace");
+        }
+        if let Some(v) = f.wrap {
+            el.set_attribute("w:wrap", Some(ns), Some(v.format()))
+                .expect("w:wrap");
+        }
+        if let Some(v) = f.h_anchor {
+            el.set_attribute("w:hAnchor", Some(ns), Some(v.format()))
+                .expect("w:hAnchor");
+        }
+        if let Some(v) = f.v_anchor {
+            el.set_attribute("w:vAnchor", Some(ns), Some(v.format()))
+                .expect("w:vAnchor");
+        }
+        if let Some(v) = &f.x {
+            el.set_attribute("w:x", Some(ns), Some(&v.to_string()))
+                .expect("w:x");
+        }
+        if let Some(v) = &f.x_align {
+            el.set_attribute("w:xAlign", Some(ns), Some(v.format()))
+                .expect("w:xAlign");
+        }
+        if let Some(v) = &f.y {
+            el.set_attribute("w:y", Some(ns), Some(&v.to_string()))
+                .expect("w:y");
+        }
+        if let Some(v) = &f.y_align {
+            el.set_attribute("w:yAlign", Some(ns), Some(v.format()))
+                .expect("w:yAlign");
+        }
+        if let Some(v) = f.h_rule {
+            el.set_attribute("w:hRule", Some(ns), Some(v.format()))
+                .expect("w:hRule");
+        }
+        if let Some(v) = f.anchor_lock {
+            el.set_attribute("w:anchorLock", Some(ns), Some(v.format()))
+                .expect("w:anchorLock");
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let drop_cap = tbl_width_attr(el, expected_ns, "dropCap")
+            .map(|v| ST_DropCap::parse(&v))
+            .transpose()?;
+        let lines = tbl_width_attr(el, expected_ns, "lines")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let w = tbl_width_attr(el, expected_ns, "w")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let h = tbl_width_attr(el, expected_ns, "h")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let v_space = tbl_width_attr(el, expected_ns, "vSpace")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let h_space = tbl_width_attr(el, expected_ns, "hSpace")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let wrap = tbl_width_attr(el, expected_ns, "wrap")
+            .map(|v| ST_Wrap::parse(&v))
+            .transpose()?;
+        let h_anchor = tbl_width_attr(el, expected_ns, "hAnchor")
+            .map(|v| ST_HAnchor::parse(&v))
+            .transpose()?;
+        let v_anchor = tbl_width_attr(el, expected_ns, "vAnchor")
+            .map(|v| ST_VAnchor::parse(&v))
+            .transpose()?;
+        let x = tbl_width_attr(el, expected_ns, "x")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        let x_align = tbl_width_attr(el, expected_ns, "xAlign")
+            .map(|v| ST_XAlign::parse(&v))
+            .transpose()?;
+        let y = tbl_width_attr(el, expected_ns, "y")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        let y_align = tbl_width_attr(el, expected_ns, "yAlign")
+            .map(|v| ST_YAlign::parse(&v))
+            .transpose()?;
+        let h_rule = tbl_width_attr(el, expected_ns, "hRule")
+            .map(|v| ST_HeightRule::parse(&v))
+            .transpose()?;
+        let anchor_lock = tbl_width_attr(el, expected_ns, "anchorLock")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            drop_cap,
+            lines,
+            w,
+            h,
+            v_space,
+            h_space,
+            wrap,
+            h_anchor,
+            v_anchor,
+            x,
+            x_align,
+            y,
+            y_align,
+            h_rule,
+            anchor_lock,
+        })
+    }
+}
+
+/// Paragraph numbering properties (`w_CT_NumPr`, used by `w:numPr`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NumPr {
+    /// `w:ilvl` — the numbering level within the numbering definition.
+    ilvl: Option<ST_DecimalNumber>,
+    /// `w:numId` — the identifier of the numbering definition.
+    num_id: Option<ST_DecimalNumber>,
+    /// `w:ins` — the tracked insertion of the numbering properties.
+    ins: Option<TrackedChange>,
+}
+
+impl NumPr {
+    /// Create an empty numbering-properties set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The numbering level (`w:ilvl`), if set.
+    pub fn ilvl(&self) -> Option<ST_DecimalNumber> {
+        self.ilvl
+    }
+
+    /// The numbering-definition identifier (`w:numId`), if set.
+    pub fn num_id(&self) -> Option<ST_DecimalNumber> {
+        self.num_id
+    }
+
+    /// The tracked insertion of the numbering properties (`w:ins`), if set.
+    pub fn ins(&self) -> Option<&TrackedChange> {
+        self.ins.as_ref()
+    }
+
+    /// Set the numbering level, or `None` to clear.
+    pub fn set_ilvl(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ilvl = v;
+    }
+
+    /// Set the numbering-definition identifier, or `None` to clear.
+    pub fn set_num_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.num_id = v;
+    }
+
+    /// Set the tracked insertion, or `None` to clear.
+    pub fn set_ins(&mut self, v: Option<TrackedChange>) {
+        self.ins = v;
+    }
+}
+
+impl NumPr {
+    fn append(n: &NumPr, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = n.ilvl {
+            let mut e = doc.create_element("w:ilvl", Some(ns.into())).expect("w:ilvl");
+            let val = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:ilvl val");
+            el.append_child(e).expect("append w:ilvl");
+        }
+        if let Some(v) = n.num_id {
+            let mut e = doc.create_element("w:numId", Some(ns.into())).expect("w:numId");
+            let val = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:numId val");
+            el.append_child(e).expect("append w:numId");
+        }
+        if let Some(v) = &n.ins {
+            tracked_change_append("w:ins", v, el, doc, ns);
+        }
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "numPr" {
+            return Err(unsupported(format!(
+                "expected w:numPr but got <{}>",
+                el.local_name()
+            )));
+        }
+        fn val_attr(el: &XmlElement, ns: &str, name: &str) -> Option<String> {
+            el.attributes()
+                .find(|a| {
+                    a.local_name().as_ref() == name && a.namespace_name().as_deref() == Some(ns)
+                })
+                .map(|a| a.value())
+        }
+        let mut ilvl = None;
+        let mut num_id = None;
+        let mut ins = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:numPr>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    child.local_name(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match child.local_name().as_ref() {
+                "ilvl" => {
+                    let v = val_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:ilvl requires w:val"))?;
+                    ilvl = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numId" => {
+                    let v = val_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:numId requires w:val"))?;
+                    num_id = Some(ST_DecimalNumber::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "ins" => {
+                    ins = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                _ => {
+                    return Err(unsupported(format!(
+                        "within <w:numPr>: <{}> is not supported (yet)",
+                        child.local_name()
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            ilvl,
+            num_id,
+            ins,
+        })
     }
 }
 
@@ -5363,6 +6638,10 @@ impl FtnEdnProps {
 /// modelled (accepted and skipped when parsing).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SectionProperties {
+    /// `w:headerReference*` — the header references for the section.
+    header_references: Vec<HeaderFooterReference>,
+    /// `w:footerReference*` — the footer references for the section.
+    footer_references: Vec<HeaderFooterReference>,
     /// `w:footnotePr` — the footnote properties for the section.
     footnote_pr: Option<FtnEdnProps>,
     /// `w:endnotePr` — the endnote properties for the section.
@@ -5391,14 +6670,54 @@ pub struct SectionProperties {
     no_endnote: Option<ST_OnOff>,
     /// `w:titlePg` — true when the first page has a title-page header/footer.
     title_pg: Option<ST_OnOff>,
+    /// `w:textDirection` — the text direction of the section.
+    text_direction: Option<ST_TextDirection>,
+    /// `w:bidi` — the section flows right-to-left.
+    bidi: Option<ST_OnOff>,
+    /// `w:rtlGutter` — true when the gutter is on the right (RTL gutter).
+    rtl_gutter: Option<ST_OnOff>,
+    /// `w:printerSettings` — the printer-settings relationship ID.
+    printer_settings: Option<ST_RelationshipId>,
     /// `w:docGrid` — the content grid properties.
     doc_grid: Option<DocGrid>,
+    /// `w:sectPrChange` — the tracked change to the section properties.
+    sectpr_change: Option<TrackedChange>,
 }
 
 impl SectionProperties {
     /// Create a `SectionProperties`.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The header references for the section, in declaration order.
+    pub fn header_references(&self) -> &[HeaderFooterReference] {
+        &self.header_references
+    }
+
+    /// The header references, as a mutable slice.
+    pub fn header_references_mut(&mut self) -> &mut Vec<HeaderFooterReference> {
+        &mut self.header_references
+    }
+
+    /// Append a header reference.
+    pub fn push_header_reference(&mut self, r: HeaderFooterReference) {
+        self.header_references.push(r);
+    }
+
+    /// The footer references for the section, in declaration order.
+    pub fn footer_references(&self) -> &[HeaderFooterReference] {
+        &self.footer_references
+    }
+
+    /// The footer references, as a mutable slice.
+    pub fn footer_references_mut(&mut self) -> &mut Vec<HeaderFooterReference> {
+        &mut self.footer_references
+    }
+
+    /// Append a footer reference.
+    pub fn push_footer_reference(&mut self, r: HeaderFooterReference) {
+        self.footer_references.push(r);
     }
 
     /// The footnote properties, if set.
@@ -5469,6 +6788,26 @@ impl SectionProperties {
     /// The titlePg flag, if set.
     pub fn title_pg(&self) -> Option<ST_OnOff> {
         self.title_pg
+    }
+
+    /// The text direction of the section, if set.
+    pub fn text_direction(&self) -> Option<ST_TextDirection> {
+        self.text_direction
+    }
+
+    /// The bidi flag, if set.
+    pub fn bidi(&self) -> Option<ST_OnOff> {
+        self.bidi
+    }
+
+    /// The rtlGutter flag, if set.
+    pub fn rtl_gutter(&self) -> Option<ST_OnOff> {
+        self.rtl_gutter
+    }
+
+    /// The printer-settings relationship ID, if set.
+    pub fn printer_settings(&self) -> Option<&ST_RelationshipId> {
+        self.printer_settings.as_ref()
     }
 
     /// The content grid properties, if set.
@@ -5542,13 +6881,43 @@ impl SectionProperties {
     }
 
     /// Set the titlePg flag.
-    pub fn set_title_pg(&mut self, v: Option<ST_OnOff>) {
-        self.title_pg = v;
+    pub fn set_title_pg(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.title_pg = v.map(Into::into);
+    }
+
+    /// Set the text direction.
+    pub fn set_text_direction(&mut self, v: Option<ST_TextDirection>) {
+        self.text_direction = v;
+    }
+
+    /// Set the bidi flag.
+    pub fn set_bidi(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.bidi = v.map(Into::into);
+    }
+
+    /// Set the rtlGutter flag.
+    pub fn set_rtl_gutter(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.rtl_gutter = v.map(Into::into);
+    }
+
+    /// Set the printer-settings relationship ID.
+    pub fn set_printer_settings(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.printer_settings = v.map(Into::into);
     }
 
     /// Set the content grid properties.
     pub fn set_doc_grid(&mut self, v: Option<DocGrid>) {
         self.doc_grid = v;
+    }
+
+    /// The tracked change to the section properties (`w:sectPrChange`), if set.
+    pub fn sectpr_change(&self) -> Option<&TrackedChange> {
+        self.sectpr_change.as_ref()
+    }
+
+    /// Set the tracked change to the section properties, or `None` to clear.
+    pub fn set_sectpr_change(&mut self, v: Option<TrackedChange>) {
+        self.sectpr_change = v;
     }
 }
 
@@ -5556,7 +6925,21 @@ impl SectionProperties {
     /// Serialize the section properties into an already-created `w:sectPr`
     /// element (in the given namespace).
     fn append(s: &SectionProperties, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
-        // Order: w_EG_SectPrContents, in declaration order.
+        // Order: w_EG_HdrFtrReferences* first, then w_EG_SectPrContents.
+        for r in &s.header_references {
+            let mut e = doc
+                .create_element("w:headerReference", Some(ns.into()))
+                .expect("w:headerReference");
+            HeaderFooterReference::append(r, &mut e, ns);
+            el.append_child(e).expect("append w:headerReference");
+        }
+        for r in &s.footer_references {
+            let mut e = doc
+                .create_element("w:footerReference", Some(ns.into()))
+                .expect("w:footerReference");
+            HeaderFooterReference::append(r, &mut e, ns);
+            el.append_child(e).expect("append w:footerReference");
+        }
         if let Some(v) = &s.footnote_pr {
             let mut e = doc
                 .create_element("w:footnotePr", Some(ns.into()))
@@ -5660,6 +7043,30 @@ impl SectionProperties {
                 .expect("w:val");
             el.append_child(e).expect("append w:titlePg");
         }
+        if let Some(v) = s.text_direction {
+            let mut e = doc
+                .create_element("w:textDirection", Some(ns.into()))
+                .expect("w:textDirection");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:textDirection");
+        }
+        if let Some(v) = s.bidi {
+            let mut e = doc
+                .create_element("w:bidi", Some(ns.into()))
+                .expect("w:bidi");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:bidi");
+        }
+        if let Some(v) = s.rtl_gutter {
+            let mut e = doc
+                .create_element("w:rtlGutter", Some(ns.into()))
+                .expect("w:rtlGutter");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:rtlGutter");
+        }
         if let Some(v) = &s.doc_grid {
             let mut e = doc
                 .create_element("w:docGrid", Some(ns.into()))
@@ -5667,12 +7074,19 @@ impl SectionProperties {
             DocGrid::append(v, &mut e, ns);
             el.append_child(e).expect("append w:docGrid");
         }
+        if let Some(v) = &s.printer_settings {
+            append_rel_el(doc, "w:printerSettings", Some(v), el, ns);
+        }
+        if let Some(v) = &s.sectpr_change {
+            tracked_change_append("w:sectPrChange", v, el, doc, ns);
+        }
     }
 
     /// Parse `w:sectPr` (or `w:sectPr`-compatible content). Unrecognised
-    /// children are skipped (e.g. `w:headerReference`, `w:footerReference`,
-    /// `w:sectPrChange`, `w:textDirection`).
+    /// children are skipped (e.g. `w:textDirection`).
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut header_references = Vec::new();
+        let mut footer_references = Vec::new();
         let mut footnote_pr = None;
         let mut endnote_pr = None;
         let mut sect_type = None;
@@ -5687,7 +7101,12 @@ impl SectionProperties {
         let mut v_align = None;
         let mut no_endnote = None;
         let mut title_pg = None;
+        let mut text_direction = None;
+        let mut bidi = None;
+        let mut rtl_gutter = None;
+        let mut printer_settings = None;
         let mut doc_grid = None;
+        let mut sectpr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -5767,11 +7186,36 @@ impl SectionProperties {
                     doc_grid = Some(DocGrid::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // Accepted and skipped: not modelled (headerReference,
-                // footerReference, sectPrChange, textDirection, bidi,
-                // rtlGutter).
-                "headerReference" | "footerReference" | "sectPrChange" | "textDirection"
-                | "bidi" | "rtlGutter" | "printerSettings" => {
+                "headerReference" => {
+                    header_references.push(HeaderFooterReference::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "footerReference" => {
+                    footer_references.push(HeaderFooterReference::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "sectPrChange" => {
+                    sectpr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "textDirection" => {
+                    let v = optional_w_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:textDirection requires w:val"))?;
+                    text_direction = Some(ST_TextDirection::parse(&v)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bidi" | "rtlGutter" => {
+                    let v = w_val_onoff(&child, expected_ns)?;
+                    if local.as_ref() == "bidi" {
+                        bidi = Some(v);
+                    } else {
+                        rtl_gutter = Some(v);
+                    }
+                    cursor = child.next_element_sibling();
+                }
+                "printerSettings" => {
+                    printer_settings =
+                        relationship_attr(&child).and_then(|v| ST_RelationshipId::parse(&v).ok());
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -5782,6 +7226,8 @@ impl SectionProperties {
             }
         }
         Ok(Self {
+            header_references,
+            footer_references,
             footnote_pr,
             endnote_pr,
             sect_type,
@@ -5796,7 +7242,12 @@ impl SectionProperties {
             v_align,
             no_endnote,
             title_pg,
+            text_direction,
+            bidi,
+            rtl_gutter,
+            printer_settings,
             doc_grid,
+            sectpr_change,
         })
     }
 }
@@ -5834,6 +7285,8 @@ pub struct TableProperties {
     shd: Option<Shading>,
     /// `tblCellMar` — the default cell margins for all cells in the table.
     tbl_cell_mar: Option<CellMargins>,
+    /// `tblPrChange` — the tracked change to the table properties.
+    tblpr_change: Option<TrackedChange>,
 }
 
 impl Border {
@@ -6244,6 +7697,16 @@ impl TableProperties {
     pub fn set_tbl_cell_mar(&mut self, v: Option<CellMargins>) {
         self.tbl_cell_mar = v;
     }
+
+    /// The tracked change to the table properties (`w:tblPrChange`), if set.
+    pub fn tblpr_change(&self) -> Option<&TrackedChange> {
+        self.tblpr_change.as_ref()
+    }
+
+    /// Set the tracked change to the table properties, or `None` to clear.
+    pub fn set_tblpr_change(&mut self, v: Option<TrackedChange>) {
+        self.tblpr_change = v;
+    }
 }
 
 impl TableGrid {
@@ -6404,6 +7867,7 @@ impl TableProperties {
         let mut tbl_borders = None;
         let mut shd = None;
         let mut tbl_cell_mar = None;
+        let mut tblpr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -6460,11 +7924,14 @@ impl TableProperties {
                     tbl_cell_mar = Some(CellMargins::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "tblPrChange" => {
+                    tblpr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 // Other members of `w_CT_TblPrBase` (e.g. `tblpPr`,
                 // `tblOverlap`, `bidiVisual`, `tblStyleRowBandSize`,
                 // `tblStyleColBandSize`, `tblLook`,
-                // `tblCaption`, `tblDescription`) and
-                // `tblPrChange`: accepted but not modelled.
+                // `tblCaption`, `tblDescription`): accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -6480,6 +7947,7 @@ impl TableProperties {
             tbl_borders,
             shd,
             tbl_cell_mar,
+            tblpr_change,
         })
     }
 
@@ -6535,6 +8003,9 @@ impl TableProperties {
             CellMargins::append(v, &mut e, doc, ns);
             el.append_child(e).expect("append w:tblCellMar");
         }
+        if let Some(v) = &p.tblpr_change {
+            tracked_change_append("w:tblPrChange", v, el, doc, ns);
+        }
     }
 }
 
@@ -6572,6 +8043,12 @@ pub struct TableCellProperties {
     hide_mark: Option<ST_OnOff>,
     /// `headers` — the list of named header bands that identify this cell.
     headers: Option<Headers>,
+    /// `cellIns` — the tracked insertion of this cell.
+    cell_ins: Option<TrackedChange>,
+    /// `cellDel` — the tracked deletion of this cell.
+    cell_del: Option<TrackedChange>,
+    /// `cellMerge` — the tracked merge of this cell.
+    cell_merge: Option<TrackedChange>,
 }
 impl TableCellProperties {
     /// Create an empty cell-properties set.
@@ -6709,6 +8186,36 @@ impl TableCellProperties {
     pub fn set_headers(&mut self, v: Option<Headers>) {
         self.headers = v;
     }
+
+    /// The tracked insertion of this cell (`w:cellIns`), if set.
+    pub fn cell_ins(&self) -> Option<&TrackedChange> {
+        self.cell_ins.as_ref()
+    }
+
+    /// The tracked deletion of this cell (`w:cellDel`), if set.
+    pub fn cell_del(&self) -> Option<&TrackedChange> {
+        self.cell_del.as_ref()
+    }
+
+    /// The tracked merge of this cell (`w:cellMerge`), if set.
+    pub fn cell_merge(&self) -> Option<&TrackedChange> {
+        self.cell_merge.as_ref()
+    }
+
+    /// Set the tracked insertion of this cell, or `None` to clear.
+    pub fn set_cell_ins(&mut self, v: Option<TrackedChange>) {
+        self.cell_ins = v;
+    }
+
+    /// Set the tracked deletion of this cell, or `None` to clear.
+    pub fn set_cell_del(&mut self, v: Option<TrackedChange>) {
+        self.cell_del = v;
+    }
+
+    /// Set the tracked merge of this cell, or `None` to clear.
+    pub fn set_cell_merge(&mut self, v: Option<TrackedChange>) {
+        self.cell_merge = v;
+    }
 }
 
 impl TableCellProperties {
@@ -6732,6 +8239,9 @@ impl TableCellProperties {
         let mut v_align = None;
         let mut hide_mark = None;
         let mut headers = None;
+        let mut cell_ins = None;
+        let mut cell_del = None;
+        let mut cell_merge = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -6804,8 +8314,19 @@ impl TableCellProperties {
                     headers = Some(Headers::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // `w_EG_CellMarkupElements`, and `tcPrChange`: accepted but not
-                // modelled.
+                "cellIns" => {
+                    cell_ins = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cellDel" => {
+                    cell_del = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cellMerge" => {
+                    cell_merge = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // `tcPrChange`: accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -6825,6 +8346,9 @@ impl TableCellProperties {
             v_align,
             hide_mark,
             headers,
+            cell_ins,
+            cell_del,
+            cell_merge,
         })
     }
 
@@ -6926,6 +8450,15 @@ impl TableCellProperties {
                 .expect("w:headers");
             Headers::append(v, &mut e, doc, ns);
             el.append_child(e).expect("append w:headers");
+        }
+        if let Some(v) = &p.cell_ins {
+            tracked_change_append("w:cellIns", v, el, doc, ns);
+        }
+        if let Some(v) = &p.cell_del {
+            tracked_change_append("w:cellDel", v, el, doc, ns);
+        }
+        if let Some(v) = &p.cell_merge {
+            tracked_change_append("w:cellMerge", v, el, doc, ns);
         }
     }
 }
@@ -7081,6 +8614,8 @@ pub struct TableRowProperties {
     jc: Option<ST_JcTable>,
     /// `hidden` — hide the row.
     hidden: Option<ST_OnOff>,
+    /// `trPrChange` — the tracked change to the row properties.
+    trpr_change: Option<TrackedChange>,
 }
 
 impl TableRowProperties {
@@ -7207,6 +8742,16 @@ impl TableRowProperties {
     pub fn set_hidden(&mut self, v: Option<ST_OnOff>) {
         self.hidden = v;
     }
+
+    /// The tracked change to the row properties (`w:trPrChange`), if set.
+    pub fn trpr_change(&self) -> Option<&TrackedChange> {
+        self.trpr_change.as_ref()
+    }
+
+    /// Set the tracked change to the row properties, or `None` to clear.
+    pub fn set_trpr_change(&mut self, v: Option<TrackedChange>) {
+        self.trpr_change = v;
+    }
 }
 
 impl TableRowProperties {
@@ -7282,6 +8827,9 @@ impl TableRowProperties {
         if let Some(v) = p.hidden {
             append_onoff_el(doc, "w:hidden", &v, el, ns);
         }
+        if let Some(v) = &p.trpr_change {
+            tracked_change_append("w:trPrChange", v, el, doc, ns);
+        }
     }
 
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
@@ -7303,6 +8851,7 @@ impl TableRowProperties {
         let mut tbl_cell_spacing = None;
         let mut jc = None;
         let mut hidden = None;
+        let mut trpr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -7379,7 +8928,11 @@ impl TableRowProperties {
                     hidden = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
-                // `ins`, `del`, and `trPrChange`: accepted but not modelled.
+                "trPrChange" => {
+                    trpr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // `ins` and `del`: accepted but not modelled.
                 _ => {
                     cursor = child.next_element_sibling();
                 }
@@ -7398,6 +8951,7 @@ impl TableRowProperties {
             tbl_cell_spacing,
             jc,
             hidden,
+            trpr_change,
         })
     }
 }
@@ -7698,6 +9252,13758 @@ impl Body {
         self.section = s;
     }
 }
+
+/// The styles part of a WordprocessingML document (`w:styles` element,
+/// `word/styles.xml`; ECMA-376 18.6.31).
+///
+/// The model mirrors `w_CT_Styles`: an optional [`DocDefaults`]
+/// (`w:docDefaults`), an optional [`LatentStyles`] (`w:latentStyles`), and a
+/// list of [`Style`] definitions (`w:style*`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Styles {
+    conformance: ConformanceClass,
+    doc_defaults: Option<DocDefaults>,
+    latent_styles: Option<LatentStyles>,
+    styles: Vec<Style>,
+}
+
+impl Default for Styles {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            doc_defaults: None,
+            latent_styles: None,
+            styles: Vec::new(),
+        }
+    }
+}
+
+impl Styles {
+    /// Create an empty styles part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty styles part targeting the given conformance class. The
+    /// conformance class selects the namespace used by [`Styles::to_xml`].
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this styles part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The document default properties (`w:docDefaults`), if present.
+    pub fn doc_defaults(&self) -> Option<&DocDefaults> {
+        self.doc_defaults.as_ref()
+    }
+
+    /// The document default properties, mutably.
+    pub fn doc_defaults_mut(&mut self) -> Option<&mut DocDefaults> {
+        self.doc_defaults.as_mut()
+    }
+
+    /// Set the document default properties, or `None` to clear.
+    pub fn set_doc_defaults(&mut self, v: Option<DocDefaults>) {
+        self.doc_defaults = v;
+    }
+
+    /// The latent style definitions (`w:latentStyles`), if present.
+    pub fn latent_styles(&self) -> Option<&LatentStyles> {
+        self.latent_styles.as_ref()
+    }
+
+    /// The latent style definitions, mutably.
+    pub fn latent_styles_mut(&mut self) -> Option<&mut LatentStyles> {
+        self.latent_styles.as_mut()
+    }
+
+    /// Set the latent style definitions, or `None` to clear.
+    pub fn set_latent_styles(&mut self, v: Option<LatentStyles>) {
+        self.latent_styles = v;
+    }
+
+    /// The style definitions (`w:style*`), in declaration order.
+    pub fn styles(&self) -> &[Style] {
+        &self.styles
+    }
+
+    /// The style definitions, as a mutable slice.
+    pub fn styles_mut(&mut self) -> &mut Vec<Style> {
+        &mut self.styles
+    }
+
+    /// Append a style definition.
+    pub fn push_style(&mut self, s: Style) {
+        self.styles.push(s);
+    }
+
+    /// The style definition with the given `w:styleId`, if any.
+    pub fn style_by_id(&self, style_id: &str) -> Option<&Style> {
+        self.styles.iter().find(|s| s.style_id() == Some(style_id))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML styles part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLStyleDefinitions, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    ///
+    /// Useful when a caller has already validated the XML (for example, an OPC
+    /// package reader that validates while unpacking).
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "styles" {
+            return Err(unsupported(format!(
+                "expected <styles> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "styles root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut doc_defaults = None;
+        let mut latent_styles = None;
+        let mut styles = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:styles>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "docDefaults" => {
+                    if doc_defaults.is_some() {
+                        return Err(unsupported(
+                            "w:styles may contain at most one w:docDefaults",
+                        ));
+                    }
+                    doc_defaults = Some(DocDefaults::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "latentStyles" => {
+                    if latent_styles.is_some() {
+                        return Err(unsupported(
+                            "w:styles may contain at most one w:latentStyles",
+                        ));
+                    }
+                    latent_styles = Some(LatentStyles::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "style" => {
+                    styles.push(Style::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "styles child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            conformance,
+            doc_defaults,
+            latent_styles,
+            styles,
+        })
+    }
+
+    /// Serialize the styles part to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class of the
+    /// underlying styles. Properties that are not set are omitted.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:styles", Some(ns.into()))
+            .expect("w:styles");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        if let Some(dd) = &self.doc_defaults {
+            let mut e = doc
+                .create_element("w:docDefaults", Some(ns.into()))
+                .expect("w:docDefaults");
+            DocDefaults::append(dd, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:docDefaults");
+        }
+        if let Some(ls) = &self.latent_styles {
+            let mut e = doc
+                .create_element("w:latentStyles", Some(ns.into()))
+                .expect("w:latentStyles");
+            LatentStyles::append(ls, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:latentStyles");
+        }
+        for s in &self.styles {
+            let mut e = doc
+                .create_element("w:style", Some(ns.into()))
+                .expect("w:style");
+            Style::append(s, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:style");
+        }
+        doc.append_child(root).expect("append w:styles");
+        doc.to_string()
+    }
+}
+
+/// The document default properties of a styles part (`w_CT_DocDefaults`):
+/// the default run properties (`w:rPrDefault`) and the default paragraph
+/// properties (`w:pPrDefault`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocDefaults {
+    r_pr_default: Option<RunProperties>,
+    p_pr_default: Option<ParagraphProperties>,
+}
+
+impl DocDefaults {
+    /// Create empty document defaults.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The default run properties (`w:rPrDefault/w:rPr`), if present.
+    pub fn r_pr_default(&self) -> Option<&RunProperties> {
+        self.r_pr_default.as_ref()
+    }
+
+    /// The default run properties, mutably.
+    pub fn r_pr_default_mut(&mut self) -> Option<&mut RunProperties> {
+        self.r_pr_default.as_mut()
+    }
+
+    /// Set the default run properties, or `None` to clear.
+    pub fn set_r_pr_default(&mut self, v: Option<RunProperties>) {
+        self.r_pr_default = v;
+    }
+
+    /// The default paragraph properties (`w:pPrDefault/w:pPr`), if present.
+    pub fn p_pr_default(&self) -> Option<&ParagraphProperties> {
+        self.p_pr_default.as_ref()
+    }
+
+    /// The default paragraph properties, mutably.
+    pub fn p_pr_default_mut(&mut self) -> Option<&mut ParagraphProperties> {
+        self.p_pr_default.as_mut()
+    }
+
+    /// Set the default paragraph properties, or `None` to clear.
+    pub fn set_p_pr_default(&mut self, v: Option<ParagraphProperties>) {
+        self.p_pr_default = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "docDefaults" {
+            return Err(unsupported(format!(
+                "expected w:docDefaults but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut r_pr_default = None;
+        let mut p_pr_default = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:docDefaults>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "rPrDefault" => {
+                    if r_pr_default.is_some() {
+                        return Err(unsupported(
+                            "w:docDefaults may contain at most one w:rPrDefault",
+                        ));
+                    }
+                    r_pr_default = build_wrapped_r_pr_child(&child, expected_ns)?;
+                    cursor = child.next_element_sibling();
+                }
+                "pPrDefault" => {
+                    if p_pr_default.is_some() {
+                        return Err(unsupported(
+                            "w:docDefaults may contain at most one w:pPrDefault",
+                        ));
+                    }
+                    p_pr_default = build_wrapped_p_pr_child(&child, expected_ns)?;
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "docDefaults child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            r_pr_default,
+            p_pr_default,
+        })
+    }
+
+    fn append(d: &DocDefaults, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(r_pr) = &d.r_pr_default {
+            let mut e = doc
+                .create_element("w:rPrDefault", Some(ns.into()))
+                .expect("w:rPrDefault");
+            let mut r_pr_el = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(r_pr, &mut r_pr_el, doc, ns);
+            e.append_child(r_pr_el).expect("append w:rPr");
+            el.append_child(e).expect("append w:rPrDefault");
+        }
+        if let Some(p_pr) = &d.p_pr_default {
+            let mut e = doc
+                .create_element("w:pPrDefault", Some(ns.into()))
+                .expect("w:pPrDefault");
+            let mut p_pr_el = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(p_pr, &mut p_pr_el, doc, ns);
+            e.append_child(p_pr_el).expect("append w:pPr");
+            el.append_child(e).expect("append w:pPrDefault");
+        }
+    }
+}
+
+/// Build a [`RunProperties`] or [`ParagraphProperties`] from a wrapper
+/// element (`w:rPrDefault` or `w:pPrDefault`) that contains exactly one
+/// property element with the given local name.
+fn build_wrapped_r_pr_child(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<Option<crate::ooxml::wordprocessingml::RunProperties>, OOXMLPartError> {
+    let mut cursor = el.first_element_child();
+    let mut result = None;
+    while let Some(child) = cursor {
+        if child.local_name().as_ref() == "rPr"
+            && child.namespace_name().as_deref() == Some(expected_ns)
+        {
+            if result.is_some() {
+                return Err(unsupported("duplicate w:rPr in wrapper element"));
+            }
+            result = Some(RunProperties::build(&child, expected_ns)?);
+        }
+        cursor = child.next_element_sibling();
+    }
+    Ok(result)
+}
+
+fn build_wrapped_p_pr_child(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<Option<crate::ooxml::wordprocessingml::ParagraphProperties>, OOXMLPartError> {
+    let mut cursor = el.first_element_child();
+    let mut result = None;
+    while let Some(child) = cursor {
+        if child.local_name().as_ref() == "pPr"
+            && child.namespace_name().as_deref() == Some(expected_ns)
+        {
+            if result.is_some() {
+                return Err(unsupported("duplicate w:pPr in wrapper element"));
+            }
+            result = Some(ParagraphProperties::build(&child, expected_ns)?);
+        }
+        cursor = child.next_element_sibling();
+    }
+    Ok(result)
+}
+
+/// A latent style definition (`w_CT_LsdException`): an override of the
+/// built-in latent style behaviour for the style named `w:name`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LsdException {
+    /// `w:name` — the style name this exception applies to (required).
+    name: Option<ST_String>,
+    /// `w:locked` — the style cannot be redefined.
+    locked: Option<ST_OnOff>,
+    /// `w:uiPriority` — the style's priority in the UI.
+    ui_priority: Option<ST_DecimalNumber>,
+    /// `w:semiHidden` — the style is hidden unless its contents are used.
+    semi_hidden: Option<ST_OnOff>,
+    /// `w:unhideWhenUsed` — the style is shown when used.
+    unhide_when_used: Option<ST_OnOff>,
+    /// `w:qFormat` — the style is shown in the style gallery.
+    q_format: Option<ST_OnOff>,
+}
+
+impl LsdException {
+    /// Create an empty latent-style exception (no `w:name`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// The style name this exception applies to (`w:name`).
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the style name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<ST_String>) {
+        self.name = v;
+    }
+
+    /// `w:locked`, if set.
+    pub fn locked(&self) -> Option<bool> {
+        self.locked.map(|v| v.as_bool())
+    }
+
+    /// Set `w:locked`, or `None` to clear.
+    pub fn set_locked(&mut self, v: Option<bool>) {
+        self.locked = v.map(ST_OnOff::from);
+    }
+
+    /// `w:uiPriority`, if set.
+    pub fn ui_priority(&self) -> Option<ST_DecimalNumber> {
+        self.ui_priority
+    }
+
+    /// Set `w:uiPriority`, or `None` to clear.
+    pub fn set_ui_priority(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ui_priority = v;
+    }
+
+    /// `w:semiHidden`, if set.
+    pub fn semi_hidden(&self) -> Option<bool> {
+        self.semi_hidden.map(|v| v.as_bool())
+    }
+
+    /// Set `w:semiHidden`, or `None` to clear.
+    pub fn set_semi_hidden(&mut self, v: Option<bool>) {
+        self.semi_hidden = v.map(ST_OnOff::from);
+    }
+
+    /// `w:unhideWhenUsed`, if set.
+    pub fn unhide_when_used(&self) -> Option<bool> {
+        self.unhide_when_used.map(|v| v.as_bool())
+    }
+
+    /// Set `w:unhideWhenUsed`, or `None` to clear.
+    pub fn set_unhide_when_used(&mut self, v: Option<bool>) {
+        self.unhide_when_used = v.map(ST_OnOff::from);
+    }
+
+    /// `w:qFormat`, if set.
+    pub fn q_format(&self) -> Option<bool> {
+        self.q_format.map(|v| v.as_bool())
+    }
+
+    /// Set `w:qFormat`, or `None` to clear.
+    pub fn set_q_format(&mut self, v: Option<bool>) {
+        self.q_format = v.map(ST_OnOff::from);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "lsdException" {
+            return Err(unsupported(format!(
+                "expected w:lsdException but got <{}>",
+                el.local_name()
+            )));
+        }
+        let name = optional_w_attr(el, expected_ns, "name").map(ST_String::new);
+        let locked = optional_w_attr(el, expected_ns, "locked")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let ui_priority = optional_w_attr(el, expected_ns, "uiPriority")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let semi_hidden = optional_w_attr(el, expected_ns, "semiHidden")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let unhide_when_used = optional_w_attr(el, expected_ns, "unhideWhenUsed")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let q_format = optional_w_attr(el, expected_ns, "qFormat")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            name,
+            locked,
+            ui_priority,
+            semi_hidden,
+            unhide_when_used,
+            q_format,
+        })
+    }
+
+    fn append(e: &LsdException, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(name) = &e.name {
+            el.set_attribute("w:name", Some(ns), Some(name.format()))
+                .expect("w:name");
+        }
+        set_optional_onoff(el, ns, "w:locked", e.locked);
+        if let Some(v) = e.ui_priority {
+            el.set_attribute("w:uiPriority", Some(ns), Some(&v.to_string()))
+                .expect("w:uiPriority");
+        }
+        set_optional_onoff(el, ns, "w:semiHidden", e.semi_hidden);
+        set_optional_onoff(el, ns, "w:unhideWhenUsed", e.unhide_when_used);
+        set_optional_onoff(el, ns, "w:qFormat", e.q_format);
+    }
+}
+
+/// The latent style definitions of a styles part (`w_CT_LatentStyles`).
+///
+/// Carries the six default attributes (`w:defLockedState`,
+/// `w:defUIPriority`, `w:defSemiHidden`, `w:defUnhideWhenUsed`,
+/// `w:defQFormat`, `w:count`) and the list of
+/// [`LsdException`] overrides.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LatentStyles {
+    def_locked_state: Option<ST_OnOff>,
+    def_ui_priority: Option<ST_DecimalNumber>,
+    def_semi_hidden: Option<ST_OnOff>,
+    def_unhide_when_used: Option<ST_OnOff>,
+    def_q_format: Option<ST_OnOff>,
+    count: Option<ST_DecimalNumber>,
+    lsd_exceptions: Vec<LsdException>,
+}
+
+impl LatentStyles {
+    /// Create empty latent style definitions.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `w:defLockedState`, if set.
+    pub fn def_locked_state(&self) -> Option<bool> {
+        self.def_locked_state.map(|v| v.as_bool())
+    }
+
+    /// Set `w:defLockedState`, or `None` to clear.
+    pub fn set_def_locked_state(&mut self, v: Option<bool>) {
+        self.def_locked_state = v.map(ST_OnOff::from);
+    }
+
+    /// `w:defUIPriority`, if set.
+    pub fn def_ui_priority(&self) -> Option<ST_DecimalNumber> {
+        self.def_ui_priority
+    }
+
+    /// Set `w:defUIPriority`, or `None` to clear.
+    pub fn set_def_ui_priority(&mut self, v: Option<ST_DecimalNumber>) {
+        self.def_ui_priority = v;
+    }
+
+    /// `w:defSemiHidden`, if set.
+    pub fn def_semi_hidden(&self) -> Option<bool> {
+        self.def_semi_hidden.map(|v| v.as_bool())
+    }
+
+    /// Set `w:defSemiHidden`, or `None` to clear.
+    pub fn set_def_semi_hidden(&mut self, v: Option<bool>) {
+        self.def_semi_hidden = v.map(ST_OnOff::from);
+    }
+
+    /// `w:defUnhideWhenUsed`, if set.
+    pub fn def_unhide_when_used(&self) -> Option<bool> {
+        self.def_unhide_when_used.map(|v| v.as_bool())
+    }
+
+    /// Set `w:defUnhideWhenUsed`, or `None` to clear.
+    pub fn set_def_unhide_when_used(&mut self, v: Option<bool>) {
+        self.def_unhide_when_used = v.map(ST_OnOff::from);
+    }
+
+    /// `w:defQFormat`, if set.
+    pub fn def_q_format(&self) -> Option<bool> {
+        self.def_q_format.map(|v| v.as_bool())
+    }
+
+    /// Set `w:defQFormat`, or `None` to clear.
+    pub fn set_def_q_format(&mut self, v: Option<bool>) {
+        self.def_q_format = v.map(ST_OnOff::from);
+    }
+
+    /// `w:count`, if set.
+    pub fn count(&self) -> Option<ST_DecimalNumber> {
+        self.count
+    }
+
+    /// Set `w:count`, or `None` to clear.
+    pub fn set_count(&mut self, v: Option<ST_DecimalNumber>) {
+        self.count = v;
+    }
+
+    /// The latent style exceptions (`w:lsdException*`), in declaration order.
+    pub fn lsd_exceptions(&self) -> &[LsdException] {
+        &self.lsd_exceptions
+    }
+
+    /// The latent style exceptions, as a mutable slice.
+    pub fn lsd_exceptions_mut(&mut self) -> &mut Vec<LsdException> {
+        &mut self.lsd_exceptions
+    }
+
+    /// Append a latent style exception.
+    pub fn push_lsd_exception(&mut self, e: LsdException) {
+        self.lsd_exceptions.push(e);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "latentStyles" {
+            return Err(unsupported(format!(
+                "expected w:latentStyles but got <{}>",
+                el.local_name()
+            )));
+        }
+        let def_locked_state = optional_w_attr(el, expected_ns, "defLockedState")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let def_ui_priority = optional_w_attr(el, expected_ns, "defUIPriority")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let def_semi_hidden = optional_w_attr(el, expected_ns, "defSemiHidden")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let def_unhide_when_used = optional_w_attr(el, expected_ns, "defUnhideWhenUsed")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let def_q_format = optional_w_attr(el, expected_ns, "defQFormat")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let count = optional_w_attr(el, expected_ns, "count")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut lsd_exceptions = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:latentStyles>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "lsdException" => {
+                    lsd_exceptions.push(LsdException::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "latentStyles child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            def_locked_state,
+            def_ui_priority,
+            def_semi_hidden,
+            def_unhide_when_used,
+            def_q_format,
+            count,
+            lsd_exceptions,
+        })
+    }
+
+    fn append(e: &LatentStyles, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_optional_onoff(el, ns, "w:defLockedState", e.def_locked_state);
+        if let Some(v) = e.def_ui_priority {
+            el.set_attribute("w:defUIPriority", Some(ns), Some(&v.to_string()))
+                .expect("w:defUIPriority");
+        }
+        set_optional_onoff(el, ns, "w:defSemiHidden", e.def_semi_hidden);
+        set_optional_onoff(el, ns, "w:defUnhideWhenUsed", e.def_unhide_when_used);
+        set_optional_onoff(el, ns, "w:defQFormat", e.def_q_format);
+        if let Some(v) = e.count {
+            el.set_attribute("w:count", Some(ns), Some(&v.to_string()))
+                .expect("w:count");
+        }
+        for ex in &e.lsd_exceptions {
+            let mut child = doc
+                .create_element("w:lsdException", Some(ns.into()))
+                .expect("w:lsdException");
+            LsdException::append(ex, &mut child, doc, ns);
+            el.append_child(child).expect("append w:lsdException");
+        }
+    }
+}
+
+/// A table style conditional property override (`w_CT_TblStylePr`): the
+/// paragraph, run, table, row, and cell properties that apply to a particular
+/// part of a table (a whole table, first/last row, banding, or corner cell)
+/// when the table style is applied.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableStyleProperties {
+    /// `w:type` — the kind of override (required).
+    t_type: Option<ST_TblStyleOverrideType>,
+    /// `w:pPr` — paragraph properties for the part.
+    p_pr: Option<ParagraphProperties>,
+    /// `w:rPr` — run properties for the part.
+    r_pr: Option<RunProperties>,
+    /// `w:tblPr` — table properties for the part.
+    tbl_pr: Option<TableProperties>,
+    /// `w:trPr` — row properties for the part.
+    tr_pr: Option<TableRowProperties>,
+    /// `w:tcPr` — cell properties for the part.
+    tc_pr: Option<TableCellProperties>,
+}
+
+impl TableStyleProperties {
+    /// Create an empty table-style override (no `w:type`; not valid alone).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The kind of override (`w:type`).
+    pub fn t_type(&self) -> Option<ST_TblStyleOverrideType> {
+        self.t_type
+    }
+
+    /// Set the kind of override, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<ST_TblStyleOverrideType>) {
+        self.t_type = v;
+    }
+
+    /// The paragraph properties (`w:pPr`), if set.
+    pub fn p_pr(&self) -> Option<&ParagraphProperties> {
+        self.p_pr.as_ref()
+    }
+
+    /// Set the paragraph properties, or `None` to clear.
+    pub fn set_p_pr(&mut self, v: Option<ParagraphProperties>) {
+        self.p_pr = v;
+    }
+
+    /// The run properties (`w:rPr`), if set.
+    pub fn r_pr(&self) -> Option<&RunProperties> {
+        self.r_pr.as_ref()
+    }
+
+    /// Set the run properties, or `None` to clear.
+    pub fn set_r_pr(&mut self, v: Option<RunProperties>) {
+        self.r_pr = v;
+    }
+
+    /// The table properties (`w:tblPr`), if set.
+    pub fn tbl_pr(&self) -> Option<&TableProperties> {
+        self.tbl_pr.as_ref()
+    }
+
+    /// Set the table properties, or `None` to clear.
+    pub fn set_tbl_pr(&mut self, v: Option<TableProperties>) {
+        self.tbl_pr = v;
+    }
+
+    /// The row properties (`w:trPr`), if set.
+    pub fn tr_pr(&self) -> Option<&TableRowProperties> {
+        self.tr_pr.as_ref()
+    }
+
+    /// Set the row properties, or `None` to clear.
+    pub fn set_tr_pr(&mut self, v: Option<TableRowProperties>) {
+        self.tr_pr = v;
+    }
+
+    /// The cell properties (`w:tcPr`), if set.
+    pub fn tc_pr(&self) -> Option<&TableCellProperties> {
+        self.tc_pr.as_ref()
+    }
+
+    /// Set the cell properties, or `None` to clear.
+    pub fn set_tc_pr(&mut self, v: Option<TableCellProperties>) {
+        self.tc_pr = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "tblStylePr" {
+            return Err(unsupported(format!(
+                "expected w:tblStylePr but got <{}>",
+                el.local_name()
+            )));
+        }
+        let t_type = optional_w_attr(el, expected_ns, "type")
+            .map(|v| ST_TblStyleOverrideType::parse(&v))
+            .transpose()?;
+        let mut p_pr = None;
+        let mut r_pr = None;
+        let mut tbl_pr = None;
+        let mut tr_pr = None;
+        let mut tc_pr = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:tblStylePr>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "pPr" => {
+                    if p_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:pPr"));
+                    }
+                    p_pr = Some(ParagraphProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rPr" => {
+                    if r_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:rPr"));
+                    }
+                    r_pr = Some(RunProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tblPr" => {
+                    if tbl_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:tblPr"));
+                    }
+                    tbl_pr = Some(TableProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "trPr" => {
+                    if tr_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:trPr"));
+                    }
+                    tr_pr = Some(TableRowProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tcPr" => {
+                    if tc_pr.is_some() {
+                        return Err(unsupported("w:tblStylePr may contain at most one w:tcPr"));
+                    }
+                    tc_pr = Some(TableCellProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "tblStylePr child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            t_type,
+            p_pr,
+            r_pr,
+            tbl_pr,
+            tr_pr,
+            tc_pr,
+        })
+    }
+
+    fn append(
+        e: &TableStyleProperties,
+        el: &mut XmlElement,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) {
+        if let Some(v) = e.t_type {
+            el.set_attribute("w:type", Some(ns), Some(v.format()))
+                .expect("w:type");
+        }
+        if let Some(v) = &e.p_pr {
+            let mut child = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:pPr");
+        }
+        if let Some(v) = &e.r_pr {
+            let mut child = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:rPr");
+        }
+        if let Some(v) = &e.tbl_pr {
+            let mut child = doc
+                .create_element("w:tblPr", Some(ns.into()))
+                .expect("w:tblPr");
+            TableProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:tblPr");
+        }
+        if let Some(v) = &e.tr_pr {
+            let mut child = doc
+                .create_element("w:trPr", Some(ns.into()))
+                .expect("w:trPr");
+            TableRowProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:trPr");
+        }
+        if let Some(v) = &e.tc_pr {
+            let mut child = doc
+                .create_element("w:tcPr", Some(ns.into()))
+                .expect("w:tcPr");
+            TableCellProperties::append(v, &mut child, doc, ns);
+            el.append_child(child).expect("append w:tcPr");
+        }
+    }
+}
+
+/// A style definition (`w_CT_Style`): one `w:style` element of the styles
+/// part.
+///
+/// The attribute members (`w:type`, `w:styleId`, `w:default`,
+/// `w:customStyle`) and the element members of `w_CT_Style` are modelled;
+/// `w:pPr`, `w:rPr`, `w:tblPr`, `w:trPr`, and `w:tcPr` reuse the main
+/// document's property types.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Style {
+    /// `w:type` — the style type.
+    t_type: Option<ST_StyleType>,
+    /// `w:styleId` — the style identifier.
+    style_id: Option<ST_String>,
+    /// `w:default` — this is the default style of its type.
+    default: Option<ST_OnOff>,
+    /// `w:customStyle` — the style is user-defined.
+    custom_style: Option<ST_OnOff>,
+    /// `w:name` — the style's display name.
+    name: Option<ST_String>,
+    /// `w:aliases` — comma-separated aliases.
+    aliases: Option<ST_String>,
+    /// `w:basedOn` — the style this style is based on.
+    based_on: Option<ST_String>,
+    /// `w:next` — the style to apply after this style.
+    next: Option<ST_String>,
+    /// `w:link` — the linked style (character style for a paragraph style).
+    link: Option<ST_String>,
+    /// `w:autoRedefine` — redefine all instances automatically.
+    auto_redefine: Option<ST_OnOff>,
+    /// `w:hidden` — the style is hidden.
+    hidden: Option<ST_OnOff>,
+    /// `w:uiPriority` — the style's priority in the UI.
+    ui_priority: Option<ST_DecimalNumber>,
+    /// `w:semiHidden` — the style is hidden unless its contents are used.
+    semi_hidden: Option<ST_OnOff>,
+    /// `w:unhideWhenUsed` — the style is shown when used.
+    unhide_when_used: Option<ST_OnOff>,
+    /// `w:qFormat` — the style is shown in the style gallery.
+    q_format: Option<ST_OnOff>,
+    /// `w:locked` — the style cannot be redefined.
+    locked: Option<ST_OnOff>,
+    /// `w:personal` — the style is a personal style.
+    personal: Option<ST_OnOff>,
+    /// `w:personalCompose` — the style is a personal reply style.
+    personal_compose: Option<ST_OnOff>,
+    /// `w:personalReply` — the style is a personal reply style.
+    personal_reply: Option<ST_OnOff>,
+    /// `w:rsid` — the revision save ID the style was created/last modified in.
+    rsid: Option<ST_LongHexNumber>,
+    /// `w:pPr` — paragraph properties of the style.
+    p_pr: Option<ParagraphProperties>,
+    /// `w:rPr` — run properties of the style.
+    r_pr: Option<RunProperties>,
+    /// `w:tblPr` — table properties of the style.
+    tbl_pr: Option<TableProperties>,
+    /// `w:trPr` — row properties of the style.
+    tr_pr: Option<TableRowProperties>,
+    /// `w:tcPr` — cell properties of the style.
+    tc_pr: Option<TableCellProperties>,
+    /// `w:tblStylePr*` — conditional table style overrides.
+    tbl_style_pr: Vec<TableStyleProperties>,
+}
+
+impl Style {
+    /// Create a style definition of the given type and id.
+    pub fn with_identity(t_type: ST_StyleType, style_id: impl Into<String>) -> Self {
+        Self {
+            t_type: Some(t_type),
+            style_id: Some(ST_String::new(style_id.into())),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The style type (`w:type`).
+    pub fn t_type(&self) -> Option<ST_StyleType> {
+        self.t_type
+    }
+
+    /// Set the style type, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<ST_StyleType>) {
+        self.t_type = v;
+    }
+
+    /// The style id (`w:styleId`).
+    pub fn style_id(&self) -> Option<&str> {
+        self.style_id.as_ref().map(|s| s.format())
+    }
+
+    /// Set the style id, or `None` to clear.
+    pub fn set_style_id(&mut self, v: Option<impl Into<String>>) {
+        self.style_id = v.map(|v| ST_String::new(v.into()));
+    }
+
+    /// `w:default`, if set.
+    pub fn default(&self) -> Option<bool> {
+        self.default.map(|v| v.as_bool())
+    }
+
+    /// Set `w:default`, or `None` to clear.
+    pub fn set_default(&mut self, v: Option<bool>) {
+        self.default = v.map(ST_OnOff::from);
+    }
+
+    /// `w:customStyle`, if set.
+    pub fn custom_style(&self) -> Option<bool> {
+        self.custom_style.map(|v| v.as_bool())
+    }
+
+    /// Set `w:customStyle`, or `None` to clear.
+    pub fn set_custom_style(&mut self, v: Option<bool>) {
+        self.custom_style = v.map(ST_OnOff::from);
+    }
+
+    /// The style's display name (`w:name`), if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the style's display name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<ST_String>) {
+        self.name = v;
+    }
+
+    /// The style aliases (`w:aliases`), if set.
+    pub fn aliases(&self) -> Option<&ST_String> {
+        self.aliases.as_ref()
+    }
+
+    /// Set the style aliases, or `None` to clear.
+    pub fn set_aliases(&mut self, v: Option<ST_String>) {
+        self.aliases = v;
+    }
+
+    /// The based-on style (`w:basedOn`), if set.
+    pub fn based_on(&self) -> Option<&ST_String> {
+        self.based_on.as_ref()
+    }
+
+    /// Set the based-on style, or `None` to clear.
+    pub fn set_based_on(&mut self, v: Option<ST_String>) {
+        self.based_on = v;
+    }
+
+    /// The next style (`w:next`), if set.
+    pub fn next(&self) -> Option<&ST_String> {
+        self.next.as_ref()
+    }
+
+    /// Set the next style, or `None` to clear.
+    pub fn set_next(&mut self, v: Option<ST_String>) {
+        self.next = v;
+    }
+
+    /// The linked style (`w:link`), if set.
+    pub fn link(&self) -> Option<&ST_String> {
+        self.link.as_ref()
+    }
+
+    /// Set the linked style, or `None` to clear.
+    pub fn set_link(&mut self, v: Option<ST_String>) {
+        self.link = v;
+    }
+
+    /// `w:autoRedefine`, if set.
+    pub fn auto_redefine(&self) -> Option<bool> {
+        self.auto_redefine.map(|v| v.as_bool())
+    }
+
+    /// Set `w:autoRedefine`, or `None` to clear.
+    pub fn set_auto_redefine(&mut self, v: Option<bool>) {
+        self.auto_redefine = v.map(ST_OnOff::from);
+    }
+
+    /// `w:hidden`, if set.
+    pub fn hidden(&self) -> Option<bool> {
+        self.hidden.map(|v| v.as_bool())
+    }
+
+    /// Set `w:hidden`, or `None` to clear.
+    pub fn set_hidden(&mut self, v: Option<bool>) {
+        self.hidden = v.map(ST_OnOff::from);
+    }
+
+    /// `w:uiPriority`, if set.
+    pub fn ui_priority(&self) -> Option<ST_DecimalNumber> {
+        self.ui_priority
+    }
+
+    /// Set `w:uiPriority`, or `None` to clear.
+    pub fn set_ui_priority(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ui_priority = v;
+    }
+
+    /// `w:semiHidden`, if set.
+    pub fn semi_hidden(&self) -> Option<bool> {
+        self.semi_hidden.map(|v| v.as_bool())
+    }
+
+    /// Set `w:semiHidden`, or `None` to clear.
+    pub fn set_semi_hidden(&mut self, v: Option<bool>) {
+        self.semi_hidden = v.map(ST_OnOff::from);
+    }
+
+    /// `w:unhideWhenUsed`, if set.
+    pub fn unhide_when_used(&self) -> Option<bool> {
+        self.unhide_when_used.map(|v| v.as_bool())
+    }
+
+    /// Set `w:unhideWhenUsed`, or `None` to clear.
+    pub fn set_unhide_when_used(&mut self, v: Option<bool>) {
+        self.unhide_when_used = v.map(ST_OnOff::from);
+    }
+
+    /// `w:qFormat`, if set.
+    pub fn q_format(&self) -> Option<bool> {
+        self.q_format.map(|v| v.as_bool())
+    }
+
+    /// Set `w:qFormat`, or `None` to clear.
+    pub fn set_q_format(&mut self, v: Option<bool>) {
+        self.q_format = v.map(ST_OnOff::from);
+    }
+
+    /// `w:locked`, if set.
+    pub fn locked(&self) -> Option<bool> {
+        self.locked.map(|v| v.as_bool())
+    }
+
+    /// Set `w:locked`, or `None` to clear.
+    pub fn set_locked(&mut self, v: Option<bool>) {
+        self.locked = v.map(ST_OnOff::from);
+    }
+
+    /// `w:personal`, if set.
+    pub fn personal(&self) -> Option<bool> {
+        self.personal.map(|v| v.as_bool())
+    }
+
+    /// Set `w:personal`, or `None` to clear.
+    pub fn set_personal(&mut self, v: Option<bool>) {
+        self.personal = v.map(ST_OnOff::from);
+    }
+
+    /// `w:personalCompose`, if set.
+    pub fn personal_compose(&self) -> Option<bool> {
+        self.personal_compose.map(|v| v.as_bool())
+    }
+
+    /// Set `w:personalCompose`, or `None` to clear.
+    pub fn set_personal_compose(&mut self, v: Option<bool>) {
+        self.personal_compose = v.map(ST_OnOff::from);
+    }
+
+    /// `w:personalReply`, if set.
+    pub fn personal_reply(&self) -> Option<bool> {
+        self.personal_reply.map(|v| v.as_bool())
+    }
+
+    /// Set `w:personalReply`, or `None` to clear.
+    pub fn set_personal_reply(&mut self, v: Option<bool>) {
+        self.personal_reply = v.map(ST_OnOff::from);
+    }
+
+    /// The revision save ID (`w:rsid`), if set.
+    pub fn rsid(&self) -> Option<&ST_LongHexNumber> {
+        self.rsid.as_ref()
+    }
+
+    /// Set the revision save ID, or `None` to clear.
+    pub fn set_rsid(&mut self, v: Option<ST_LongHexNumber>) {
+        self.rsid = v;
+    }
+
+    /// The paragraph properties (`w:pPr`), if set.
+    pub fn p_pr(&self) -> Option<&ParagraphProperties> {
+        self.p_pr.as_ref()
+    }
+
+    /// Set the paragraph properties, or `None` to clear.
+    pub fn set_p_pr(&mut self, v: Option<ParagraphProperties>) {
+        self.p_pr = v;
+    }
+
+    /// The run properties (`w:rPr`), if set.
+    pub fn r_pr(&self) -> Option<&RunProperties> {
+        self.r_pr.as_ref()
+    }
+
+    /// Set the run properties, or `None` to clear.
+    pub fn set_r_pr(&mut self, v: Option<RunProperties>) {
+        self.r_pr = v;
+    }
+
+    /// The table properties (`w:tblPr`), if set.
+    pub fn tbl_pr(&self) -> Option<&TableProperties> {
+        self.tbl_pr.as_ref()
+    }
+
+    /// Set the table properties, or `None` to clear.
+    pub fn set_tbl_pr(&mut self, v: Option<TableProperties>) {
+        self.tbl_pr = v;
+    }
+
+    /// The row properties (`w:trPr`), if set.
+    pub fn tr_pr(&self) -> Option<&TableRowProperties> {
+        self.tr_pr.as_ref()
+    }
+
+    /// Set the row properties, or `None` to clear.
+    pub fn set_tr_pr(&mut self, v: Option<TableRowProperties>) {
+        self.tr_pr = v;
+    }
+
+    /// The cell properties (`w:tcPr`), if set.
+    pub fn tc_pr(&self) -> Option<&TableCellProperties> {
+        self.tc_pr.as_ref()
+    }
+
+    /// Set the cell properties, or `None` to clear.
+    pub fn set_tc_pr(&mut self, v: Option<TableCellProperties>) {
+        self.tc_pr = v;
+    }
+
+    /// The conditional table style overrides (`w:tblStylePr*`), in declaration
+    /// order.
+    pub fn tbl_style_pr(&self) -> &[TableStyleProperties] {
+        &self.tbl_style_pr
+    }
+
+    /// The conditional table style overrides, as a mutable slice.
+    pub fn tbl_style_pr_mut(&mut self) -> &mut Vec<TableStyleProperties> {
+        &mut self.tbl_style_pr
+    }
+
+    /// Append a conditional table style override.
+    pub fn push_tbl_style_pr(&mut self, v: TableStyleProperties) {
+        self.tbl_style_pr.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "style" {
+            return Err(unsupported(format!(
+                "expected w:style but got <{}>",
+                el.local_name()
+            )));
+        }
+        let t_type = optional_w_attr(el, expected_ns, "type")
+            .map(|v| ST_StyleType::parse(&v))
+            .transpose()?;
+        let style_id = optional_w_attr(el, expected_ns, "styleId").map(ST_String::new);
+        let default = optional_w_attr(el, expected_ns, "default")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let custom_style = optional_w_attr(el, expected_ns, "customStyle")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let mut name = None;
+        let mut aliases = None;
+        let mut based_on = None;
+        let mut next = None;
+        let mut link = None;
+        let mut auto_redefine = None;
+        let mut hidden = None;
+        let mut ui_priority = None;
+        let mut semi_hidden = None;
+        let mut unhide_when_used = None;
+        let mut q_format = None;
+        let mut locked = None;
+        let mut personal = None;
+        let mut personal_compose = None;
+        let mut personal_reply = None;
+        let mut rsid = None;
+        let mut p_pr = None;
+        let mut r_pr = None;
+        let mut tbl_pr = None;
+        let mut tr_pr = None;
+        let mut tc_pr = None;
+        let mut tbl_style_pr = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:style>: <{}> is in {:?} but the styles namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "name" => {
+                    name = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "aliases" => {
+                    aliases = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "basedOn" => {
+                    based_on = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "next" => {
+                    next = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "link" => {
+                    link = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autoRedefine" => {
+                    auto_redefine = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "hidden" => {
+                    hidden = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "uiPriority" => {
+                    // w:uiPriority is w_CT_DecimalNumber = attribute w:val { w_ST_DecimalNumber }
+                    ui_priority = optional_w_attr(&child, expected_ns, "val")
+                        .map(|v| ST_DecimalNumber::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "semiHidden" => {
+                    semi_hidden = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "unhideWhenUsed" => {
+                    unhide_when_used = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "qFormat" => {
+                    q_format = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "locked" => {
+                    locked = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "personal" => {
+                    personal = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "personalCompose" => {
+                    personal_compose = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "personalReply" => {
+                    personal_reply = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rsid" => {
+                    rsid = Some(w_val_long_hex(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pPr" => {
+                    if p_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:pPr"));
+                    }
+                    p_pr = Some(ParagraphProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rPr" => {
+                    if r_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:rPr"));
+                    }
+                    r_pr = Some(RunProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tblPr" => {
+                    if tbl_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:tblPr"));
+                    }
+                    tbl_pr = Some(TableProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "trPr" => {
+                    if tr_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:trPr"));
+                    }
+                    tr_pr = Some(TableRowProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tcPr" => {
+                    if tc_pr.is_some() {
+                        return Err(unsupported("w:style may contain at most one w:tcPr"));
+                    }
+                    tc_pr = Some(TableCellProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tblStylePr" => {
+                    tbl_style_pr.push(TableStyleProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "style child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            t_type,
+            style_id,
+            default,
+            custom_style,
+            name,
+            aliases,
+            based_on,
+            next,
+            link,
+            auto_redefine,
+            hidden,
+            ui_priority,
+            semi_hidden,
+            unhide_when_used,
+            q_format,
+            locked,
+            personal,
+            personal_compose,
+            personal_reply,
+            rsid,
+            p_pr,
+            r_pr,
+            tbl_pr,
+            tr_pr,
+            tc_pr,
+            tbl_style_pr,
+        })
+    }
+
+    fn append(s: &Style, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = s.t_type {
+            el.set_attribute("w:type", Some(ns), Some(v.format()))
+                .expect("w:type");
+        }
+        if let Some(v) = &s.style_id {
+            el.set_attribute("w:styleId", Some(ns), Some(v.format()))
+                .expect("w:styleId");
+        }
+        set_optional_onoff(el, ns, "w:default", s.default);
+        set_optional_onoff(el, ns, "w:customStyle", s.custom_style);
+        append_w_ct_string_el(doc, "w:name", s.name.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:aliases", s.aliases.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:basedOn", s.based_on.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:next", s.next.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:link", s.link.as_ref(), el, ns);
+        append_style_flag_el(doc, "w:autoRedefine", s.auto_redefine, el, ns);
+        append_style_flag_el(doc, "w:hidden", s.hidden, el, ns);
+        if let Some(v) = s.ui_priority {
+            let mut e = doc
+                .create_element("w:uiPriority", Some(ns.into()))
+                .expect("w:uiPriority");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:uiPriority val");
+            el.append_child(e).expect("append w:uiPriority");
+        }
+        append_style_flag_el(doc, "w:semiHidden", s.semi_hidden, el, ns);
+        append_style_flag_el(doc, "w:unhideWhenUsed", s.unhide_when_used, el, ns);
+        append_style_flag_el(doc, "w:qFormat", s.q_format, el, ns);
+        append_style_flag_el(doc, "w:locked", s.locked, el, ns);
+        append_style_flag_el(doc, "w:personal", s.personal, el, ns);
+        append_style_flag_el(doc, "w:personalCompose", s.personal_compose, el, ns);
+        append_style_flag_el(doc, "w:personalReply", s.personal_reply, el, ns);
+        if let Some(v) = &s.rsid {
+            let mut e = doc
+                .create_element("w:rsid", Some(ns.into()))
+                .expect("w:rsid");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:rsid val");
+            el.append_child(e).expect("append w:rsid");
+        }
+        if let Some(v) = &s.p_pr {
+            let mut e = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:pPr");
+        }
+        if let Some(v) = &s.r_pr {
+            let mut e = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:rPr");
+        }
+        if let Some(v) = &s.tbl_pr {
+            let mut e = doc
+                .create_element("w:tblPr", Some(ns.into()))
+                .expect("w:tblPr");
+            TableProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tblPr");
+        }
+        if let Some(v) = &s.tr_pr {
+            let mut e = doc
+                .create_element("w:trPr", Some(ns.into()))
+                .expect("w:trPr");
+            TableRowProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:trPr");
+        }
+        if let Some(v) = &s.tc_pr {
+            let mut e = doc
+                .create_element("w:tcPr", Some(ns.into()))
+                .expect("w:tcPr");
+            TableCellProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tcPr");
+        }
+        for tsp in &s.tbl_style_pr {
+            let mut e = doc
+                .create_element("w:tblStylePr", Some(ns.into()))
+                .expect("w:tblStylePr");
+            TableStyleProperties::append(tsp, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tblStylePr");
+        }
+    }
+}
+
+/// Append an optional `w_CT_String` element (attribute `w:val`).
+fn append_w_ct_string_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<&ST_String>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w_CT_String");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w_CT_String");
+    }
+}
+
+/// Append an optional on/off style element (`w_CT_OnOff` with optional
+/// `w:val`; a bare element means on).
+fn append_style_flag_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_OnOff>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        append_onoff_el(doc, qname, &v, el, ns);
+    }
+}
+
+/// Read the required `w:val` of a `w_CT_LongHexNumber` element
+/// (an [`ST_LongHexNumber`]).
+fn w_val_long_hex(el: &XmlElement, expected_ns: &str) -> Result<ST_LongHexNumber, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_LongHexNumber::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:rsid requires a w:val of w_ST_LongHexNumber"))
+}
+
+/// Read the required `w:val` of a `w_CT_DecimalNumber` element
+/// (an [`ST_DecimalNumber`]).
+fn w_val_decimal_number(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_DecimalNumber, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_DecimalNumber::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:val requires a w:val of w_ST_DecimalNumber"))
+}
+
+/// Append an optional `w_CT_DecimalNumber` element (attribute `w:val`) with
+/// the given qualified name.
+fn append_decimal_number_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_DecimalNumber>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w_CT_DecimalNumber");
+        let val = v.to_string();
+        e.set_attribute("w:val", Some(ns), Some(&val))
+            .expect("w:val");
+        el.append_child(e).expect("append w_CT_DecimalNumber");
+    }
+}
+
+/// Read the optional `w:val` attribute of an element in the given namespace.
+fn w_val_optional_attr(el: &XmlElement, expected_ns: &str, name: &str) -> Option<String> {
+    optional_w_attr(el, expected_ns, name)
+}
+
+/// Append an optional element with an `r:id` attribute holding an
+/// [`ST_RelationshipId`] value.
+fn append_rel_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<&ST_RelationshipId>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:rel");
+        e.set_attribute("r:id", Some(r_ns_for(ns)), Some(v.format()))
+            .expect("r:id");
+        el.append_child(e).expect("append w:rel");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding a
+/// [`ST_PixelsMeasure`] value.
+fn append_pixels_measure_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_PixelsMeasure>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:pixels");
+        e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:pixels");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_FrameScrollbar`] value.
+fn append_scrollbar_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_FrameScrollbar>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:scrollbar");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:scrollbar");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_FrameLayout`] value.
+fn append_frame_layout_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_FrameLayout>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:frameLayout");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:frameLayout");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding a
+/// [`ST_TwipsMeasure`] value.
+fn append_twips_measure_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_TwipsMeasure>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:twips");
+        e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:twips");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_HexColor`] value.
+fn append_hexcolor_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<&ST_HexColor>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:color");
+        let val = v.to_string();
+        e.set_attribute("w:val", Some(ns), Some(&val))
+            .expect("w:val");
+        el.append_child(e).expect("append w:color");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_SignedTwipsMeasure`] value.
+fn append_signed_twips_measure_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: &ST_SignedTwipsMeasure,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    let mut e = doc.create_element(qname, Some(ns.into())).expect("w:signedTwips");
+    e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+        .expect("w:val");
+    el.append_child(e).expect("append w:signedTwips");
+}
+
+/// Append an optional element with a `w:val` attribute holding a border style
+/// name (a [`literal_type!` value, stored verbatim]).
+fn append_border_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<&ST_Border>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:border");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:border");
+    }
+}
+
+/// Append an optional element with a `w:val` attribute holding an
+/// [`ST_TargetScreenSz`] value.
+fn append_target_screen_sz_el(
+    doc: &anyxml::tree::Document,
+    qname: &str,
+    v: Option<ST_TargetScreenSz>,
+    el: &mut XmlElement,
+    ns: &str,
+) {
+    if let Some(v) = v {
+        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:targetScreenSz");
+        e.set_attribute("w:val", Some(ns), Some(v.format()))
+            .expect("w:val");
+        el.append_child(e).expect("append w:targetScreenSz");
+    }
+}
+
+/// Read the required `w:val` of a `w_CT_Jc` element (an [`ST_Jc`]).
+fn w_val_jc(el: &XmlElement, expected_ns: &str) -> Result<ST_Jc, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_Jc::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:jc requires a w:val of w_ST_Jc"))
+}
+
+/// Read the required `w:val` of a `w_CT_LevelSuffix` element
+/// (an [`ST_LevelSuffix`]).
+fn w_val_level_suffix(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_LevelSuffix, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_LevelSuffix::parse(&attr.value());
+        }
+    }
+    Err(unsupported("w:suff requires a w:val of w_ST_LevelSuffix"))
+}
+
+/// Read the required `w:val` of a `w_CT_MultiLevelType` element
+/// (an [`ST_MultiLevelType`]).
+fn w_val_multi_level_type(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<ST_MultiLevelType, OOXMLPartError> {
+    for attr in el.attributes() {
+        if attr.local_name().as_ref() == "val"
+            && attr.namespace_name().as_deref() == Some(expected_ns)
+        {
+            return ST_MultiLevelType::parse(&attr.value());
+        }
+    }
+    Err(unsupported(
+        "w:multiLevelType requires a w:val of w_ST_MultiLevelType",
+    ))
+}
+
+/// A WordprocessingML numbering part (`w:numbering` element,
+/// `word/numbering.xml`; ECMA-376 18.6.27).
+///
+/// The model mirrors `w_CT_Numbering`: zero or more picture-bullet
+/// definitions ([`NumPicBullet`] / `w:numPicBullet`), zero or more abstract
+/// numbering definitions ([`AbstractNum`] / `w:abstractNum`), zero or more
+/// concrete numbering definitions ([`Num`] / `w:num`), and an optional
+/// `w:numIdMacAtCleanup`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Numbering {
+    conformance: ConformanceClass,
+    num_pic_bullets: Vec<NumPicBullet>,
+    abstract_nums: Vec<AbstractNum>,
+    nums: Vec<Num>,
+    num_id_mac_at_cleanup: Option<ST_DecimalNumber>,
+}
+
+impl Default for Numbering {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            num_pic_bullets: Vec::new(),
+            abstract_nums: Vec::new(),
+            nums: Vec::new(),
+            num_id_mac_at_cleanup: None,
+        }
+    }
+}
+
+impl Numbering {
+    /// Create an empty numbering part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty numbering part targeting the given conformance class.
+    /// The conformance class selects the namespace used by
+    /// [`Numbering::to_xml`].
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this numbering part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The picture-bullet definitions (`w:numPicBullet*`), in declaration
+    /// order.
+    pub fn num_pic_bullets(&self) -> &[NumPicBullet] {
+        &self.num_pic_bullets
+    }
+
+    /// The picture-bullet definitions, as a mutable slice.
+    pub fn num_pic_bullets_mut(&mut self) -> &mut Vec<NumPicBullet> {
+        &mut self.num_pic_bullets
+    }
+
+    /// Append a picture-bullet definition.
+    pub fn push_num_pic_bullet(&mut self, v: NumPicBullet) {
+        self.num_pic_bullets.push(v);
+    }
+
+    /// The picture-bullet definition with the given
+    /// `w:numPicBulletId`, if any.
+    pub fn num_pic_bullet_by_id(&self, num_pic_bullet_id: i64) -> Option<&NumPicBullet> {
+        self.num_pic_bullets.iter().find(|npb| {
+            npb.num_pic_bullet_id()
+                .is_some_and(|v| v.as_i64() == num_pic_bullet_id)
+        })
+    }
+
+    /// The abstract numbering definitions (`w:abstractNum*`), in declaration
+    /// order.
+    pub fn abstract_nums(&self) -> &[AbstractNum] {
+        &self.abstract_nums
+    }
+
+    /// The abstract numbering definitions, as a mutable slice.
+    pub fn abstract_nums_mut(&mut self) -> &mut Vec<AbstractNum> {
+        &mut self.abstract_nums
+    }
+
+    /// Append an abstract numbering definition.
+    pub fn push_abstract_num(&mut self, v: AbstractNum) {
+        self.abstract_nums.push(v);
+    }
+
+    /// The abstract numbering definition with the given `w:abstractNumId`, if
+    /// any.
+    pub fn abstract_num_by_id(&self, abstract_num_id: i64) -> Option<&AbstractNum> {
+        self.abstract_nums.iter().find(|an| {
+            an.abstract_num_id()
+                .is_some_and(|v| v.as_i64() == abstract_num_id)
+        })
+    }
+
+    /// The concrete numbering definitions (`w:num*`), in declaration order.
+    pub fn nums(&self) -> &[Num] {
+        &self.nums
+    }
+
+    /// The concrete numbering definitions, as a mutable slice.
+    pub fn nums_mut(&mut self) -> &mut Vec<Num> {
+        &mut self.nums
+    }
+
+    /// Append a concrete numbering definition.
+    pub fn push_num(&mut self, v: Num) {
+        self.nums.push(v);
+    }
+
+    /// The concrete numbering definition with the given `w:numId`, if any.
+    pub fn num_by_id(&self, num_id: i64) -> Option<&Num> {
+        self.nums
+            .iter()
+            .find(|n| n.num_id().is_some_and(|v| v.as_i64() == num_id))
+    }
+
+    /// The `w:numIdMacAtCleanup` value, if present.
+    pub fn num_id_mac_at_cleanup(&self) -> Option<ST_DecimalNumber> {
+        self.num_id_mac_at_cleanup
+    }
+
+    /// Set `w:numIdMacAtCleanup`, or `None` to clear.
+    pub fn set_num_id_mac_at_cleanup(&mut self, v: Option<ST_DecimalNumber>) {
+        self.num_id_mac_at_cleanup = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML numbering part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(
+            PartName::WordprocessingMLNumberingDefinitions,
+            conformance,
+            xml,
+        )?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    ///
+    /// Useful when a caller has already validated the XML (for example, an OPC
+    /// package reader that validates while unpacking).
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "numbering" {
+            return Err(unsupported(format!(
+                "expected <numbering> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "numbering root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut num_pic_bullets = Vec::new();
+        let mut abstract_nums = Vec::new();
+        let mut nums = Vec::new();
+        let mut num_id_mac_at_cleanup = None;
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:numbering>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "numPicBullet" => {
+                    num_pic_bullets.push(NumPicBullet::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "abstractNum" => {
+                    abstract_nums.push(AbstractNum::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "num" => {
+                    nums.push(Num::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numIdMacAtCleanup" => {
+                    if num_id_mac_at_cleanup.is_some() {
+                        return Err(unsupported(
+                            "w:numbering may contain at most one w:numIdMacAtCleanup",
+                        ));
+                    }
+                    num_id_mac_at_cleanup = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "numbering child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            conformance,
+            num_pic_bullets,
+            abstract_nums,
+            nums,
+            num_id_mac_at_cleanup,
+        })
+    }
+
+    /// Serialize the numbering part to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class.
+    /// Definitions that are not set are omitted.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:numbering", Some(ns.into()))
+            .expect("w:numbering");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for npb in &self.num_pic_bullets {
+            let mut e = doc
+                .create_element("w:numPicBullet", Some(ns.into()))
+                .expect("w:numPicBullet");
+            NumPicBullet::append(npb, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:numPicBullet");
+        }
+        for an in &self.abstract_nums {
+            let mut e = doc
+                .create_element("w:abstractNum", Some(ns.into()))
+                .expect("w:abstractNum");
+            AbstractNum::append(an, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:abstractNum");
+        }
+        for n in &self.nums {
+            let mut e = doc.create_element("w:num", Some(ns.into())).expect("w:num");
+            Num::append(n, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:num");
+        }
+        if let Some(v) = self.num_id_mac_at_cleanup {
+            append_decimal_number_el(&doc, "w:numIdMacAtCleanup", Some(v), &mut root, ns);
+        }
+        doc.append_child(root).expect("append w:numbering");
+        doc.to_string()
+    }
+}
+
+/// An abstract numbering definition (`w_CT_AbstractNum`): one
+/// `w:abstractNum` element of the numbering part.
+///
+/// Defines the number format, level text, and other properties of each level
+/// of a multi-level list, independent of any concrete list instance.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AbstractNum {
+    /// `w:abstractNumId` — the abstract numbering identifier (required).
+    abstract_num_id: Option<ST_DecimalNumber>,
+    /// `w:nsid` — the namespace ID of the numbering (a hex value).
+    nsid: Option<ST_LongHexNumber>,
+    /// `w:multiLevelType` — the multi-level type of this definition.
+    multi_level_type: Option<ST_MultiLevelType>,
+    /// `w:tmpl` — the template the numbering is based on.
+    tmpl: Option<ST_LongHexNumber>,
+    /// `w:name` — the display name of the numbering.
+    name: Option<ST_String>,
+    /// `w:styleLink` — the style link for the numbering.
+    style_link: Option<ST_String>,
+    /// `w:numStyleLink` — the numbering style link for the numbering.
+    num_style_link: Option<ST_String>,
+    /// `w:lvl*` — the level definitions of this abstract numbering.
+    lvl: Vec<Lvl>,
+}
+
+impl AbstractNum {
+    /// Create an empty abstract numbering definition (no
+    /// `w:abstractNumId`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create an abstract numbering definition with the given
+    /// `w:abstractNumId`.
+    pub fn with_id(abstract_num_id: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            abstract_num_id: Some(abstract_num_id.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The abstract numbering identifier (`w:abstractNumId`).
+    pub fn abstract_num_id(&self) -> Option<ST_DecimalNumber> {
+        self.abstract_num_id
+    }
+
+    /// Set the abstract numbering identifier, or `None` to clear.
+    pub fn set_abstract_num_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.abstract_num_id = v;
+    }
+
+    /// The namespace ID (`w:nsid`), if set.
+    pub fn nsid(&self) -> Option<&ST_LongHexNumber> {
+        self.nsid.as_ref()
+    }
+
+    /// Set the namespace ID, or `None` to clear.
+    pub fn set_nsid(&mut self, v: Option<ST_LongHexNumber>) {
+        self.nsid = v;
+    }
+
+    /// The multi-level type (`w:multiLevelType`), if set.
+    pub fn multi_level_type(&self) -> Option<ST_MultiLevelType> {
+        self.multi_level_type
+    }
+
+    /// Set the multi-level type, or `None` to clear.
+    pub fn set_multi_level_type(&mut self, v: Option<ST_MultiLevelType>) {
+        self.multi_level_type = v;
+    }
+
+    /// The template (`w:tmpl`), if set.
+    pub fn tmpl(&self) -> Option<&ST_LongHexNumber> {
+        self.tmpl.as_ref()
+    }
+
+    /// Set the template, or `None` to clear.
+    pub fn set_tmpl(&mut self, v: Option<ST_LongHexNumber>) {
+        self.tmpl = v;
+    }
+
+    /// The display name (`w:name`), if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the display name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<ST_String>) {
+        self.name = v;
+    }
+
+    /// The style link (`w:styleLink`), if set.
+    pub fn style_link(&self) -> Option<&ST_String> {
+        self.style_link.as_ref()
+    }
+
+    /// Set the style link, or `None` to clear.
+    pub fn set_style_link(&mut self, v: Option<ST_String>) {
+        self.style_link = v;
+    }
+
+    /// The numbering style link (`w:numStyleLink`), if set.
+    pub fn num_style_link(&self) -> Option<&ST_String> {
+        self.num_style_link.as_ref()
+    }
+
+    /// Set the numbering style link, or `None` to clear.
+    pub fn set_num_style_link(&mut self, v: Option<ST_String>) {
+        self.num_style_link = v;
+    }
+
+    /// The level definitions (`w:lvl*`), in declaration order.
+    pub fn lvl(&self) -> &[Lvl] {
+        &self.lvl
+    }
+
+    /// The level definitions, as a mutable slice.
+    pub fn lvl_mut(&mut self) -> &mut Vec<Lvl> {
+        &mut self.lvl
+    }
+
+    /// Append a level definition.
+    pub fn push_lvl(&mut self, v: Lvl) {
+        self.lvl.push(v);
+    }
+
+    /// The level definition for the given `w:ilvl`, if any.
+    pub fn lvl_by_ilvl(&self, ilvl: i64) -> Option<&Lvl> {
+        self.lvl
+            .iter()
+            .find(|l| l.ilvl().is_some_and(|v| v.as_i64() == ilvl))
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "abstractNum" {
+            return Err(unsupported(format!(
+                "expected <abstractNum> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let abstract_num_id = optional_w_attr(el, expected_ns, "abstractNumId")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut nsid = None;
+        let mut multi_level_type = None;
+        let mut tmpl = None;
+        let mut name = None;
+        let mut style_link = None;
+        let mut num_style_link = None;
+        let mut lvl = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:abstractNum>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "nsid" => {
+                    nsid = Some(w_val_long_hex(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "multiLevelType" => {
+                    multi_level_type = Some(w_val_multi_level_type(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "tmpl" => {
+                    tmpl = Some(w_val_long_hex(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "name" => {
+                    name = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "styleLink" => {
+                    style_link = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numStyleLink" => {
+                    num_style_link = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvl" => {
+                    lvl.push(Lvl::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "abstractNum child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            abstract_num_id,
+            nsid,
+            multi_level_type,
+            tmpl,
+            name,
+            style_link,
+            num_style_link,
+            lvl,
+        })
+    }
+
+    fn append(an: &AbstractNum, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = an.abstract_num_id {
+            el.set_attribute("w:abstractNumId", Some(ns), Some(&v.to_string()))
+                .expect("w:abstractNumId");
+        }
+        if let Some(v) = &an.nsid {
+            let mut e = doc
+                .create_element("w:nsid", Some(ns.into()))
+                .expect("w:nsid");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:nsid val");
+            el.append_child(e).expect("append w:nsid");
+        }
+        if let Some(v) = an.multi_level_type {
+            let mut e = doc
+                .create_element("w:multiLevelType", Some(ns.into()))
+                .expect("w:multiLevelType");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:multiLevelType");
+        }
+        if let Some(v) = &an.tmpl {
+            let mut e = doc
+                .create_element("w:tmpl", Some(ns.into()))
+                .expect("w:tmpl");
+            e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
+                .expect("w:tmpl val");
+            el.append_child(e).expect("append w:tmpl");
+        }
+        append_w_ct_string_el(doc, "w:name", an.name.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:styleLink", an.style_link.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:numStyleLink", an.num_style_link.as_ref(), el, ns);
+        for l in &an.lvl {
+            let mut e = doc.create_element("w:lvl", Some(ns.into())).expect("w:lvl");
+            Lvl::append(l, &mut e, doc, ns);
+            el.append_child(e).expect("append w:lvl");
+        }
+    }
+}
+
+/// A level definition (`w_CT_Lvl`): one `w:lvl` element of an abstract
+/// numbering or a numbering-level override.
+///
+/// Defines the number format, level text, and other properties of a single
+/// level of a list.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Lvl {
+    /// `w:ilvl` — the level index (0-8) (required).
+    ilvl: Option<ST_DecimalNumber>,
+    /// `w:tplc` — the template ID of this level.
+    tplc: Option<ST_LongHexNumber>,
+    /// `w:tentative` — this level is tentative.
+    tentative: Option<ST_OnOff>,
+    /// `w:start` — the starting number of this level.
+    start: Option<ST_DecimalNumber>,
+    /// `w:numFmt` — the number format of this level.
+    num_fmt: Option<NumFmt>,
+    /// `w:lvlRestart` — the level at which this level restarts.
+    lvl_restart: Option<ST_DecimalNumber>,
+    /// `w:pStyle` — the paragraph style for this level.
+    p_style: Option<ST_String>,
+    /// `w:isLgl` — the number is displayed as legal (e.g. `1` not `one`).
+    is_lgl: Option<ST_OnOff>,
+    /// `w:suff` — the suffix after the number (tab, space, nothing).
+    suff: Option<ST_LevelSuffix>,
+    /// `w:lvlText` — the level text (the number format pattern).
+    lvl_text: Option<LevelText>,
+    /// `w:lvlPicBulletId` — the picture bullet for this level.
+    lvl_pic_bullet_id: Option<ST_DecimalNumber>,
+    /// `w:legacy` — the legacy numbering properties (transitional only).
+    legacy: Option<LvlLegacy>,
+    /// `w:lvlJc` — the alignment of the level.
+    lvl_jc: Option<ST_Jc>,
+    /// `w:pPr` — the paragraph properties of this level.
+    p_pr: Option<ParagraphProperties>,
+    /// `w:rPr` — the run properties of this level.
+    r_pr: Option<RunProperties>,
+}
+
+impl Lvl {
+    /// Create an empty level definition (no `w:ilvl`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a level definition with the given `w:ilvl`.
+    pub fn with_ilvl(ilvl: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            ilvl: Some(ilvl.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The level index (`w:ilvl`).
+    pub fn ilvl(&self) -> Option<ST_DecimalNumber> {
+        self.ilvl
+    }
+
+    /// Set the level index, or `None` to clear.
+    pub fn set_ilvl(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ilvl = v;
+    }
+
+    /// The template ID (`w:tplc`), if set.
+    pub fn tplc(&self) -> Option<&ST_LongHexNumber> {
+        self.tplc.as_ref()
+    }
+
+    /// Set the template ID, or `None` to clear.
+    pub fn set_tplc(&mut self, v: Option<ST_LongHexNumber>) {
+        self.tplc = v;
+    }
+
+    /// `w:tentative`, if set.
+    pub fn tentative(&self) -> Option<bool> {
+        self.tentative.map(|v| v.as_bool())
+    }
+
+    /// Set `w:tentative`, or `None` to clear.
+    pub fn set_tentative(&mut self, v: Option<bool>) {
+        self.tentative = v.map(ST_OnOff::from);
+    }
+
+    /// The starting number (`w:start`), if set.
+    pub fn start(&self) -> Option<ST_DecimalNumber> {
+        self.start
+    }
+
+    /// Set the starting number, or `None` to clear.
+    pub fn set_start(&mut self, v: Option<ST_DecimalNumber>) {
+        self.start = v;
+    }
+
+    /// The number format (`w:numFmt`), if set.
+    pub fn num_fmt(&self) -> Option<&NumFmt> {
+        self.num_fmt.as_ref()
+    }
+
+    /// Set the number format, or `None` to clear.
+    pub fn set_num_fmt(&mut self, v: Option<NumFmt>) {
+        self.num_fmt = v;
+    }
+
+    /// The restart level (`w:lvlRestart`), if set.
+    pub fn lvl_restart(&self) -> Option<ST_DecimalNumber> {
+        self.lvl_restart
+    }
+
+    /// Set the restart level, or `None` to clear.
+    pub fn set_lvl_restart(&mut self, v: Option<ST_DecimalNumber>) {
+        self.lvl_restart = v;
+    }
+
+    /// The paragraph style for this level (`w:pStyle`), if set.
+    pub fn p_style(&self) -> Option<&ST_String> {
+        self.p_style.as_ref()
+    }
+
+    /// Set the paragraph style, or `None` to clear.
+    pub fn set_p_style(&mut self, v: Option<ST_String>) {
+        self.p_style = v;
+    }
+
+    /// `w:isLgl`, if set.
+    pub fn is_lgl(&self) -> Option<bool> {
+        self.is_lgl.map(|v| v.as_bool())
+    }
+
+    /// Set `w:isLgl`, or `None` to clear.
+    pub fn set_is_lgl(&mut self, v: Option<bool>) {
+        self.is_lgl = v.map(ST_OnOff::from);
+    }
+
+    /// The suffix after the number (`w:suff`), if set.
+    pub fn suff(&self) -> Option<ST_LevelSuffix> {
+        self.suff
+    }
+
+    /// Set the suffix, or `None` to clear.
+    pub fn set_suff(&mut self, v: Option<ST_LevelSuffix>) {
+        self.suff = v;
+    }
+
+    /// The level text (`w:lvlText`), if set.
+    pub fn lvl_text(&self) -> Option<&LevelText> {
+        self.lvl_text.as_ref()
+    }
+
+    /// Set the level text, or `None` to clear.
+    pub fn set_lvl_text(&mut self, v: Option<LevelText>) {
+        self.lvl_text = v;
+    }
+
+    /// The picture bullet ID (`w:lvlPicBulletId`), if set.
+    pub fn lvl_pic_bullet_id(&self) -> Option<ST_DecimalNumber> {
+        self.lvl_pic_bullet_id
+    }
+
+    /// Set the picture bullet ID, or `None` to clear.
+    pub fn set_lvl_pic_bullet_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.lvl_pic_bullet_id = v;
+    }
+
+    /// The legacy numbering properties (`w:legacy`, transitional only), if
+    /// set.
+    pub fn legacy(&self) -> Option<&LvlLegacy> {
+        self.legacy.as_ref()
+    }
+
+    /// Set the legacy numbering properties, or `None` to clear.
+    pub fn set_legacy(&mut self, v: Option<LvlLegacy>) {
+        self.legacy = v;
+    }
+
+    /// The alignment of the level (`w:lvlJc`), if set.
+    pub fn lvl_jc(&self) -> Option<ST_Jc> {
+        self.lvl_jc
+    }
+
+    /// Set the alignment, or `None` to clear.
+    pub fn set_lvl_jc(&mut self, v: Option<ST_Jc>) {
+        self.lvl_jc = v;
+    }
+
+    /// The paragraph properties (`w:pPr`), if set.
+    pub fn p_pr(&self) -> Option<&ParagraphProperties> {
+        self.p_pr.as_ref()
+    }
+
+    /// Set the paragraph properties, or `None` to clear.
+    pub fn set_p_pr(&mut self, v: Option<ParagraphProperties>) {
+        self.p_pr = v;
+    }
+
+    /// The run properties (`w:rPr`), if set.
+    pub fn r_pr(&self) -> Option<&RunProperties> {
+        self.r_pr.as_ref()
+    }
+
+    /// Set the run properties, or `None` to clear.
+    pub fn set_r_pr(&mut self, v: Option<RunProperties>) {
+        self.r_pr = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "lvl" {
+            return Err(unsupported(format!(
+                "expected <lvl> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let ilvl = optional_w_attr(el, expected_ns, "ilvl")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let tplc = optional_w_attr(el, expected_ns, "tplc")
+            .map(|v| ST_LongHexNumber::parse(&v))
+            .transpose()?;
+        let tentative = optional_w_attr(el, expected_ns, "tentative")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let mut start = None;
+        let mut num_fmt = None;
+        let mut lvl_restart = None;
+        let mut p_style = None;
+        let mut is_lgl = None;
+        let mut suff = None;
+        let mut lvl_text = None;
+        let mut lvl_pic_bullet_id = None;
+        let mut legacy = None;
+        let mut lvl_jc = None;
+        let mut p_pr = None;
+        let mut r_pr = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:lvl>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "start" => {
+                    start = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "numFmt" => {
+                    num_fmt = Some(NumFmt::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlRestart" => {
+                    lvl_restart = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pStyle" => {
+                    p_style = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "isLgl" => {
+                    is_lgl = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suff" => {
+                    suff = Some(w_val_level_suffix(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlText" => {
+                    lvl_text = Some(LevelText::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlPicBulletId" => {
+                    lvl_pic_bullet_id = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "legacy" => {
+                    legacy = Some(LvlLegacy::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlJc" => {
+                    lvl_jc = Some(w_val_jc(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pPr" => {
+                    if p_pr.is_some() {
+                        return Err(unsupported("w:lvl may contain at most one w:pPr"));
+                    }
+                    p_pr = Some(ParagraphProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "rPr" => {
+                    if r_pr.is_some() {
+                        return Err(unsupported("w:lvl may contain at most one w:rPr"));
+                    }
+                    r_pr = Some(RunProperties::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "lvl child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            ilvl,
+            tplc,
+            tentative,
+            start,
+            num_fmt,
+            lvl_restart,
+            p_style,
+            is_lgl,
+            suff,
+            lvl_text,
+            lvl_pic_bullet_id,
+            legacy,
+            lvl_jc,
+            p_pr,
+            r_pr,
+        })
+    }
+
+    fn append(l: &Lvl, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = l.ilvl {
+            el.set_attribute("w:ilvl", Some(ns), Some(&v.to_string()))
+                .expect("w:ilvl");
+        }
+        if let Some(v) = &l.tplc {
+            el.set_attribute("w:tplc", Some(ns), Some(&v.to_string()))
+                .expect("w:tplc");
+        }
+        set_optional_onoff(el, ns, "w:tentative", l.tentative);
+        append_decimal_number_el(doc, "w:start", l.start, el, ns);
+        if let Some(v) = &l.num_fmt {
+            let mut e = doc
+                .create_element("w:numFmt", Some(ns.into()))
+                .expect("w:numFmt");
+            NumFmt::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:numFmt");
+        }
+        append_decimal_number_el(doc, "w:lvlRestart", l.lvl_restart, el, ns);
+        append_w_ct_string_el(doc, "w:pStyle", l.p_style.as_ref(), el, ns);
+        append_style_flag_el(doc, "w:isLgl", l.is_lgl, el, ns);
+        if let Some(v) = l.suff {
+            let mut e = doc
+                .create_element("w:suff", Some(ns.into()))
+                .expect("w:suff");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:suff");
+        }
+        if let Some(v) = &l.lvl_text {
+            let mut e = doc
+                .create_element("w:lvlText", Some(ns.into()))
+                .expect("w:lvlText");
+            LevelText::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:lvlText");
+        }
+        append_decimal_number_el(doc, "w:lvlPicBulletId", l.lvl_pic_bullet_id, el, ns);
+        if let Some(v) = &l.legacy {
+            let mut e = doc
+                .create_element("w:legacy", Some(ns.into()))
+                .expect("w:legacy");
+            LvlLegacy::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:legacy");
+        }
+        if let Some(v) = l.lvl_jc {
+            let mut e = doc
+                .create_element("w:lvlJc", Some(ns.into()))
+                .expect("w:lvlJc");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:lvlJc");
+        }
+        if let Some(v) = &l.p_pr {
+            let mut e = doc.create_element("w:pPr", Some(ns.into())).expect("w:pPr");
+            ParagraphProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:pPr");
+        }
+        if let Some(v) = &l.r_pr {
+            let mut e = doc.create_element("w:rPr", Some(ns.into())).expect("w:rPr");
+            RunProperties::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:rPr");
+        }
+    }
+}
+
+/// A number format (`w_CT_NumFmt`): the `w:numFmt` element of a level
+/// definition, specifying the format of the level number.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NumFmt {
+    /// `w:val` — the number format.
+    val: Option<ST_NumberFormat>,
+    /// `w:format` — the format string (custom format).
+    format: Option<ST_String>,
+}
+
+impl NumFmt {
+    /// Create an empty number format.
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a number format with the given [`ST_NumberFormat`].
+    pub fn with_val(val: impl Into<ST_NumberFormat>) -> Self {
+        Self {
+            val: Some(val.into()),
+            format: None,
+        }
+    }
+
+    /// The number format (`w:val`).
+    pub fn val(&self) -> Option<&ST_NumberFormat> {
+        self.val.as_ref()
+    }
+
+    /// Set the number format, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<ST_NumberFormat>) {
+        self.val = v;
+    }
+
+    /// The format string (`w:format`), if set.
+    pub fn format(&self) -> Option<&ST_String> {
+        self.format.as_ref()
+    }
+
+    /// Set the format string, or `None` to clear.
+    pub fn set_format(&mut self, v: Option<ST_String>) {
+        self.format = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "numFmt" {
+            return Err(unsupported(format!(
+                "expected <numFmt> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let val = optional_w_attr(el, expected_ns, "val").map(ST_NumberFormat::new);
+        let format = optional_w_attr(el, expected_ns, "format").map(ST_String::new);
+        Ok(Self { val, format })
+    }
+
+    fn append(f: &NumFmt, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &f.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = &f.format {
+            el.set_attribute("w:format", Some(ns), Some(v.format()))
+                .expect("w:format");
+        }
+    }
+}
+
+/// A level text (`w_CT_LevelText`): the `w:lvlText` element of a level
+/// definition, specifying the text (pattern) that precedes the number.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LevelText {
+    /// `w:val` — the level text pattern.
+    val: Option<ST_String>,
+    /// `w:null` — the level text is null (the number is not displayed).
+    null: Option<ST_OnOff>,
+}
+
+impl LevelText {
+    /// Create an empty level text.
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a level text with the given pattern.
+    pub fn with_val(val: impl Into<ST_String>) -> Self {
+        Self {
+            val: Some(val.into()),
+            null: None,
+        }
+    }
+
+    /// The level text pattern (`w:val`).
+    pub fn val(&self) -> Option<&ST_String> {
+        self.val.as_ref()
+    }
+
+    /// Set the level text pattern, or `None` to clear.
+    pub fn set_val(&mut self, v: Option<ST_String>) {
+        self.val = v;
+    }
+
+    /// `w:null`, if set.
+    pub fn null(&self) -> Option<bool> {
+        self.null.map(|v| v.as_bool())
+    }
+
+    /// Set `w:null`, or `None` to clear.
+    pub fn set_null(&mut self, v: Option<bool>) {
+        self.null = v.map(ST_OnOff::from);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "lvlText" {
+            return Err(unsupported(format!(
+                "expected <lvlText> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let val = optional_w_attr(el, expected_ns, "val").map(ST_String::new);
+        let null = optional_w_attr(el, expected_ns, "null")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self { val, null })
+    }
+
+    fn append(t: &LevelText, el: &mut XmlElement, ns: &str) {
+        if let Some(v) = &t.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = t.null {
+            el.set_attribute("w:null", Some(ns), Some(v.format()))
+                .expect("w:null");
+        }
+    }
+}
+
+/// The legacy numbering properties of a level definition
+/// (`w_CT_LvlLegacy`): the `w:legacy` element of a level (transitional
+/// conformance only).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LvlLegacy {
+    /// `w:legacy` — the legacy numbering is enabled.
+    legacy: Option<ST_OnOff>,
+    /// `w:legacySpace` — the legacy spacing after the number.
+    legacy_space: Option<ST_TwipsMeasure>,
+    /// `w:legacyIndent` — the legacy indentation of the number.
+    legacy_indent: Option<ST_SignedTwipsMeasure>,
+}
+
+impl LvlLegacy {
+    /// Create empty legacy numbering properties.
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// `w:legacy`, if set.
+    pub fn legacy(&self) -> Option<bool> {
+        self.legacy.map(|v| v.as_bool())
+    }
+
+    /// Set `w:legacy`, or `None` to clear.
+    pub fn set_legacy(&mut self, v: Option<bool>) {
+        self.legacy = v.map(ST_OnOff::from);
+    }
+
+    /// The legacy spacing (`w:legacySpace`), if set.
+    pub fn legacy_space(&self) -> Option<&ST_TwipsMeasure> {
+        self.legacy_space.as_ref()
+    }
+
+    /// Set the legacy spacing, or `None` to clear.
+    pub fn set_legacy_space(&mut self, v: Option<ST_TwipsMeasure>) {
+        self.legacy_space = v;
+    }
+
+    /// The legacy indentation (`w:legacyIndent`), if set.
+    pub fn legacy_indent(&self) -> Option<&ST_SignedTwipsMeasure> {
+        self.legacy_indent.as_ref()
+    }
+
+    /// Set the legacy indentation, or `None` to clear.
+    pub fn set_legacy_indent(&mut self, v: Option<ST_SignedTwipsMeasure>) {
+        self.legacy_indent = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "legacy" {
+            return Err(unsupported(format!(
+                "expected <legacy> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let legacy = optional_w_attr(el, expected_ns, "legacy")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        let legacy_space = optional_w_attr(el, expected_ns, "legacySpace")
+            .map(|v| ST_TwipsMeasure::parse(&v))
+            .transpose()?;
+        let legacy_indent = optional_w_attr(el, expected_ns, "legacyIndent")
+            .map(|v| ST_SignedTwipsMeasure::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            legacy,
+            legacy_space,
+            legacy_indent,
+        })
+    }
+
+    fn append(l: &LvlLegacy, el: &mut XmlElement, ns: &str) {
+        set_optional_onoff(el, ns, "w:legacy", l.legacy);
+        if let Some(v) = &l.legacy_space {
+            el.set_attribute("w:legacySpace", Some(ns), Some(v.format()))
+                .expect("w:legacySpace");
+        }
+        if let Some(v) = &l.legacy_indent {
+            el.set_attribute("w:legacyIndent", Some(ns), Some(v.format()))
+                .expect("w:legacyIndent");
+        }
+    }
+}
+
+/// A numbering-level override (`w_CT_NumLvl`): one `w:lvlOverride` element
+/// of a concrete numbering definition, overriding a single level of the
+/// referenced abstract numbering.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NumLvl {
+    /// `w:ilvl` — the level index being overridden (required).
+    ilvl: Option<ST_DecimalNumber>,
+    /// `w:startOverride` — the starting number override for this level.
+    start_override: Option<ST_DecimalNumber>,
+    /// `w:lvl` — the full level definition override, if present.
+    lvl: Option<Lvl>,
+}
+
+impl NumLvl {
+    /// Create an empty numbering-level override (no `w:ilvl`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a numbering-level override for the given `w:ilvl`.
+    pub fn with_ilvl(ilvl: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            ilvl: Some(ilvl.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The level index being overridden (`w:ilvl`).
+    pub fn ilvl(&self) -> Option<ST_DecimalNumber> {
+        self.ilvl
+    }
+
+    /// Set the level index, or `None` to clear.
+    pub fn set_ilvl(&mut self, v: Option<ST_DecimalNumber>) {
+        self.ilvl = v;
+    }
+
+    /// The starting number override (`w:startOverride`), if set.
+    pub fn start_override(&self) -> Option<ST_DecimalNumber> {
+        self.start_override
+    }
+
+    /// Set the starting number override, or `None` to clear.
+    pub fn set_start_override(&mut self, v: Option<ST_DecimalNumber>) {
+        self.start_override = v;
+    }
+
+    /// The full level definition override (`w:lvl`), if set.
+    pub fn lvl(&self) -> Option<&Lvl> {
+        self.lvl.as_ref()
+    }
+
+    /// Set the level definition override, or `None` to clear.
+    pub fn set_lvl(&mut self, v: Option<Lvl>) {
+        self.lvl = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "lvlOverride" {
+            return Err(unsupported(format!(
+                "expected <lvlOverride> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let ilvl = optional_w_attr(el, expected_ns, "ilvl")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut start_override = None;
+        let mut lvl = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:lvlOverride>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "startOverride" => {
+                    start_override = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvl" => {
+                    if lvl.is_some() {
+                        return Err(unsupported("w:lvlOverride may contain at most one w:lvl"));
+                    }
+                    lvl = Some(Lvl::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "lvlOverride child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            ilvl,
+            start_override,
+            lvl,
+        })
+    }
+
+    fn append(nl: &NumLvl, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = nl.ilvl {
+            el.set_attribute("w:ilvl", Some(ns), Some(&v.to_string()))
+                .expect("w:ilvl");
+        }
+        append_decimal_number_el(doc, "w:startOverride", nl.start_override, el, ns);
+        if let Some(v) = &nl.lvl {
+            let mut e = doc.create_element("w:lvl", Some(ns.into())).expect("w:lvl");
+            Lvl::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:lvl");
+        }
+    }
+}
+
+/// A concrete numbering definition (`w_CT_Num`): one `w:num` element of the
+/// numbering part, referencing an abstract numbering definition and optionally
+/// overriding individual levels.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Num {
+    /// `w:numId` — the numbering identifier (required).
+    num_id: Option<ST_DecimalNumber>,
+    /// `w:abstractNumId` — the referenced abstract numbering (required).
+    abstract_num_id: Option<ST_DecimalNumber>,
+    /// `w:lvlOverride*` — the level overrides of this numbering.
+    lvl_override: Vec<NumLvl>,
+}
+
+impl Num {
+    /// Create an empty concrete numbering definition (no `w:numId`; not valid
+    /// alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a concrete numbering definition with the given `w:numId`.
+    pub fn with_id(num_id: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            num_id: Some(num_id.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The numbering identifier (`w:numId`).
+    pub fn num_id(&self) -> Option<ST_DecimalNumber> {
+        self.num_id
+    }
+
+    /// Set the numbering identifier, or `None` to clear.
+    pub fn set_num_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.num_id = v;
+    }
+
+    /// The referenced abstract numbering (`w:abstractNumId`).
+    pub fn abstract_num_id(&self) -> Option<ST_DecimalNumber> {
+        self.abstract_num_id
+    }
+
+    /// Set the referenced abstract numbering, or `None` to clear.
+    pub fn set_abstract_num_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.abstract_num_id = v;
+    }
+
+    /// The level overrides (`w:lvlOverride*`), in declaration order.
+    pub fn lvl_override(&self) -> &[NumLvl] {
+        &self.lvl_override
+    }
+
+    /// The level overrides, as a mutable slice.
+    pub fn lvl_override_mut(&mut self) -> &mut Vec<NumLvl> {
+        &mut self.lvl_override
+    }
+
+    /// Append a level override.
+    pub fn push_lvl_override(&mut self, v: NumLvl) {
+        self.lvl_override.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "num" {
+            return Err(unsupported(format!(
+                "expected <num> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let num_id = optional_w_attr(el, expected_ns, "numId")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut abstract_num_id = None;
+        let mut lvl_override = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:num>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "abstractNumId" => {
+                    if abstract_num_id.is_some() {
+                        return Err(unsupported("w:num may contain at most one w:abstractNumId"));
+                    }
+                    abstract_num_id = Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lvlOverride" => {
+                    lvl_override.push(NumLvl::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "num child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            num_id,
+            abstract_num_id,
+            lvl_override,
+        })
+    }
+
+    fn append(n: &Num, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = n.num_id {
+            el.set_attribute("w:numId", Some(ns), Some(&v.to_string()))
+                .expect("w:numId");
+        }
+        append_decimal_number_el(doc, "w:abstractNumId", n.abstract_num_id, el, ns);
+        for nl in &n.lvl_override {
+            let mut e = doc
+                .create_element("w:lvlOverride", Some(ns.into()))
+                .expect("w:lvlOverride");
+            NumLvl::append(nl, &mut e, doc, ns);
+            el.append_child(e).expect("append w:lvlOverride");
+        }
+    }
+}
+
+/// A picture-bullet definition (`w_CT_NumPicBullet`): one `w:numPicBullet`
+/// element of the numbering part, defining a picture bullet that a level can
+/// reference.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NumPicBullet {
+    /// `w:numPicBulletId` — the picture-bullet identifier (required).
+    num_pic_bullet_id: Option<ST_DecimalNumber>,
+    /// The picture (DrawingML drawing) used as the bullet.
+    drawing: Option<drawingml::Drawing>,
+}
+
+impl NumPicBullet {
+    /// Create an empty picture-bullet definition (no
+    /// `w:numPicBulletId`; not valid alone).
+    pub fn new() -> Self {
+        <Self as Default>::default()
+    }
+
+    /// Create a picture-bullet definition with the given
+    /// `w:numPicBulletId`.
+    pub fn with_id(num_pic_bullet_id: impl Into<ST_DecimalNumber>) -> Self {
+        Self {
+            num_pic_bullet_id: Some(num_pic_bullet_id.into()),
+            ..<Self as Default>::default()
+        }
+    }
+
+    /// The picture-bullet identifier (`w:numPicBulletId`).
+    pub fn num_pic_bullet_id(&self) -> Option<ST_DecimalNumber> {
+        self.num_pic_bullet_id
+    }
+
+    /// Set the picture-bullet identifier, or `None` to clear.
+    pub fn set_num_pic_bullet_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.num_pic_bullet_id = v;
+    }
+
+    /// The picture used as the bullet, if set.
+    pub fn drawing(&self) -> Option<&drawingml::Drawing> {
+        self.drawing.as_ref()
+    }
+
+    /// Set the picture, or `None` to clear.
+    pub fn set_drawing(&mut self, v: Option<drawingml::Drawing>) {
+        self.drawing = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "numPicBullet" {
+            return Err(unsupported(format!(
+                "expected <numPicBullet> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let num_pic_bullet_id = optional_w_attr(el, expected_ns, "numPicBulletId")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let mut drawing = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:numPicBullet>: <{}> is in {:?} but the numbering namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "drawing" => {
+                    if drawing.is_some() {
+                        return Err(unsupported(
+                            "w:numPicBullet may contain at most one w:drawing",
+                        ));
+                    }
+                    drawing = Some(drawingml::Drawing::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pict" => {
+                    return Err(unsupported(
+                        "w:pict (VML picture) in w:numPicBullet is not supported (yet)",
+                    ));
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "numPicBullet child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            num_pic_bullet_id,
+            drawing,
+        })
+    }
+
+    fn append(npb: &NumPicBullet, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = npb.num_pic_bullet_id {
+            el.set_attribute("w:numPicBulletId", Some(ns), Some(&v.to_string()))
+                .expect("w:numPicBulletId");
+        }
+        if let Some(v) = &npb.drawing {
+            let mut e = doc
+                .create_element("w:drawing", Some(ns.into()))
+                .expect("w:drawing");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:drawing");
+        }
+    }
+}
+
+/// A single footnote (`w:footnote` element) or endnote (`w:endnote` element)
+/// of a footnotes/endnotes part (`w_CT_FtnEdn`).
+///
+/// The attribute members are the optional `w:type` (`w_ST_FtnEdn`) and the
+/// required `w:id` (`w_ST_DecimalNumber`); the element members are the
+/// block-level content (`w_EG_BlockLevelElts+`), modelled as the existing
+/// [`Block`] type.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FootnoteEndnote {
+    /// `w:type` — the note type (separator, continuation, ...).
+    t_type: Option<ST_FtnEdn>,
+    /// `w:id` — the note identifier (required).
+    id: Option<ST_DecimalNumber>,
+    /// The block-level content of the note (paragraphs and tables).
+    blocks: Vec<Block>,
+}
+
+impl FootnoteEndnote {
+    /// Create a note with the given id and the given block content.
+    pub fn with_id(id: impl Into<ST_DecimalNumber>, blocks: Vec<Block>) -> Self {
+        Self {
+            t_type: None,
+            id: Some(id.into()),
+            blocks,
+        }
+    }
+
+    /// The note type (`w:type`), if set.
+    pub fn t_type(&self) -> Option<ST_FtnEdn> {
+        self.t_type
+    }
+
+    /// Set the note type, or `None` to clear.
+    pub fn set_t_type(&mut self, v: Option<ST_FtnEdn>) {
+        self.t_type = v;
+    }
+
+    /// The note id (`w:id`).
+    pub fn id(&self) -> Option<ST_DecimalNumber> {
+        self.id
+    }
+
+    /// Set the note id, or `None` to clear.
+    pub fn set_id(&mut self, v: Option<ST_DecimalNumber>) {
+        self.id = v;
+    }
+
+    /// The block-level content of the note (paragraphs and tables).
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// The block-level content, as a mutable slice.
+    pub fn blocks_mut(&mut self) -> &mut Vec<Block> {
+        &mut self.blocks
+    }
+
+    /// Append a block to the note.
+    pub fn push_block(&mut self, b: Block) {
+        self.blocks.push(b);
+    }
+
+    /// Append a paragraph to the note.
+    pub fn push_paragraph(&mut self, p: Paragraph) {
+        self.blocks.push(Block::Paragraph(p));
+    }
+
+    /// Append a table to the note.
+    pub fn push_table(&mut self, t: Table) {
+        self.blocks.push(Block::Table(t));
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let t_type = optional_w_attr(el, expected_ns, "type")
+            .map(|v| ST_FtnEdn::parse(&v))
+            .transpose()?;
+        let id = optional_w_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let blocks = build_blocks(el, expected_ns, &[])?;
+        Ok(Self { t_type, id, blocks })
+    }
+
+    fn append(
+        n: &FootnoteEndnote,
+        el: &mut XmlElement,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+        prefix: &str,
+    ) {
+        if let Some(t_type) = n.t_type {
+            el.set_attribute("w:type", Some(ns), Some(t_type.format()))
+                .expect("w:type");
+        }
+        if let Some(id) = n.id {
+            el.set_attribute("w:id", Some(ns), Some(&id.to_string()))
+                .expect("w:id");
+        }
+        for b in &n.blocks {
+            let mut child = create_block_element(b, doc, ns);
+            append_block(b, &mut child, doc, ns, prefix);
+            el.append_child(child).expect("append block");
+        }
+    }
+}
+
+/// The footnotes part of a WordprocessingML document (`w:footnotes` element,
+/// `word/footnotes.xml`; ISO/IEC 29500-1 11.3.7).
+///
+/// The model mirrors `w_CT_Footnotes`: zero or more [`FootnoteEndnote`]
+/// definitions (`w:footnote*`), each holding block-level content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Footnotes {
+    conformance: ConformanceClass,
+    notes: Vec<FootnoteEndnote>,
+}
+
+impl Default for Footnotes {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            notes: Vec::new(),
+        }
+    }
+}
+
+impl Footnotes {
+    /// Create an empty footnotes part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty footnotes part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this footnotes part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The footnote definitions (`w:footnote*`), in declaration order.
+    pub fn notes(&self) -> &[FootnoteEndnote] {
+        &self.notes
+    }
+
+    /// The footnote definitions, as a mutable slice.
+    pub fn notes_mut(&mut self) -> &mut Vec<FootnoteEndnote> {
+        &mut self.notes
+    }
+
+    /// Append a footnote definition.
+    pub fn push_note(&mut self, n: FootnoteEndnote) {
+        self.notes.push(n);
+    }
+
+    /// The footnote with the given id, if any.
+    pub fn note_by_id(&self, id: i64) -> Option<&FootnoteEndnote> {
+        self.notes
+            .iter()
+            .find(|n| n.id.is_some_and(|v| v.as_i64() == id))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML footnotes part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLFootnotes, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "footnotes" {
+            return Err(unsupported(format!(
+                "expected <footnotes> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "footnotes root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut notes = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:footnotes>: <{}> is in {:?} but the footnotes namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "footnote" => {
+                    notes.push(FootnoteEndnote::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "footnotes child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { conformance, notes })
+    }
+
+    /// Serialize the footnotes part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:footnotes", Some(ns.into()))
+            .expect("w:footnotes");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for n in &self.notes {
+            let mut e = doc
+                .create_element("w:footnote", Some(ns.into()))
+                .expect("w:footnote");
+            FootnoteEndnote::append(n, &mut e, &doc, ns, prefix);
+            root.append_child(e).expect("append w:footnote");
+        }
+        doc.append_child(root).expect("append w:footnotes");
+        doc.to_string()
+    }
+}
+
+/// The endnotes part of a WordprocessingML document (`w:endnotes` element,
+/// `word/endnotes.xml`; ISO/IEC 29500-1 11.3.4).
+///
+/// The model mirrors `w_CT_Endnotes`: zero or more [`FootnoteEndnote`]
+/// definitions (`w:endnote*`), each holding block-level content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endnotes {
+    conformance: ConformanceClass,
+    notes: Vec<FootnoteEndnote>,
+}
+
+impl Default for Endnotes {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            notes: Vec::new(),
+        }
+    }
+}
+
+impl Endnotes {
+    /// Create an empty endnotes part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty endnotes part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this endnotes part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The endnote definitions (`w:endnote*`), in declaration order.
+    pub fn notes(&self) -> &[FootnoteEndnote] {
+        &self.notes
+    }
+
+    /// The endnote definitions, as a mutable slice.
+    pub fn notes_mut(&mut self) -> &mut Vec<FootnoteEndnote> {
+        &mut self.notes
+    }
+
+    /// Append an endnote definition.
+    pub fn push_note(&mut self, n: FootnoteEndnote) {
+        self.notes.push(n);
+    }
+
+    /// The endnote with the given id, if any.
+    pub fn note_by_id(&self, id: i64) -> Option<&FootnoteEndnote> {
+        self.notes
+            .iter()
+            .find(|n| n.id.is_some_and(|v| v.as_i64() == id))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML endnotes part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLEndnotes, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "endnotes" {
+            return Err(unsupported(format!(
+                "expected <endnotes> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "endnotes root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut notes = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:endnotes>: <{}> is in {:?} but the endnotes namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "endnote" => {
+                    notes.push(FootnoteEndnote::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "endnotes child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { conformance, notes })
+    }
+
+    /// Serialize the endnotes part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:endnotes", Some(ns.into()))
+            .expect("w:endnotes");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for n in &self.notes {
+            let mut e = doc
+                .create_element("w:endnote", Some(ns.into()))
+                .expect("w:endnote");
+            FootnoteEndnote::append(n, &mut e, &doc, ns, prefix);
+            root.append_child(e).expect("append w:endnote");
+        }
+        doc.append_child(root).expect("append w:endnotes");
+        doc.to_string()
+    }
+}
+
+/// A comment (`w:comment` element, the child of the comments part;
+/// `w_CT_Comment`).
+///
+/// A comment carries the track-change markup attributes (`w:id`, `w:author`,
+/// and the optional `w:date`) plus the optional `w:initials` attribute, and
+/// holds the block-level content of the comment body (`w_EG_BlockLevelElts*`,
+/// modelled as the existing [`Block`] type).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    /// `w:id` — the comment identifier (required, `w_CT_Markup`).
+    id: Option<ST_DecimalNumber>,
+    /// `w:author` — the comment author (required, `w_CT_TrackChange`).
+    author: Option<ST_String>,
+    /// `w:date` — the date the comment was made (optional, `w_ST_DateTime`).
+    date: Option<ST_String>,
+    /// `w:initials` — the comment author's initials (optional).
+    initials: Option<ST_String>,
+    /// The block-level content of the comment (paragraphs and tables).
+    blocks: Vec<Block>,
+}
+
+impl Comment {
+    /// Create a comment with the given id, author, and block content.
+    pub fn with_id(
+        id: impl Into<ST_DecimalNumber>,
+        author: impl Into<ST_String>,
+        blocks: Vec<Block>,
+    ) -> Self {
+        Self {
+            id: Some(id.into()),
+            author: Some(author.into()),
+            date: None,
+            initials: None,
+            blocks,
+        }
+    }
+
+    /// The comment id (`w:id`).
+    pub fn id(&self) -> Option<ST_DecimalNumber> {
+        self.id
+    }
+
+    /// Set the comment id, or `None` to clear.
+    pub fn set_id(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.id = v.map(Into::into);
+    }
+
+    /// The comment author (`w:author`).
+    pub fn author(&self) -> Option<&ST_String> {
+        self.author.as_ref()
+    }
+
+    /// Set the comment author, or `None` to clear.
+    pub fn set_author(&mut self, v: Option<impl Into<ST_String>>) {
+        self.author = v.map(Into::into);
+    }
+
+    /// The comment date (`w:date`), if set.
+    pub fn date(&self) -> Option<&ST_String> {
+        self.date.as_ref()
+    }
+
+    /// Set the comment date, or `None` to clear.
+    pub fn set_date(&mut self, v: Option<impl Into<ST_String>>) {
+        self.date = v.map(Into::into);
+    }
+
+    /// The comment author's initials (`w:initials`), if set.
+    pub fn initials(&self) -> Option<&ST_String> {
+        self.initials.as_ref()
+    }
+
+    /// Set the comment author's initials, or `None` to clear.
+    pub fn set_initials(&mut self, v: Option<impl Into<ST_String>>) {
+        self.initials = v.map(Into::into);
+    }
+
+    /// The block-level content of the comment (paragraphs and tables).
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// The block-level content, as a mutable slice.
+    pub fn blocks_mut(&mut self) -> &mut Vec<Block> {
+        &mut self.blocks
+    }
+
+    /// Append a block to the comment.
+    pub fn push_block(&mut self, b: Block) {
+        self.blocks.push(b);
+    }
+
+    /// Append a paragraph to the comment.
+    pub fn push_paragraph(&mut self, p: Paragraph) {
+        self.blocks.push(Block::Paragraph(p));
+    }
+
+    /// Append a table to the comment.
+    pub fn push_table(&mut self, t: Table) {
+        self.blocks.push(Block::Table(t));
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let id = optional_w_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let author = optional_w_attr(el, expected_ns, "author").map(ST_String::new);
+        let date = optional_w_attr(el, expected_ns, "date").map(ST_String::new);
+        let initials = optional_w_attr(el, expected_ns, "initials").map(ST_String::new);
+        let blocks = build_blocks(el, expected_ns, &[])?;
+        Ok(Self {
+            id,
+            author,
+            date,
+            initials,
+            blocks,
+        })
+    }
+
+    fn append(
+        c: &Comment,
+        el: &mut XmlElement,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+        _prefix: &str,
+    ) {
+        if let Some(id) = c.id {
+            el.set_attribute("w:id", Some(ns), Some(&id.to_string()))
+                .expect("w:id");
+        }
+        if let Some(author) = &c.author {
+            el.set_attribute("w:author", Some(ns), Some(author.format()))
+                .expect("w:author");
+        }
+        if let Some(date) = &c.date {
+            el.set_attribute("w:date", Some(ns), Some(date.format()))
+                .expect("w:date");
+        }
+        if let Some(initials) = &c.initials {
+            el.set_attribute("w:initials", Some(ns), Some(initials.format()))
+                .expect("w:initials");
+        }
+        for b in &c.blocks {
+            let mut child = create_block_element(b, doc, ns);
+            append_block(b, &mut child, doc, ns, _prefix);
+            el.append_child(child).expect("append block");
+        }
+    }
+}
+
+/// The track-change markup attributes shared by the revision-marking elements
+/// (`w:id`, `w:author`, and the optional `w:date`), corresponding to the
+/// `w_CT_TrackChange` group (ISO/IEC 29500-1 18.4.145).
+///
+/// The tracked-change elements (`w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`,
+/// the `w:cellIns`/`w:cellDel`/`w:cellMerge` cell markup, and the property
+/// change elements `w:pPrChange`, `w:rPrChange`, `w:trPrChange`,
+/// `w:tblPrChange`, `w:sectPrChange`, and `w:numberingChange`) all carry
+/// these attributes; this struct models them once.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TrackChange {
+    /// `w:id` — the revision identifier (required, `w_CT_Markup`).
+    id: Option<ST_DecimalNumber>,
+    /// `w:author` — the author of the revision (required).
+    author: Option<ST_String>,
+    /// `w:date` — the date of the revision (optional, `w_ST_DateTime`).
+    date: Option<ST_String>,
+}
+
+impl TrackChange {
+    /// Create an empty track-change markup.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The revision identifier (`w:id`).
+    pub fn id(&self) -> Option<ST_DecimalNumber> {
+        self.id
+    }
+
+    /// Set the revision identifier, or `None` to clear.
+    pub fn set_id(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.id = v.map(Into::into);
+    }
+
+    /// The author of the revision (`w:author`).
+    pub fn author(&self) -> Option<&ST_String> {
+        self.author.as_ref()
+    }
+
+    /// Set the author, or `None` to clear.
+    pub fn set_author(&mut self, v: Option<impl Into<ST_String>>) {
+        self.author = v.map(Into::into);
+    }
+
+    /// The date of the revision (`w:date`), if set.
+    pub fn date(&self) -> Option<&ST_String> {
+        self.date.as_ref()
+    }
+
+    /// Set the date, or `None` to clear.
+    pub fn set_date(&mut self, v: Option<impl Into<ST_String>>) {
+        self.date = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let id = optional_w_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?;
+        let author = optional_w_attr(el, expected_ns, "author").map(ST_String::new);
+        let date = optional_w_attr(el, expected_ns, "date").map(ST_String::new);
+        Ok(Self { id, author, date })
+    }
+
+    fn append(&self, el: &mut XmlElement, ns: &str) {
+        if let Some(id) = self.id {
+            el.set_attribute("w:id", Some(ns), Some(&id.to_string()))
+                .expect("w:id");
+        }
+        if let Some(author) = &self.author {
+            el.set_attribute("w:author", Some(ns), Some(author.format()))
+                .expect("w:author");
+        }
+        if let Some(date) = &self.date {
+            el.set_attribute("w:date", Some(ns), Some(date.format()))
+                .expect("w:date");
+        }
+    }
+}
+
+/// A run-level tracked change (`w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`;
+/// `w_CT_RunTrackChange`), pairing the track-change markup attributes with the
+/// run content the revision encloses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackedChange {
+    qname: &'static str,
+    markup: TrackChange,
+    content: Vec<RunContent>,
+}
+
+impl TrackedChange {
+    /// Create a tracked change with the given markup and content.
+    pub fn new(markup: TrackChange, content: Vec<RunContent>) -> Self {
+        Self {
+            qname: "w:ins",
+            markup,
+            content,
+        }
+    }
+
+    /// The schema local name of the tracked-change element (`ins`, `del`,
+    /// `moveFrom`, or `moveTo`).
+    pub fn local_name(&self) -> &'static str {
+        match self.qname {
+            "w:ins" => "ins",
+            "w:del" => "del",
+            "w:moveFrom" => "moveFrom",
+            "w:moveTo" => "moveTo",
+            _ => "ins",
+        }
+    }
+
+    /// The track-change markup attributes (`w:id`, `w:author`, `w:date`).
+    pub fn markup(&self) -> &TrackChange {
+        &self.markup
+    }
+
+    /// The track-change markup attributes, as a mutable reference.
+    pub fn markup_mut(&mut self) -> &mut TrackChange {
+        &mut self.markup
+    }
+
+    /// The run content enclosed by the revision.
+    pub fn content(&self) -> &[RunContent] {
+        &self.content
+    }
+
+    /// The run content enclosed by the revision, as a mutable slice.
+    pub fn content_mut(&mut self) -> &mut Vec<RunContent> {
+        &mut self.content
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let markup = TrackChange::build(el, expected_ns)?;
+        let content = build_run_content_list(el, expected_ns)?;
+        Ok(Self {
+            qname: tracked_change_qname(el.local_name().as_ref()),
+            markup,
+            content,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        self.markup.append(el, ns);
+        append_run_content_list(&self.content, el, doc, ns);
+    }
+}
+
+/// A tracked change to a property element (`w:pPrChange`, `w:rPrChange`, etc.),
+/// storing the track-change markup and the original property value.
+///
+/// Property-change revisions record what the property looked like before a
+/// revision. The nested element (`w:pPr`, `w:rPr`, etc.) is required by the
+/// schema, unlike [`TrackedChange`] where the run content may be empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropertyChange {
+    qname: &'static str,
+    markup: TrackChange,
+    original_ppr: Option<Box<ParagraphProperties>>,
+}
+
+impl PropertyChange {
+    /// Create a property-change revision for the given element name.
+    ///
+    /// The `qname` should be the fully-qualified element name (e.g., `"w:pPrChange"`).
+    pub fn new(qname: &'static str, markup: TrackChange) -> Self {
+        Self {
+            qname,
+            markup,
+            original_ppr: None,
+        }
+    }
+
+    /// The schema local name of the property-change element (`pPrChange`, `rPrChange`, etc.).
+    pub fn local_name(&self) -> &'static str {
+        match self.qname {
+            "w:pPrChange" => "pPrChange",
+            "w:rPrChange" => "rPrChange",
+            "w:paraRPrChange" => "paraRPrChange",
+            "w:trPrChange" => "trPrChange",
+            "w:tblPrChange" => "tblPrChange",
+            "w:sectPrChange" => "sectPrChange",
+            _ => "unknown",
+        }
+    }
+
+    /// The track-change markup attributes (`w:id`, `w:author`, `w:date`).
+    pub fn markup(&self) -> &TrackChange {
+        &self.markup
+    }
+
+    /// The track-change markup attributes, as a mutable reference.
+    pub fn markup_mut(&mut self) -> &mut TrackChange {
+        &mut self.markup
+    }
+
+    /// The original paragraph properties, if present.
+    ///
+    /// For `w:pPrChange`, this stores the original `w:pPr` content before the revision.
+    /// Returns `None` for other property-change types (currently only `w:pPrChange` is supported).
+    pub fn original_ppr(&self) -> Option<&ParagraphProperties> {
+        self.original_ppr.as_deref()
+    }
+
+    /// Set the original paragraph properties.
+    ///
+    /// For `w:pPrChange`, this stores the original `w:pPr` content before the revision.
+    /// Currently only `w:pPrChange` uses this field; other property-change types ignore it.
+    pub fn set_original_ppr(&mut self, v: Option<ParagraphProperties>) {
+        self.original_ppr = v.map(Box::new);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let markup = TrackChange::build(el, expected_ns)?;
+        let qname = format!("w:{}", el.local_name()).leak() as &'static str;
+        
+        // Parse the nested property element (w:pPr, w:rPr, etc.)
+        let original_ppr = if el.local_name().as_ref() == "pPrChange" {
+            // For w:pPrChange, parse the nested w:pPr element
+            if let Some(p_pr_el) = el.first_element_child() {
+                if p_pr_el.local_name().as_ref() == "pPr" {
+                    Some(Box::new(ParagraphProperties::build(&p_pr_el, expected_ns)?))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            // Other property-change types not yet supported
+            None
+        };
+        
+        Ok(Self {
+            qname,
+            markup,
+            original_ppr,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        self.markup.append(el, ns);
+        
+        // Emit the nested property element with the original value
+        if let Some(ref original_ppr) = self.original_ppr {
+            let nested_name = format!("w:{}", self.local_name()).replace("Change", "");
+            let mut nested = doc
+                .create_element(nested_name.as_str(), Some(ns.into()))
+                .expect("property-change nested element");
+            ParagraphProperties::append(original_ppr, &mut nested, doc, ns);
+            el.append_child(nested).expect("append nested element");
+        }
+    }
+}
+
+/// The comments part of a WordprocessingML document (`w:comments` element,
+/// `word/comments.xml`; ISO/IEC 29500-1 11.3.6).
+///
+/// The model mirrors `w_CT_Comments`: zero or more [`Comment`] definitions
+/// (`w:comment*`), each holding block-level content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comments {
+    conformance: ConformanceClass,
+    comments: Vec<Comment>,
+}
+
+impl Default for Comments {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            comments: Vec::new(),
+        }
+    }
+}
+
+impl Comments {
+    /// Create an empty comments part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty comments part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this comments part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The comment definitions (`w:comment*`), in declaration order.
+    pub fn comments(&self) -> &[Comment] {
+        &self.comments
+    }
+
+    /// The comment definitions, as a mutable slice.
+    pub fn comments_mut(&mut self) -> &mut Vec<Comment> {
+        &mut self.comments
+    }
+
+    /// Append a comment definition.
+    pub fn push_comment(&mut self, c: Comment) {
+        self.comments.push(c);
+    }
+
+    /// The comment with the given id, if any.
+    pub fn comment_by_id(&self, id: i64) -> Option<&Comment> {
+        self.comments
+            .iter()
+            .find(|c| c.id.is_some_and(|v| v.as_i64() == id))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML comments part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLComments, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "comments" {
+            return Err(unsupported(format!(
+                "expected <comments> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "comments root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut comments = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:comments>: <{}> is in {:?} but the comments namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "comment" => {
+                    comments.push(Comment::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "comments child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            conformance,
+            comments,
+        })
+    }
+
+    /// Serialize the comments part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:comments", Some(ns.into()))
+            .expect("w:comments");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for c in &self.comments {
+            let mut e = doc
+                .create_element("w:comment", Some(ns.into()))
+                .expect("w:comment");
+            Comment::append(c, &mut e, &doc, ns, prefix);
+            root.append_child(e).expect("append w:comment");
+        }
+        doc.append_child(root).expect("append w:comments");
+        doc.to_string()
+    }
+}
+
+/// A header or footer reference (`w:headerReference` / `w:footerReference`
+/// element, the child of `w:sectPr`; `w_CT_HdrFtrRef`).
+///
+/// A reference names the relationship id of the header/footer part and the kind
+/// of header/footer it is (`w_ST_HdrFtr`: even, default, or first).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderFooterReference {
+    /// `r:id` — the relationship id of the header/footer part (required).
+    rid: ST_RelationshipId,
+    /// `w:type` — the kind of header/footer (required).
+    t_type: ST_HdrFtr,
+}
+
+impl HeaderFooterReference {
+    /// Create a header/footer reference with the given relationship id and type.
+    pub fn new(rid: impl Into<ST_RelationshipId>, t_type: ST_HdrFtr) -> Self {
+        Self {
+            rid: rid.into(),
+            t_type,
+        }
+    }
+
+    /// The relationship id of the referenced header/footer part.
+    pub fn rid(&self) -> &ST_RelationshipId {
+        &self.rid
+    }
+
+    /// The kind of header/footer (even, default, or first).
+    pub fn t_type(&self) -> ST_HdrFtr {
+        self.t_type
+    }
+
+    /// Set the relationship id.
+    pub fn set_rid(&mut self, v: impl Into<ST_RelationshipId>) {
+        self.rid = v.into();
+    }
+
+    /// Set the kind of header/footer.
+    pub fn set_t_type(&mut self, v: ST_HdrFtr) {
+        self.t_type = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let rid = relationship_attr(el)
+            .map(|v| ST_RelationshipId::parse(&v))
+            .transpose()?
+            .ok_or_else(|| unsupported("w:headerReference/w:footerReference requires r:id"))?;
+        let t_type = optional_w_attr(el, expected_ns, "type")
+            .map(|v| ST_HdrFtr::parse(&v))
+            .transpose()?
+            .ok_or_else(|| unsupported("w:headerReference/w:footerReference requires w:type"))?;
+        Ok(Self { rid, t_type })
+    }
+
+    fn append(r: &HeaderFooterReference, el: &mut XmlElement, ns: &str) {
+        el.set_attribute("r:id", Some(r_ns_for(ns)), Some(r.rid.format()))
+            .expect("r:id");
+        el.set_attribute("w:type", Some(ns), Some(r.t_type.format()))
+            .expect("w:type");
+    }
+}
+
+/// The header or footer part of a WordprocessingML document (`w:hdr` or
+/// `w:ftr` element; `w_CT_HdrFtr`).
+///
+/// The model mirrors `w_CT_HdrFtr`: the block-level content of the header or
+/// footer (`w_EG_BlockLevelElts+`, modelled as the existing [`Block`] type).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderFooter {
+    conformance: ConformanceClass,
+    blocks: Vec<Block>,
+}
+
+impl Default for HeaderFooter {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            blocks: Vec::new(),
+        }
+    }
+}
+
+impl HeaderFooter {
+    /// Create an empty header/footer part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty header/footer part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this header/footer part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The block-level content of the header/footer (paragraphs and tables).
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// Whether the header/footer part has no block-level content.
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
+    /// The block-level content, as a mutable slice.
+    pub fn blocks_mut(&mut self) -> &mut Vec<Block> {
+        &mut self.blocks
+    }
+
+    /// Append a block to the header/footer.
+    pub fn push_block(&mut self, b: Block) {
+        self.blocks.push(b);
+    }
+
+    /// Append a paragraph to the header/footer.
+    pub fn push_paragraph(&mut self, p: Paragraph) {
+        self.blocks.push(Block::Paragraph(p));
+    }
+
+    /// Append a table to the header/footer.
+    pub fn push_table(&mut self, t: Table) {
+        self.blocks.push(Block::Table(t));
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML header or footer part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLHeader, conformance, xml)?;
+        Self::build(&root, conformance, "hdr")
+    }
+
+    /// Parse a WordprocessingML footer part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_footer_xml(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLFooter, conformance, xml)?;
+        Self::build(&root, conformance, "ftr")
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance, "hdr")
+    }
+
+    fn build(
+        root: &XmlElement,
+        conformance: ConformanceClass,
+        expected_local: &str,
+    ) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != expected_local {
+            return Err(unsupported(format!(
+                "expected <{expected_local}> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "{expected_local} root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let blocks = build_blocks(root, expected_ns, &[])?;
+        Ok(Self {
+            conformance,
+            blocks,
+        })
+    }
+
+    /// Serialize the header/footer part to an XML string.
+    ///
+    /// `local` is the schema local name of the root element (`hdr` for a
+    /// header, `ftr` for a footer).
+    pub fn to_xml_with_local(&self, local: &str) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let qname = format!("w:{local}");
+        let mut root = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("create header/footer root");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for b in &self.blocks {
+            let mut child = create_block_element(b, &doc, ns);
+            append_block(b, &mut child, &doc, ns, prefix);
+            root.append_child(child).expect("append block");
+        }
+        doc.append_child(root).expect("append header/footer root");
+        doc.to_string()
+    }
+
+    /// Serialize the header part to an XML string.
+    pub fn to_xml(&self) -> String {
+        self.to_xml_with_local("hdr")
+    }
+
+    /// Serialize the footer part to an XML string.
+    pub fn to_footer_xml(&self) -> String {
+        self.to_xml_with_local("ftr")
+    }
+}
+
+/// A font signature (`w:sig` child of `w:font`; `w_CT_FontSig`).
+///
+/// Six eight-digit hexadecimal attributes (`w:usb0`..`w:usb3`,
+/// `w:csb0`/`w:csb1`) describing the font's Unicode ranges and code-page
+/// coverage. All six attributes are required by the schema; unset fields
+/// default to `00000000`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontSig {
+    usb0: ST_LongHexNumber,
+    usb1: ST_LongHexNumber,
+    usb2: ST_LongHexNumber,
+    usb3: ST_LongHexNumber,
+    csb0: ST_LongHexNumber,
+    csb1: ST_LongHexNumber,
+}
+
+impl Default for FontSig {
+    fn default() -> Self {
+        let zero = ST_LongHexNumber::parse("00000000").expect("eight hex digits");
+        Self {
+            usb0: zero.clone(),
+            usb1: zero.clone(),
+            usb2: zero.clone(),
+            usb3: zero.clone(),
+            csb0: zero.clone(),
+            csb1: zero,
+        }
+    }
+}
+
+impl FontSig {
+    /// Create a font signature with all six values set to `00000000`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:usb0` value.
+    pub fn usb0(&self) -> &ST_LongHexNumber {
+        &self.usb0
+    }
+
+    /// The `w:usb1` value.
+    pub fn usb1(&self) -> &ST_LongHexNumber {
+        &self.usb1
+    }
+
+    /// The `w:usb2` value.
+    pub fn usb2(&self) -> &ST_LongHexNumber {
+        &self.usb2
+    }
+
+    /// The `w:usb3` value.
+    pub fn usb3(&self) -> &ST_LongHexNumber {
+        &self.usb3
+    }
+
+    /// The `w:csb0` value.
+    pub fn csb0(&self) -> &ST_LongHexNumber {
+        &self.csb0
+    }
+
+    /// The `w:csb1` value.
+    pub fn csb1(&self) -> &ST_LongHexNumber {
+        &self.csb1
+    }
+
+    /// Set the `w:usb0` value.
+    pub fn set_usb0(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.usb0 = v.into();
+    }
+
+    /// Set the `w:usb1` value.
+    pub fn set_usb1(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.usb1 = v.into();
+    }
+
+    /// Set the `w:usb2` value.
+    pub fn set_usb2(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.usb2 = v.into();
+    }
+
+    /// Set the `w:usb3` value.
+    pub fn set_usb3(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.usb3 = v.into();
+    }
+
+    /// Set the `w:csb0` value.
+    pub fn set_csb0(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.csb0 = v.into();
+    }
+
+    /// Set the `w:csb1` value.
+    pub fn set_csb1(&mut self, v: impl Into<ST_LongHexNumber>) {
+        self.csb1 = v.into();
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let parse = |name: &str| -> Result<ST_LongHexNumber, OOXMLPartError> {
+            match optional_w_attr(el, expected_ns, name) {
+                Some(v) => ST_LongHexNumber::parse(&v),
+                None => Ok(ST_LongHexNumber::parse("00000000").expect("eight hex digits")),
+            }
+        };
+        Ok(Self {
+            usb0: parse("usb0")?,
+            usb1: parse("usb1")?,
+            usb2: parse("usb2")?,
+            usb3: parse("usb3")?,
+            csb0: parse("csb0")?,
+            csb1: parse("csb1")?,
+        })
+    }
+
+    fn append(sig: &FontSig, el: &mut XmlElement, ns: &str) {
+        for (name, v) in [
+            ("usb0", sig.usb0()),
+            ("usb1", sig.usb1()),
+            ("usb2", sig.usb2()),
+            ("usb3", sig.usb3()),
+            ("csb0", sig.csb0()),
+            ("csb1", sig.csb1()),
+        ] {
+            el.set_attribute(&format!("w:{name}"), Some(ns), Some(v.to_string().as_str()))
+                .expect(name);
+        }
+    }
+}
+
+/// An embedded-font relationship (`w:embedRegular` etc. child of `w:font`;
+/// `w_CT_FontRel`).
+///
+/// Carries the relationship id (`r:id`) plus the optional `w:fontKey` GUID and
+/// `w:subsetted` flag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontRel {
+    rid: Option<ST_RelationshipId>,
+    font_key: Option<ST_Guid>,
+    subsetted: Option<ST_OnOff>,
+}
+
+impl FontRel {
+    /// Create an embedded-font relationship.
+    pub fn new(rid: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            rid: Some(rid.into()),
+            font_key: None,
+            subsetted: None,
+        }
+    }
+
+    /// The relationship id, if set.
+    pub fn rid(&self) -> Option<&ST_RelationshipId> {
+        self.rid.as_ref()
+    }
+
+    /// The `w:fontKey` GUID, if set.
+    pub fn font_key(&self) -> Option<&ST_Guid> {
+        self.font_key.as_ref()
+    }
+
+    /// The `w:subsetted` flag, if set.
+    pub fn subsetted(&self) -> Option<ST_OnOff> {
+        self.subsetted
+    }
+
+    /// Set the relationship id, or `None` to clear.
+    pub fn set_rid(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.rid = v.map(Into::into);
+    }
+
+    /// Set the `w:fontKey` GUID, or `None` to clear.
+    pub fn set_font_key(&mut self, v: Option<impl Into<ST_Guid>>) {
+        self.font_key = v.map(Into::into);
+    }
+
+    /// Set the `w:subsetted` flag, or `None` to clear.
+    pub fn set_subsetted(&mut self, v: Option<ST_OnOff>) {
+        self.subsetted = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let rid = relationship_attr(el)
+            .map(|v| ST_RelationshipId::parse(&v))
+            .transpose()?;
+        let font_key = optional_w_attr(el, expected_ns, "fontKey")
+            .map(|v| ST_Guid::parse(&v))
+            .transpose()?;
+        let subsetted = optional_w_attr(el, expected_ns, "subsetted")
+            .map(|v| ST_OnOff::parse(&v))
+            .transpose()?;
+        Ok(Self {
+            rid,
+            font_key,
+            subsetted,
+        })
+    }
+
+    fn append(rel: &FontRel, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(rid) = &rel.rid {
+            el.set_attribute("r:id", Some(r_ns_for(ns)), Some(rid.format()))
+                .expect("r:id");
+        }
+        if let Some(k) = &rel.font_key {
+            el.set_attribute("w:fontKey", Some(ns), Some(k.format()))
+                .expect("w:fontKey");
+        }
+        if let Some(s) = rel.subsetted {
+            el.set_attribute("w:subsetted", Some(ns), Some(s.format()))
+                .expect("w:subsetted");
+        }
+        let _ = doc;
+    }
+}
+
+/// A font definition in the font table (`w:font` element, the child of the
+/// font table part; `w_CT_Font`).
+///
+/// The only required attribute is `w:name`; every child element is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Font {
+    /// `w:name` — the font's name (required).
+    name: Option<ST_String>,
+    /// `w:altName` child (`w_CT_String` — the `w:val` attribute).
+    alt_name: Option<ST_String>,
+    /// `w:panose1` child (`w:val` attribute, ten hex digits).
+    panose1: Option<ST_Panose>,
+    /// `w:charset` child (`w:characterSet` attribute, `s_ST_String`).
+    charset: Option<ST_String>,
+    /// `w:family` child (`w:val` attribute).
+    family: Option<ST_FontFamily>,
+    /// `w:notTrueType` child (`w:val` attribute, `w_CT_OnOff`).
+    not_true_type: Option<ST_OnOff>,
+    /// `w:pitch` child (`w:val` attribute).
+    pitch: Option<ST_Pitch>,
+    /// `w:sig` child (six `w:usb`/`w:csb` attributes).
+    sig: Option<FontSig>,
+    /// `w:embedRegular` child.
+    embed_regular: Option<FontRel>,
+    /// `w:embedBold` child.
+    embed_bold: Option<FontRel>,
+    /// `w:embedItalic` child.
+    embed_italic: Option<FontRel>,
+    /// `w:embedBoldItalic` child.
+    embed_bold_italic: Option<FontRel>,
+}
+
+impl Font {
+    /// Create a font definition with the given name.
+    pub fn with_name(name: impl Into<ST_String>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..Self::default()
+        }
+    }
+
+    /// The font name, if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// The alternate font name (`w:altName` child), if set.
+    pub fn alt_name(&self) -> Option<&ST_String> {
+        self.alt_name.as_ref()
+    }
+
+    /// The Panose identifier (`w:panose1` child), if set.
+    pub fn panose1(&self) -> Option<&ST_Panose> {
+        self.panose1.as_ref()
+    }
+
+    /// The character set (`w:charset` child), if set.
+    pub fn charset(&self) -> Option<&ST_String> {
+        self.charset.as_ref()
+    }
+
+    /// The font family (`w:family` child), if set.
+    pub fn family(&self) -> Option<ST_FontFamily> {
+        self.family
+    }
+
+    /// The not-TrueType flag (`w:notTrueType` child), if set.
+    pub fn not_true_type(&self) -> Option<ST_OnOff> {
+        self.not_true_type
+    }
+
+    /// The pitch (`w:pitch` child), if set.
+    pub fn pitch(&self) -> Option<ST_Pitch> {
+        self.pitch
+    }
+
+    /// The font signature (`w:sig` child), if set.
+    pub fn sig(&self) -> Option<&FontSig> {
+        self.sig.as_ref()
+    }
+
+    /// The regular-weight embedded font (`w:embedRegular` child), if set.
+    pub fn embed_regular(&self) -> Option<&FontRel> {
+        self.embed_regular.as_ref()
+    }
+
+    /// The bold-weight embedded font (`w:embedBold` child), if set.
+    pub fn embed_bold(&self) -> Option<&FontRel> {
+        self.embed_bold.as_ref()
+    }
+
+    /// The italic-weight embedded font (`w:embedItalic` child), if set.
+    pub fn embed_italic(&self) -> Option<&FontRel> {
+        self.embed_italic.as_ref()
+    }
+
+    /// The bold-italic-weight embedded font (`w:embedBoldItalic` child), if
+    /// set.
+    pub fn embed_bold_italic(&self) -> Option<&FontRel> {
+        self.embed_bold_italic.as_ref()
+    }
+
+    /// Set the font name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// Set the alternate font name, or `None` to clear.
+    pub fn set_alt_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.alt_name = v.map(Into::into);
+    }
+
+    /// Set the Panose identifier, or `None` to clear.
+    pub fn set_panose1(&mut self, v: Option<impl Into<ST_Panose>>) {
+        self.panose1 = v.map(Into::into);
+    }
+
+    /// Set the character set, or `None` to clear.
+    pub fn set_charset(&mut self, v: Option<impl Into<ST_String>>) {
+        self.charset = v.map(Into::into);
+    }
+
+    /// Set the font family, or `None` to clear.
+    pub fn set_family(&mut self, v: Option<ST_FontFamily>) {
+        self.family = v;
+    }
+
+    /// Set the not-TrueType flag, or `None` to clear.
+    pub fn set_not_true_type(&mut self, v: Option<ST_OnOff>) {
+        self.not_true_type = v;
+    }
+
+    /// Set the pitch, or `None` to clear.
+    pub fn set_pitch(&mut self, v: Option<ST_Pitch>) {
+        self.pitch = v;
+    }
+
+    /// Set the font signature, or `None` to clear.
+    pub fn set_sig(&mut self, v: Option<FontSig>) {
+        self.sig = v;
+    }
+
+    /// Set the regular-weight embedded font, or `None` to clear.
+    pub fn set_embed_regular(&mut self, v: Option<FontRel>) {
+        self.embed_regular = v;
+    }
+
+    /// Set the bold-weight embedded font, or `None` to clear.
+    pub fn set_embed_bold(&mut self, v: Option<FontRel>) {
+        self.embed_bold = v;
+    }
+
+    /// Set the italic-weight embedded font, or `None` to clear.
+    pub fn set_embed_italic(&mut self, v: Option<FontRel>) {
+        self.embed_italic = v;
+    }
+
+    /// Set the bold-italic-weight embedded font, or `None` to clear.
+    pub fn set_embed_bold_italic(&mut self, v: Option<FontRel>) {
+        self.embed_bold_italic = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut name = None;
+        let mut alt_name = None;
+        let mut panose1 = None;
+        let mut charset = None;
+        let mut family = None;
+        let mut not_true_type = None;
+        let mut pitch = None;
+        let mut sig = None;
+        let mut embed_regular = None;
+        let mut embed_bold = None;
+        let mut embed_italic = None;
+        let mut embed_bold_italic = None;
+        if let Some(v) = optional_w_attr(el, expected_ns, "name") {
+            name = Some(ST_String::new(v));
+        }
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:font>: <{}> is in {:?} but the font-table namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "altName" => {
+                    alt_name = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "panose1" => {
+                    panose1 = optional_w_attr(&child, expected_ns, "val")
+                        .map(|v| ST_Panose::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "charset" => {
+                    charset = optional_w_attr(&child, expected_ns, "characterSet")
+                        .map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "family" => {
+                    family = optional_w_attr(&child, expected_ns, "val")
+                        .map(|v| ST_FontFamily::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "notTrueType" => {
+                    not_true_type = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "pitch" => {
+                    pitch = optional_w_attr(&child, expected_ns, "val")
+                        .map(|v| ST_Pitch::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "sig" => {
+                    sig = Some(FontSig::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedRegular" => {
+                    embed_regular = Some(FontRel::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedBold" => {
+                    embed_bold = Some(FontRel::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedItalic" => {
+                    embed_italic = Some(FontRel::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedBoldItalic" => {
+                    embed_bold_italic = Some(FontRel::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "font-table font child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self {
+            name,
+            alt_name,
+            panose1,
+            charset,
+            family,
+            not_true_type,
+            pitch,
+            sig,
+            embed_regular,
+            embed_bold,
+            embed_italic,
+            embed_bold_italic,
+        })
+    }
+
+    fn append(f: &Font, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(name) = &f.name {
+            el.set_attribute("w:name", Some(ns), Some(name.format()))
+                .expect("w:name");
+        }
+        if let Some(alt) = &f.alt_name {
+            let mut e = doc.create_element("w:altName", Some(ns.into())).expect("w:altName");
+            e.set_attribute("w:val", Some(ns), Some(alt.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:altName");
+        }
+        if let Some(panose) = &f.panose1 {
+            let mut e = doc.create_element("w:panose1", Some(ns.into())).expect("w:panose1");
+            e.set_attribute("w:val", Some(ns), Some(panose.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:panose1");
+        }
+        if let Some(charset) = &f.charset {
+            let mut e = doc.create_element("w:charset", Some(ns.into())).expect("w:charset");
+            e.set_attribute("w:characterSet", Some(ns), Some(charset.format()))
+                .expect("w:characterSet");
+            el.append_child(e).expect("append w:charset");
+        }
+        if let Some(family) = f.family {
+            let mut e = doc.create_element("w:family", Some(ns.into())).expect("w:family");
+            e.set_attribute("w:val", Some(ns), Some(family.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:family");
+        }
+        if let Some(nott) = f.not_true_type {
+            let mut e = doc.create_element("w:notTrueType", Some(ns.into())).expect("w:notTrueType");
+            e.set_attribute("w:val", Some(ns), Some(nott.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:notTrueType");
+        }
+        if let Some(pitch) = f.pitch {
+            let mut e = doc.create_element("w:pitch", Some(ns.into())).expect("w:pitch");
+            e.set_attribute("w:val", Some(ns), Some(pitch.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:pitch");
+        }
+        if let Some(sig) = &f.sig {
+            let mut e = doc.create_element("w:sig", Some(ns.into())).expect("w:sig");
+            FontSig::append(sig, &mut e, ns);
+            el.append_child(e).expect("append w:sig");
+        }
+        for (rel, qname) in [
+            (&f.embed_regular, "w:embedRegular"),
+            (&f.embed_bold, "w:embedBold"),
+            (&f.embed_italic, "w:embedItalic"),
+            (&f.embed_bold_italic, "w:embedBoldItalic"),
+        ] {
+            if let Some(rel) = rel {
+                let mut e = doc.create_element(qname, Some(ns.into())).expect(qname);
+                FontRel::append(rel, &mut e, doc, ns);
+                el.append_child(e).expect(qname);
+            }
+        }
+    }
+}
+
+/// The font table part of a WordprocessingML document (`w:fonts` element;
+/// `w_CT_FontsList`).
+///
+/// The model mirrors `w_CT_FontsList`: a sequence of `w:font` definitions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontTable {
+    conformance: ConformanceClass,
+    fonts: Vec<Font>,
+}
+
+impl Default for FontTable {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            fonts: Vec::new(),
+        }
+    }
+}
+
+impl FontTable {
+    /// Create an empty font table.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty font table targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this font table targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The font definitions (`w:font*`), in declaration order.
+    pub fn fonts(&self) -> &[Font] {
+        &self.fonts
+    }
+
+    /// The font definitions, as a mutable slice.
+    pub fn fonts_mut(&mut self) -> &mut Vec<Font> {
+        &mut self.fonts
+    }
+
+    /// Append a font definition.
+    pub fn push_font(&mut self, f: Font) {
+        self.fonts.push(f);
+    }
+
+    /// The font with the given name, if any.
+    pub fn font_by_name(&self, name: &str) -> Option<&Font> {
+        self.fonts
+            .iter()
+            .find(|f| f.name.as_ref().is_some_and(|v| v.format() == name))
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML font table part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLFontTable, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "fonts" {
+            return Err(unsupported(format!(
+                "expected <fonts> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "fonts root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut fonts = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:fonts>: <{}> is in {:?} but the font-table namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "font" => {
+                    fonts.push(Font::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "font-table child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { conformance, fonts })
+    }
+
+    /// Serialize the font table part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:fonts", Some(ns.into()))
+            .expect("w:fonts");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        for f in &self.fonts {
+            let mut e = doc
+                .create_element("w:font", Some(ns.into()))
+                .expect("w:font");
+            Font::append(f, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:font");
+        }
+        doc.append_child(root).expect("append w:fonts");
+        doc.to_string()
+    }
+}
+
+/// A frameset frame (`w:frame` child of `w:frameset`; `w_CT_Frame`).
+///
+/// A frame locates another WordprocessingML package (the frame content) through
+/// a relationship; the relationship is external per ISO/IEC 29500-1 §11.5.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frame {
+    /// `w:sz` child — the frame size (`w_CT_String`).
+    sz: Option<ST_String>,
+    /// `w:name` child — the frame name (`w_CT_String`).
+    name: Option<ST_String>,
+    /// `w:title` child — the frame title (`w_CT_String`).
+    title: Option<ST_String>,
+    /// `w:longDesc` child — the long description (`w_CT_Rel`).
+    long_desc: Option<ST_RelationshipId>,
+    /// `w:sourceFileName` child — the frame source (`w_CT_Rel`).
+    source_file_name: Option<ST_RelationshipId>,
+    /// `w:marW` child — the left/right margin in pixels.
+    mar_w: Option<ST_PixelsMeasure>,
+    /// `w:marH` child — the top/bottom margin in pixels.
+    mar_h: Option<ST_PixelsMeasure>,
+    /// `w:scrollbar` child — the scrollbar visibility.
+    scrollbar: Option<ST_FrameScrollbar>,
+    /// `w:noResizeAllowed` child — disallow resizing.
+    no_resize_allowed: Option<ST_OnOff>,
+    /// `w:linkedToFile` child — the frame is linked to its source file.
+    linked_to_file: Option<ST_OnOff>,
+}
+
+impl Frame {
+    /// Create an empty frame.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The frame size (`w:sz` child), if set.
+    pub fn sz(&self) -> Option<&ST_String> {
+        self.sz.as_ref()
+    }
+
+    /// The frame name (`w:name` child), if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// The frame title (`w:title` child), if set.
+    pub fn title(&self) -> Option<&ST_String> {
+        self.title.as_ref()
+    }
+
+    /// The long description (`w:longDesc` child), if set.
+    pub fn long_desc(&self) -> Option<&ST_RelationshipId> {
+        self.long_desc.as_ref()
+    }
+
+    /// The frame source (`w:sourceFileName` child), if set.
+    pub fn source_file_name(&self) -> Option<&ST_RelationshipId> {
+        self.source_file_name.as_ref()
+    }
+
+    /// The left/right margin (`w:marW` child), if set.
+    pub fn mar_w(&self) -> Option<ST_PixelsMeasure> {
+        self.mar_w
+    }
+
+    /// The top/bottom margin (`w:marH` child), if set.
+    pub fn mar_h(&self) -> Option<ST_PixelsMeasure> {
+        self.mar_h
+    }
+
+    /// The scrollbar visibility (`w:scrollbar` child), if set.
+    pub fn scrollbar(&self) -> Option<ST_FrameScrollbar> {
+        self.scrollbar
+    }
+
+    /// The no-resize-allowed flag (`w:noResizeAllowed` child), if set.
+    pub fn no_resize_allowed(&self) -> Option<ST_OnOff> {
+        self.no_resize_allowed
+    }
+
+    /// The linked-to-file flag (`w:linkedToFile` child), if set.
+    pub fn linked_to_file(&self) -> Option<ST_OnOff> {
+        self.linked_to_file
+    }
+
+    /// Set the frame size, or `None` to clear.
+    pub fn set_sz(&mut self, v: Option<impl Into<ST_String>>) {
+        self.sz = v.map(Into::into);
+    }
+
+    /// Set the frame name, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// Set the frame title, or `None` to clear.
+    pub fn set_title(&mut self, v: Option<impl Into<ST_String>>) {
+        self.title = v.map(Into::into);
+    }
+
+    /// Set the long description, or `None` to clear.
+    pub fn set_long_desc(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.long_desc = v.map(Into::into);
+    }
+
+    /// Set the frame source, or `None` to clear.
+    pub fn set_source_file_name(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.source_file_name = v.map(Into::into);
+    }
+
+    /// Set the left/right margin, or `None` to clear.
+    pub fn set_mar_w(&mut self, v: Option<impl Into<ST_PixelsMeasure>>) {
+        self.mar_w = v.map(Into::into);
+    }
+
+    /// Set the top/bottom margin, or `None` to clear.
+    pub fn set_mar_h(&mut self, v: Option<impl Into<ST_PixelsMeasure>>) {
+        self.mar_h = v.map(Into::into);
+    }
+
+    /// Set the scrollbar visibility, or `None` to clear.
+    pub fn set_scrollbar(&mut self, v: Option<ST_FrameScrollbar>) {
+        self.scrollbar = v;
+    }
+
+    /// Set the no-resize-allowed flag, or `None` to clear.
+    pub fn set_no_resize_allowed(&mut self, v: Option<ST_OnOff>) {
+        self.no_resize_allowed = v;
+    }
+
+    /// Set the linked-to-file flag, or `None` to clear.
+    pub fn set_linked_to_file(&mut self, v: Option<ST_OnOff>) {
+        self.linked_to_file = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:frame>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "sz" => {
+                    this.sz = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "name" => {
+                    this.name = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "title" => {
+                    this.title = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "longDesc" => {
+                    this.long_desc = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                "sourceFileName" => {
+                    this.source_file_name = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                "marW" => {
+                    this.mar_w = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_PixelsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "marH" => {
+                    this.mar_h = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_PixelsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "scrollbar" => {
+                    this.scrollbar = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_FrameScrollbar::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "noResizeAllowed" => {
+                    this.no_resize_allowed = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "linkedToFile" => {
+                    this.linked_to_file = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings frame child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(f: &Frame, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        append_w_ct_string_el(doc, "w:sz", f.sz.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:name", f.name.as_ref(), el, ns);
+        append_w_ct_string_el(doc, "w:title", f.title.as_ref(), el, ns);
+        append_rel_el(doc, "w:longDesc", f.long_desc.as_ref(), el, ns);
+        append_rel_el(doc, "w:sourceFileName", f.source_file_name.as_ref(), el, ns);
+        append_pixels_measure_el(doc, "w:marW", f.mar_w, el, ns);
+        append_pixels_measure_el(doc, "w:marH", f.mar_h, el, ns);
+        append_scrollbar_el(doc, "w:scrollbar", f.scrollbar, el, ns);
+        append_style_flag_el(doc, "w:noResizeAllowed", f.no_resize_allowed, el, ns);
+        append_style_flag_el(doc, "w:linkedToFile", f.linked_to_file, el, ns);
+    }
+}
+
+/// A frameset (`w:frameset` child of the Web Settings part; `w_CT_Frameset`).
+///
+/// A frameset locates and places other WordprocessingML packages (frames), or
+/// nests further framesets.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frameset {
+    /// `w:sz` child — the frameset size (`w_CT_String`).
+    sz: Option<ST_String>,
+    /// `w:framesetSplitbar` child — the split bar between frames.
+    frameset_splitbar: Option<FramesetSplitbar>,
+    /// `w:frameLayout` child — the layout of the frames.
+    frame_layout: Option<ST_FrameLayout>,
+    /// `w:title` child — the frameset title (`w_CT_String`).
+    title: Option<ST_String>,
+    /// Nested framesets (`w:frameset*`).
+    framesets: Vec<Frameset>,
+    /// Frames (`w:frame*`).
+    frames: Vec<Frame>,
+}
+
+impl Frameset {
+    /// Create an empty frameset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The frameset size (`w:sz` child), if set.
+    pub fn sz(&self) -> Option<&ST_String> {
+        self.sz.as_ref()
+    }
+
+    /// The frameset split bar (`w:framesetSplitbar` child), if set.
+    pub fn frameset_splitbar(&self) -> Option<&FramesetSplitbar> {
+        self.frameset_splitbar.as_ref()
+    }
+
+    /// The frame layout (`w:frameLayout` child), if set.
+    pub fn frame_layout(&self) -> Option<ST_FrameLayout> {
+        self.frame_layout
+    }
+
+    /// The frameset title (`w:title` child), if set.
+    pub fn title(&self) -> Option<&ST_String> {
+        self.title.as_ref()
+    }
+
+    /// The nested framesets, in declaration order.
+    pub fn framesets(&self) -> &[Frameset] {
+        &self.framesets
+    }
+
+    /// The nested framesets, as a mutable slice.
+    pub fn framesets_mut(&mut self) -> &mut Vec<Frameset> {
+        &mut self.framesets
+    }
+
+    /// The frames, in declaration order.
+    pub fn frames(&self) -> &[Frame] {
+        &self.frames
+    }
+
+    /// The frames, as a mutable slice.
+    pub fn frames_mut(&mut self) -> &mut Vec<Frame> {
+        &mut self.frames
+    }
+
+    /// Append a nested frameset.
+    pub fn push_frameset(&mut self, f: Frameset) {
+        self.framesets.push(f);
+    }
+
+    /// Append a frame.
+    pub fn push_frame(&mut self, f: Frame) {
+        self.frames.push(f);
+    }
+
+    /// Set the frameset size, or `None` to clear.
+    pub fn set_sz(&mut self, v: Option<impl Into<ST_String>>) {
+        self.sz = v.map(Into::into);
+    }
+
+    /// Set the frameset split bar, or `None` to clear.
+    pub fn set_frameset_splitbar(&mut self, v: Option<FramesetSplitbar>) {
+        self.frameset_splitbar = v;
+    }
+
+    /// Set the frame layout, or `None` to clear.
+    pub fn set_frame_layout(&mut self, v: Option<ST_FrameLayout>) {
+        self.frame_layout = v;
+    }
+
+    /// Set the frameset title, or `None` to clear.
+    pub fn set_title(&mut self, v: Option<impl Into<ST_String>>) {
+        self.title = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:frameset>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "sz" => {
+                    this.sz = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "framesetSplitbar" => {
+                    this.frameset_splitbar = Some(FramesetSplitbar::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "frameLayout" => {
+                    this.frame_layout = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_FrameLayout::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "title" => {
+                    this.title = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "frameset" => {
+                    this.framesets.push(Frameset::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "frame" => {
+                    this.frames.push(Frame::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings frameset child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(fs: &Frameset, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        append_w_ct_string_el(doc, "w:sz", fs.sz.as_ref(), el, ns);
+        if let Some(sb) = &fs.frameset_splitbar {
+            let mut e = doc
+                .create_element("w:framesetSplitbar", Some(ns.into()))
+                .expect("w:framesetSplitbar");
+            FramesetSplitbar::append(sb, &mut e, doc, ns);
+            el.append_child(e).expect("append w:framesetSplitbar");
+        }
+        append_frame_layout_el(doc, "w:frameLayout", fs.frame_layout, el, ns);
+        append_w_ct_string_el(doc, "w:title", fs.title.as_ref(), el, ns);
+        for fs2 in &fs.framesets {
+            let mut e = doc
+                .create_element("w:frameset", Some(ns.into()))
+                .expect("w:frameset");
+            Frameset::append(fs2, &mut e, doc, ns);
+            el.append_child(e).expect("append w:frameset");
+        }
+        for f in &fs.frames {
+            let mut e = doc
+                .create_element("w:frame", Some(ns.into()))
+                .expect("w:frame");
+            Frame::append(f, &mut e, doc, ns);
+            el.append_child(e).expect("append w:frame");
+        }
+    }
+}
+
+/// The split bar between frames in a frameset (`w:framesetSplitbar` child of
+/// `w:frameset`; `w_CT_FramesetSplitbar`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FramesetSplitbar {
+    /// `w:w` child — the split bar width in twips.
+    w: Option<ST_TwipsMeasure>,
+    /// `w:color` child — the split bar colour.
+    color: Option<ST_HexColor>,
+    /// `w:noBorder` child — hide the split bar border.
+    no_border: Option<ST_OnOff>,
+    /// `w:flatBorders` child — use flat borders.
+    flat_borders: Option<ST_OnOff>,
+}
+
+impl FramesetSplitbar {
+    /// Create an empty split bar.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The split bar width (`w:w` child), if set.
+    pub fn w(&self) -> Option<ST_TwipsMeasure> {
+        self.w.clone()
+    }
+
+    /// The split bar colour (`w:color` child), if set.
+    pub fn color(&self) -> Option<&ST_HexColor> {
+        self.color.as_ref()
+    }
+
+    /// The no-border flag (`w:noBorder` child), if set.
+    pub fn no_border(&self) -> Option<ST_OnOff> {
+        self.no_border
+    }
+
+    /// The flat-borders flag (`w:flatBorders` child), if set.
+    pub fn flat_borders(&self) -> Option<ST_OnOff> {
+        self.flat_borders
+    }
+
+    /// Set the split bar width, or `None` to clear.
+    pub fn set_w(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.w = v.map(Into::into);
+    }
+
+    /// Set the split bar colour, or `None` to clear.
+    pub fn set_color(&mut self, v: Option<impl Into<ST_HexColor>>) {
+        self.color = v.map(Into::into);
+    }
+
+    /// Set the no-border flag, or `None` to clear.
+    pub fn set_no_border(&mut self, v: Option<ST_OnOff>) {
+        self.no_border = v;
+    }
+
+    /// Set the flat-borders flag, or `None` to clear.
+    pub fn set_flat_borders(&mut self, v: Option<ST_OnOff>) {
+        self.flat_borders = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:framesetSplitbar>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "w" => {
+                    this.w = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "color" => {
+                    this.color = Some(w_val_hexcolor(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noBorder" => {
+                    this.no_border = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "flatBorders" => {
+                    this.flat_borders = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings splitbar child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(sb: &FramesetSplitbar, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        append_twips_measure_el(doc, "w:w", sb.w.clone(), el, ns);
+        append_hexcolor_el(doc, "w:color", sb.color.as_ref(), el, ns);
+        append_style_flag_el(doc, "w:noBorder", sb.no_border, el, ns);
+        append_style_flag_el(doc, "w:flatBorders", sb.flat_borders, el, ns);
+    }
+}
+
+/// A division (`w:div` child of `w:divs`; `w_CT_Div`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Div {
+    /// `w:id` attribute — the division identifier (required).
+    id: ST_DecimalNumber,
+    /// `w:blockQuote` child.
+    block_quote: Option<ST_OnOff>,
+    /// `w:bodyDiv` child.
+    body_div: Option<ST_OnOff>,
+    /// `w:marLeft` child — the left margin (required).
+    mar_left: ST_SignedTwipsMeasure,
+    /// `w:marRight` child — the right margin (required).
+    mar_right: ST_SignedTwipsMeasure,
+    /// `w:marTop` child — the top margin (required).
+    mar_top: ST_SignedTwipsMeasure,
+    /// `w:marBottom` child — the bottom margin (required).
+    mar_bottom: ST_SignedTwipsMeasure,
+    /// `w:divBdr` child — the division borders.
+    div_bdr: Option<DivBorders>,
+    /// Nested divisions (`w:divsChild*`).
+    divs_child: Vec<Divs>,
+}
+
+impl Div {
+    /// Create a division with the given identifier and margins.
+    pub fn new(
+        id: impl Into<ST_DecimalNumber>,
+        mar_left: impl Into<ST_SignedTwipsMeasure>,
+        mar_right: impl Into<ST_SignedTwipsMeasure>,
+        mar_top: impl Into<ST_SignedTwipsMeasure>,
+        mar_bottom: impl Into<ST_SignedTwipsMeasure>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            block_quote: None,
+            body_div: None,
+            mar_left: mar_left.into(),
+            mar_right: mar_right.into(),
+            mar_top: mar_top.into(),
+            mar_bottom: mar_bottom.into(),
+            div_bdr: None,
+            divs_child: Vec::new(),
+        }
+    }
+
+    /// The division identifier (`w:id`).
+    pub fn id(&self) -> &ST_DecimalNumber {
+        &self.id
+    }
+
+    /// The block-quote flag (`w:blockQuote` child), if set.
+    pub fn block_quote(&self) -> Option<ST_OnOff> {
+        self.block_quote
+    }
+
+    /// The body-division flag (`w:bodyDiv` child), if set.
+    pub fn body_div(&self) -> Option<ST_OnOff> {
+        self.body_div
+    }
+
+    /// The left margin (`w:marLeft` child).
+    pub fn mar_left(&self) -> &ST_SignedTwipsMeasure {
+        &self.mar_left
+    }
+
+    /// The right margin (`w:marRight` child).
+    pub fn mar_right(&self) -> &ST_SignedTwipsMeasure {
+        &self.mar_right
+    }
+
+    /// The top margin (`w:marTop` child).
+    pub fn mar_top(&self) -> &ST_SignedTwipsMeasure {
+        &self.mar_top
+    }
+
+    /// The bottom margin (`w:marBottom` child).
+    pub fn mar_bottom(&self) -> &ST_SignedTwipsMeasure {
+        &self.mar_bottom
+    }
+
+    /// The division borders (`w:divBdr` child), if set.
+    pub fn div_bdr(&self) -> Option<&DivBorders> {
+        self.div_bdr.as_ref()
+    }
+
+    /// The nested divisions, in declaration order.
+    pub fn divs_child(&self) -> &[Divs] {
+        &self.divs_child
+    }
+
+    /// Set the block-quote flag, or `None` to clear.
+    pub fn set_block_quote(&mut self, v: Option<ST_OnOff>) {
+        self.block_quote = v;
+    }
+
+    /// Set the body-division flag, or `None` to clear.
+    pub fn set_body_div(&mut self, v: Option<ST_OnOff>) {
+        self.body_div = v;
+    }
+
+    /// Set the left margin.
+    pub fn set_mar_left(&mut self, v: impl Into<ST_SignedTwipsMeasure>) {
+        self.mar_left = v.into();
+    }
+
+    /// Set the right margin.
+    pub fn set_mar_right(&mut self, v: impl Into<ST_SignedTwipsMeasure>) {
+        self.mar_right = v.into();
+    }
+
+    /// Set the top margin.
+    pub fn set_mar_top(&mut self, v: impl Into<ST_SignedTwipsMeasure>) {
+        self.mar_top = v.into();
+    }
+
+    /// Set the bottom margin.
+    pub fn set_mar_bottom(&mut self, v: impl Into<ST_SignedTwipsMeasure>) {
+        self.mar_bottom = v.into();
+    }
+
+    /// Set the division borders, or `None` to clear.
+    pub fn set_div_bdr(&mut self, v: Option<DivBorders>) {
+        self.div_bdr = v;
+    }
+
+    /// Append a nested division.
+    pub fn push_divs_child(&mut self, d: Divs) {
+        self.divs_child.push(d);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let id = optional_w_attr(el, expected_ns, "id")
+            .map(|v| ST_DecimalNumber::parse(&v))
+            .transpose()?
+            .ok_or_else(|| unsupported("w:div requires w:id"))?;
+        let mut block_quote = None;
+        let mut body_div = None;
+        let mut mar_left = None;
+        let mut mar_right = None;
+        let mut mar_top = None;
+        let mut mar_bottom = None;
+        let mut div_bdr = None;
+        let mut divs_child = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:div>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "blockQuote" => {
+                    block_quote = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "bodyDiv" => {
+                    body_div = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "marLeft" => {
+                    mar_left = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "marRight" => {
+                    mar_right = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "marTop" => {
+                    mar_top = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "marBottom" => {
+                    mar_bottom = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_SignedTwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "divBdr" => {
+                    div_bdr = Some(DivBorders::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "divsChild" => {
+                    divs_child.push(Divs::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings div child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        let mar_left = mar_left
+            .ok_or_else(|| unsupported("w:div requires w:marLeft"))?;
+        let mar_right = mar_right
+            .ok_or_else(|| unsupported("w:div requires w:marRight"))?;
+        let mar_top = mar_top.ok_or_else(|| unsupported("w:div requires w:marTop"))?;
+        let mar_bottom = mar_bottom.ok_or_else(|| unsupported("w:div requires w:marBottom"))?;
+        Ok(Self {
+            id,
+            block_quote,
+            body_div,
+            mar_left,
+            mar_right,
+            mar_top,
+            mar_bottom,
+            div_bdr,
+            divs_child,
+        })
+    }
+
+    fn append(d: &Div, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        el.set_attribute("w:id", Some(ns), Some(&d.id.to_string()))
+            .expect("w:id");
+        append_style_flag_el(doc, "w:blockQuote", d.block_quote, el, ns);
+        append_style_flag_el(doc, "w:bodyDiv", d.body_div, el, ns);
+        append_signed_twips_measure_el(doc, "w:marLeft", &d.mar_left, el, ns);
+        append_signed_twips_measure_el(doc, "w:marRight", &d.mar_right, el, ns);
+        append_signed_twips_measure_el(doc, "w:marTop", &d.mar_top, el, ns);
+        append_signed_twips_measure_el(doc, "w:marBottom", &d.mar_bottom, el, ns);
+        if let Some(bdr) = &d.div_bdr {
+            let mut e = doc
+                .create_element("w:divBdr", Some(ns.into()))
+                .expect("w:divBdr");
+            DivBorders::append(bdr, &mut e, doc, ns);
+            el.append_child(e).expect("append w:divBdr");
+        }
+        for dc in &d.divs_child {
+            let mut e = doc
+                .create_element("w:divsChild", Some(ns.into()))
+                .expect("w:divsChild");
+            Divs::append(dc, &mut e, doc, ns);
+            el.append_child(e).expect("append w:divsChild");
+        }
+    }
+}
+
+/// A division border (`w:divBdr` child of `w:div`; `w_CT_DivBdr`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DivBorders {
+    /// `w:top` child — the top border.
+    top: Option<ST_Border>,
+    /// `w:left` child — the left border.
+    left: Option<ST_Border>,
+    /// `w:bottom` child — the bottom border.
+    bottom: Option<ST_Border>,
+    /// `w:right` child — the right border.
+    right: Option<ST_Border>,
+}
+
+impl DivBorders {
+    /// Create empty division borders.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The top border, if set.
+    pub fn top(&self) -> Option<&ST_Border> {
+        self.top.as_ref()
+    }
+
+    /// The left border, if set.
+    pub fn left(&self) -> Option<&ST_Border> {
+        self.left.as_ref()
+    }
+
+    /// The bottom border, if set.
+    pub fn bottom(&self) -> Option<&ST_Border> {
+        self.bottom.as_ref()
+    }
+
+    /// The right border, if set.
+    pub fn right(&self) -> Option<&ST_Border> {
+        self.right.as_ref()
+    }
+
+    /// Set the top border, or `None` to clear.
+    pub fn set_top(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.top = v.map(Into::into);
+    }
+
+    /// Set the left border, or `None` to clear.
+    pub fn set_left(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.left = v.map(Into::into);
+    }
+
+    /// Set the bottom border, or `None` to clear.
+    pub fn set_bottom(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.bottom = v.map(Into::into);
+    }
+
+    /// Set the right border, or `None` to clear.
+    pub fn set_right(&mut self, v: Option<impl Into<ST_Border>>) {
+        self.right = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:divBdr>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "top" => {
+                    this.top = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    cursor = child.next_element_sibling();
+                }
+                "left" => {
+                    this.left = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bottom" => {
+                    this.bottom = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    cursor = child.next_element_sibling();
+                }
+                "right" => {
+                    this.right = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
+                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings divBdr child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(bdr: &DivBorders, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        append_border_el(doc, "w:top", bdr.top.as_ref(), el, ns);
+        append_border_el(doc, "w:left", bdr.left.as_ref(), el, ns);
+        append_border_el(doc, "w:bottom", bdr.bottom.as_ref(), el, ns);
+        append_border_el(doc, "w:right", bdr.right.as_ref(), el, ns);
+    }
+}
+
+/// A list of divisions (`w:divs` element; `w_CT_Divs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Divs {
+    divisions: Vec<Div>,
+}
+
+impl Divs {
+    /// Create an empty division list.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The divisions, in declaration order.
+    pub fn divisions(&self) -> &[Div] {
+        &self.divisions
+    }
+
+    /// The divisions, as a mutable slice.
+    pub fn divisions_mut(&mut self) -> &mut Vec<Div> {
+        &mut self.divisions
+    }
+
+    /// Append a division.
+    pub fn push_div(&mut self, d: Div) {
+        self.divisions.push(d);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut divisions = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:divs>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "div" => {
+                    divisions.push(Div::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings divs child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(Self { divisions })
+    }
+
+    fn append(d: &Divs, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for div in &d.divisions {
+            let mut e = doc.create_element("w:div", Some(ns.into())).expect("w:div");
+            Div::append(div, &mut e, doc, ns);
+            el.append_child(e).expect("append w:div");
+        }
+    }
+}
+
+/// The optimize-for-browser setting (`w:optimizeForBrowser` child of the Web
+/// Settings part; `w_CT_OptimizeForBrowser`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptimizeForBrowser {
+    /// The on/off value (`w:val`, default on).
+    val: ST_OnOff,
+    /// The optional `w:target` attribute.
+    target: Option<ST_String>,
+}
+
+impl OptimizeForBrowser {
+    /// Create the setting with the given value.
+    pub fn new(val: impl Into<ST_OnOff>) -> Self {
+        Self {
+            val: val.into(),
+            target: None,
+        }
+    }
+
+    /// The on/off value.
+    pub fn val(&self) -> ST_OnOff {
+        self.val
+    }
+
+    /// The optional target string.
+    pub fn target(&self) -> Option<&ST_String> {
+        self.target.as_ref()
+    }
+
+    /// Set the on/off value.
+    pub fn set_val(&mut self, v: impl Into<ST_OnOff>) {
+        self.val = v.into();
+    }
+
+    /// Set the target string, or `None` to clear.
+    pub fn set_target(&mut self, v: Option<impl Into<ST_String>>) {
+        self.target = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = w_val_onoff(el, expected_ns)?;
+        let target = optional_w_attr(el, expected_ns, "target").map(ST_String::new);
+        Ok(Self { val, target })
+    }
+
+    fn append(o: &OptimizeForBrowser, el: &mut XmlElement, ns: &str) {
+        el.set_attribute("w:val", Some(ns), Some(o.val.format()))
+            .expect("w:val");
+        if let Some(t) = &o.target {
+            el.set_attribute("w:target", Some(ns), Some(t.format()))
+                .expect("w:target");
+        }
+    }
+}
+
+/// The Web Settings part of a WordprocessingML document (`w:webSettings`
+/// element; `w_CT_WebSettings`).
+///
+/// The Web Settings part carries the web-specific output settings (frameset,
+/// divisions, encoding, browser optimization, and the various `doNot*` flags).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebSettings {
+    conformance: ConformanceClass,
+    /// The `w:frameset` child, if set.
+    frameset: Option<Frameset>,
+    /// The `w:divs` child, if set.
+    divs: Option<Divs>,
+    /// The `w:encoding` child, if set.
+    encoding: Option<ST_String>,
+    /// The `w:optimizeForBrowser` child, if set.
+    optimize_for_browser: Option<OptimizeForBrowser>,
+    /// The `w:relyOnVML` child (transitional only), if set.
+    rely_on_vml: Option<ST_OnOff>,
+    /// The `w:allowPNG` child, if set.
+    allow_png: Option<ST_OnOff>,
+    /// The `w:doNotRelyOnCSS` child, if set.
+    do_not_rely_on_css: Option<ST_OnOff>,
+    /// The `w:doNotSaveAsSingleFile` child, if set.
+    do_not_save_as_single_file: Option<ST_OnOff>,
+    /// The `w:doNotOrganizeInFolder` child, if set.
+    do_not_organize_in_folder: Option<ST_OnOff>,
+    /// The `w:doNotUseLongFileNames` child, if set.
+    do_not_use_long_file_names: Option<ST_OnOff>,
+    /// The `w:pixelsPerInch` child, if set.
+    pixels_per_inch: Option<ST_DecimalNumber>,
+    /// The `w:targetScreenSz` child, if set.
+    target_screen_sz: Option<ST_TargetScreenSz>,
+    /// The `w:saveSmartTagsAsXml` child, if set.
+    save_smart_tags_as_xml: Option<ST_OnOff>,
+}
+
+impl Default for WebSettings {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            frameset: None,
+            divs: None,
+            encoding: None,
+            optimize_for_browser: None,
+            rely_on_vml: None,
+            allow_png: None,
+            do_not_rely_on_css: None,
+            do_not_save_as_single_file: None,
+            do_not_organize_in_folder: None,
+            do_not_use_long_file_names: None,
+            pixels_per_inch: None,
+            target_screen_sz: None,
+            save_smart_tags_as_xml: None,
+        }
+    }
+}
+
+impl WebSettings {
+    /// Create an empty Web Settings part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty Web Settings part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The frameset, if set.
+    pub fn frameset(&self) -> Option<&Frameset> {
+        self.frameset.as_ref()
+    }
+
+    /// The divisions, if set.
+    pub fn divs(&self) -> Option<&Divs> {
+        self.divs.as_ref()
+    }
+
+    /// The encoding, if set.
+    pub fn encoding(&self) -> Option<&ST_String> {
+        self.encoding.as_ref()
+    }
+
+    /// The optimize-for-browser setting, if set.
+    pub fn optimize_for_browser(&self) -> Option<&OptimizeForBrowser> {
+        self.optimize_for_browser.as_ref()
+    }
+
+    /// The rely-on-VML flag (transitional only), if set.
+    pub fn rely_on_vml(&self) -> Option<ST_OnOff> {
+        self.rely_on_vml
+    }
+
+    /// The allow-PNG flag, if set.
+    pub fn allow_png(&self) -> Option<ST_OnOff> {
+        self.allow_png
+    }
+
+    /// The do-not-rely-on-CSS flag, if set.
+    pub fn do_not_rely_on_css(&self) -> Option<ST_OnOff> {
+        self.do_not_rely_on_css
+    }
+
+    /// The do-not-save-as-single-file flag, if set.
+    pub fn do_not_save_as_single_file(&self) -> Option<ST_OnOff> {
+        self.do_not_save_as_single_file
+    }
+
+    /// The do-not-organize-in-folder flag, if set.
+    pub fn do_not_organize_in_folder(&self) -> Option<ST_OnOff> {
+        self.do_not_organize_in_folder
+    }
+
+    /// The do-not-use-long-file-names flag, if set.
+    pub fn do_not_use_long_file_names(&self) -> Option<ST_OnOff> {
+        self.do_not_use_long_file_names
+    }
+
+    /// The pixels-per-inch value, if set.
+    pub fn pixels_per_inch(&self) -> Option<ST_DecimalNumber> {
+        self.pixels_per_inch
+    }
+
+    /// The target screen size, if set.
+    pub fn target_screen_sz(&self) -> Option<ST_TargetScreenSz> {
+        self.target_screen_sz
+    }
+
+    /// The save-smart-tags-as-XML flag, if set.
+    pub fn save_smart_tags_as_xml(&self) -> Option<ST_OnOff> {
+        self.save_smart_tags_as_xml
+    }
+
+    /// Set the frameset, or `None` to clear.
+    pub fn set_frameset(&mut self, v: Option<Frameset>) {
+        self.frameset = v;
+    }
+
+    /// Set the divisions, or `None` to clear.
+    pub fn set_divs(&mut self, v: Option<Divs>) {
+        self.divs = v;
+    }
+
+    /// Set the encoding, or `None` to clear.
+    pub fn set_encoding(&mut self, v: Option<impl Into<ST_String>>) {
+        self.encoding = v.map(Into::into);
+    }
+
+    /// Set the optimize-for-browser setting, or `None` to clear.
+    pub fn set_optimize_for_browser(&mut self, v: Option<OptimizeForBrowser>) {
+        self.optimize_for_browser = v;
+    }
+
+    /// Set the rely-on-VML flag, or `None` to clear.
+    pub fn set_rely_on_vml(&mut self, v: Option<ST_OnOff>) {
+        self.rely_on_vml = v;
+    }
+
+    /// Set the allow-PNG flag, or `None` to clear.
+    pub fn set_allow_png(&mut self, v: Option<ST_OnOff>) {
+        self.allow_png = v;
+    }
+
+    /// Set the do-not-rely-on-CSS flag, or `None` to clear.
+    pub fn set_do_not_rely_on_css(&mut self, v: Option<ST_OnOff>) {
+        self.do_not_rely_on_css = v;
+    }
+
+    /// Set the do-not-save-as-single-file flag, or `None` to clear.
+    pub fn set_do_not_save_as_single_file(&mut self, v: Option<ST_OnOff>) {
+        self.do_not_save_as_single_file = v;
+    }
+
+    /// Set the do-not-organize-in-folder flag, or `None` to clear.
+    pub fn set_do_not_organize_in_folder(&mut self, v: Option<ST_OnOff>) {
+        self.do_not_organize_in_folder = v;
+    }
+
+    /// Set the do-not-use-long-file-names flag, or `None` to clear.
+    pub fn set_do_not_use_long_file_names(&mut self, v: Option<ST_OnOff>) {
+        self.do_not_use_long_file_names = v;
+    }
+
+    /// Set the pixels-per-inch value, or `None` to clear.
+    pub fn set_pixels_per_inch(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.pixels_per_inch = v.map(Into::into);
+    }
+
+    /// Set the target screen size, or `None` to clear.
+    pub fn set_target_screen_sz(&mut self, v: Option<ST_TargetScreenSz>) {
+        self.target_screen_sz = v;
+    }
+
+    /// Set the save-smart-tags-as-XML flag, or `None` to clear.
+    pub fn set_save_smart_tags_as_xml(&mut self, v: Option<ST_OnOff>) {
+        self.save_smart_tags_as_xml = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML Web Settings part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLWebSettings, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "webSettings" {
+            return Err(unsupported(format!(
+                "expected <webSettings> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "webSettings root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut this = Self::with_conformance(conformance);
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:webSettings>: <{}> is in {:?} but the web-settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "frameset" => {
+                    this.frameset = Some(Frameset::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "divs" => {
+                    this.divs = Some(Divs::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "encoding" => {
+                    this.encoding = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "optimizeForBrowser" => {
+                    this.optimize_for_browser = Some(OptimizeForBrowser::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "relyOnVML" => {
+                    this.rely_on_vml = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "allowPNG" => {
+                    this.allow_png = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "doNotRelyOnCSS" => {
+                    this.do_not_rely_on_css = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "doNotSaveAsSingleFile" => {
+                    this.do_not_save_as_single_file = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "doNotOrganizeInFolder" => {
+                    this.do_not_organize_in_folder = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "doNotUseLongFileNames" => {
+                    this.do_not_use_long_file_names = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "pixelsPerInch" => {
+                    this.pixels_per_inch = w_val_decimal_number(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                "targetScreenSz" => {
+                    this.target_screen_sz = w_val_optional_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TargetScreenSz::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "saveSmartTagsAsXml" => {
+                    this.save_smart_tags_as_xml = w_val_onoff(&child, expected_ns).ok();
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "web-settings child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    /// Serialize the Web Settings part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let prefix = "w";
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:webSettings", Some(ns.into()))
+            .expect("w:webSettings");
+        root.declare_namespace(Some(prefix), ns).expect("xmlns:w");
+        if let Some(fs) = &self.frameset {
+            let mut e = doc
+                .create_element("w:frameset", Some(ns.into()))
+                .expect("w:frameset");
+            Frameset::append(fs, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:frameset");
+        }
+        if let Some(divs) = &self.divs {
+            let mut e = doc
+                .create_element("w:divs", Some(ns.into()))
+                .expect("w:divs");
+            Divs::append(divs, &mut e, &doc, ns);
+            root.append_child(e).expect("append w:divs");
+        }
+        append_w_ct_string_el(&doc, "w:encoding", self.encoding.as_ref(), &mut root, ns);
+        if let Some(o) = &self.optimize_for_browser {
+            let mut e = doc
+                .create_element("w:optimizeForBrowser", Some(ns.into()))
+                .expect("w:optimizeForBrowser");
+            OptimizeForBrowser::append(o, &mut e, ns);
+            root.append_child(e).expect("append w:optimizeForBrowser");
+        }
+        append_style_flag_el(&doc, "w:relyOnVML", self.rely_on_vml, &mut root, ns);
+        append_style_flag_el(&doc, "w:allowPNG", self.allow_png, &mut root, ns);
+        append_style_flag_el(&doc, "w:doNotRelyOnCSS", self.do_not_rely_on_css, &mut root, ns);
+        append_style_flag_el(&doc, "w:doNotSaveAsSingleFile", self.do_not_save_as_single_file, &mut root, ns);
+        append_style_flag_el(&doc, "w:doNotOrganizeInFolder", self.do_not_organize_in_folder, &mut root, ns);
+        append_style_flag_el(&doc, "w:doNotUseLongFileNames", self.do_not_use_long_file_names, &mut root, ns);
+        append_decimal_number_el(&doc, "w:pixelsPerInch", self.pixels_per_inch, &mut root, ns);
+        append_target_screen_sz_el(&doc, "w:targetScreenSz", self.target_screen_sz, &mut root, ns);
+        append_style_flag_el(&doc, "w:saveSmartTagsAsXml", self.save_smart_tags_as_xml, &mut root, ns);
+        doc.append_child(root).expect("append w:webSettings");
+        doc.to_string()
+    }
+}
+// BEGIN generated wml settings section
+/// ProofState (`w_CT_Proof`): the proofreading state of a document region
+/// (the `w:proofState` child of document settings).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProofState {
+    /// The `w:spelling` attribute.
+    spelling: Option<ST_Proof>,
+    /// The `w:grammar` attribute.
+    grammar: Option<ST_Proof>,
+}
+
+impl ProofState {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:spelling` attribute, if set.
+    pub fn spelling(&self) -> Option<&ST_Proof> {
+        self.spelling.as_ref()
+    }
+
+    /// Set the `w:spelling` attribute.
+    pub fn set_spelling(&mut self, v: Option<impl Into<ST_Proof>>) {
+        self.spelling = v.map(Into::into);
+    }
+
+    /// The `w:grammar` attribute, if set.
+    pub fn grammar(&self) -> Option<&ST_Proof> {
+        self.grammar.as_ref()
+    }
+
+    /// Set the `w:grammar` attribute.
+    pub fn set_grammar(&mut self, v: Option<impl Into<ST_Proof>>) {
+        self.grammar = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            spelling: optional_w_attr(el, expected_ns, "spelling")
+                .and_then(|v| ST_Proof::parse(&v).ok()),
+            grammar: optional_w_attr(el, expected_ns, "grammar")
+                .and_then(|v| ST_Proof::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.spelling {
+            el.set_attribute("w:spelling", Some(ns), Some(v.format()))
+                .expect("w:spelling");
+        }
+        if let Some(v) = &self.grammar {
+            el.set_attribute("w:grammar", Some(ns), Some(v.format()))
+                .expect("w:grammar");
+        }
+    }
+}
+
+/// DocumentProtection (w_CT_DocProtect): the document protection settings (`w:documentProtection`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocumentProtection {
+    /// The `w:edit` attribute.
+    edit: Option<ST_DocProtect>,
+    /// The `w:formatting` attribute.
+    formatting: Option<ST_OnOff>,
+    /// The `w:enforcement` attribute.
+    enforcement: Option<ST_OnOff>,
+}
+
+impl DocumentProtection {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:edit` attribute, if set.
+    pub fn edit(&self) -> Option<&ST_DocProtect> {
+        self.edit.as_ref()
+    }
+
+    /// Set the `w:edit` attribute.
+    pub fn set_edit(&mut self, v: Option<impl Into<ST_DocProtect>>) {
+        self.edit = v.map(Into::into);
+    }
+
+    /// The `w:formatting` attribute, if set.
+    pub fn formatting(&self) -> Option<&ST_OnOff> {
+        self.formatting.as_ref()
+    }
+
+    /// Set the `w:formatting` attribute.
+    pub fn set_formatting(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.formatting = v.map(Into::into);
+    }
+
+    /// The `w:enforcement` attribute, if set.
+    pub fn enforcement(&self) -> Option<&ST_OnOff> {
+        self.enforcement.as_ref()
+    }
+
+    /// Set the `w:enforcement` attribute.
+    pub fn set_enforcement(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.enforcement = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            edit: optional_w_attr(el, expected_ns, "edit")
+                .and_then(|v| ST_DocProtect::parse(&v).ok()),
+            formatting: optional_w_attr(el, expected_ns, "formatting")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            enforcement: optional_w_attr(el, expected_ns, "enforcement")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.edit {
+            el.set_attribute("w:edit", Some(ns), Some(v.format()))
+                .expect("w:edit");
+        }
+        if let Some(v) = &self.formatting {
+            el.set_attribute("w:formatting", Some(ns), Some(v.format()))
+                .expect("w:formatting");
+        }
+        if let Some(v) = &self.enforcement {
+            el.set_attribute("w:enforcement", Some(ns), Some(v.format()))
+                .expect("w:enforcement");
+        }
+    }
+}
+
+/// WriteProtection (w_CT_WriteProtection): the write protection settings (`w:writeProtection`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WriteProtection {
+    /// The `w:recommended` attribute.
+    recommended: Option<ST_OnOff>,
+}
+
+impl WriteProtection {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:recommended` attribute, if set.
+    pub fn recommended(&self) -> Option<&ST_OnOff> {
+        self.recommended.as_ref()
+    }
+
+    /// Set the `w:recommended` attribute.
+    pub fn set_recommended(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.recommended = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            recommended: optional_w_attr(el, expected_ns, "recommended")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.recommended {
+            el.set_attribute("w:recommended", Some(ns), Some(v.format()))
+                .expect("w:recommended");
+        }
+    }
+}
+
+/// Zoom (w_CT_Zoom): the zoom settings (`w:zoom`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Zoom {
+    /// The `w:val` attribute.
+    val: Option<ST_Zoom>,
+    /// The required `w:percent` attribute.
+    percent: Option<ST_MeasurementOrPercent>,
+}
+
+impl Zoom {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:val` attribute, if set.
+    pub fn val(&self) -> Option<&ST_Zoom> {
+        self.val.as_ref()
+    }
+
+    /// Set the `w:val` attribute.
+    pub fn set_val(&mut self, v: Option<impl Into<ST_Zoom>>) {
+        self.val = v.map(Into::into);
+    }
+
+    /// The `w:percent` attribute, if set.
+    pub fn percent(&self) -> Option<&ST_MeasurementOrPercent> {
+        self.percent.as_ref()
+    }
+
+    /// Set the `w:percent` attribute.
+    pub fn set_percent(&mut self, v: Option<impl Into<ST_MeasurementOrPercent>>) {
+        self.percent = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            val: optional_w_attr(el, expected_ns, "val").and_then(|v| ST_Zoom::parse(&v).ok()),
+            percent: optional_w_attr(el, expected_ns, "percent").map(ST_MeasurementOrPercent::new),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = &self.percent {
+            el.set_attribute("w:percent", Some(ns), Some(v.format()))
+                .expect("w:percent");
+        }
+    }
+}
+
+/// Kinsoku (w_CT_Kinsoku): the kinsoku (line-breaking) settings (`w:noLineBreaksAfter` / `w:noLineBreaksBefore`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Kinsoku {
+    /// The required `w:lang` attribute.
+    lang: Option<ST_Lang>,
+    /// The required `w:val` attribute.
+    val: Option<ST_String>,
+}
+
+impl Kinsoku {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:lang` attribute, if set.
+    pub fn lang(&self) -> Option<&ST_Lang> {
+        self.lang.as_ref()
+    }
+
+    /// Set the `w:lang` attribute.
+    pub fn set_lang(&mut self, v: Option<impl Into<ST_Lang>>) {
+        self.lang = v.map(Into::into);
+    }
+
+    /// The `w:val` attribute, if set.
+    pub fn val(&self) -> Option<&ST_String> {
+        self.val.as_ref()
+    }
+
+    /// Set the `w:val` attribute.
+    pub fn set_val(&mut self, v: Option<impl Into<ST_String>>) {
+        self.val = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            lang: optional_w_attr(el, expected_ns, "lang").and_then(|v| ST_Lang::parse(&v).ok()),
+            val: optional_w_attr(el, expected_ns, "val").map(ST_String::new),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.lang {
+            el.set_attribute("w:lang", Some(ns), Some(v.format()))
+                .expect("w:lang");
+        }
+        if let Some(v) = &self.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+    }
+}
+
+/// StylePaneFormatFilter (w_CT_StylePaneFilter): the style pane format filter (`w:stylePaneFormatFilter`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StylePaneFormatFilter {
+    /// The `w:allStyles` attribute.
+    all_styles: Option<ST_OnOff>,
+    /// The `w:customStyles` attribute.
+    custom_styles: Option<ST_OnOff>,
+    /// The `w:latentStyles` attribute.
+    latent_styles: Option<ST_OnOff>,
+    /// The `w:stylesInUse` attribute.
+    styles_in_use: Option<ST_OnOff>,
+    /// The `w:headingStyles` attribute.
+    heading_styles: Option<ST_OnOff>,
+    /// The `w:numberingStyles` attribute.
+    numbering_styles: Option<ST_OnOff>,
+    /// The `w:tableStyles` attribute.
+    table_styles: Option<ST_OnOff>,
+    /// The `w:directFormattingOnRuns` attribute.
+    direct_formatting_on_runs: Option<ST_OnOff>,
+    /// The `w:directFormattingOnParagraphs` attribute.
+    direct_formatting_on_paragraphs: Option<ST_OnOff>,
+    /// The `w:directFormattingOnNumbering` attribute.
+    direct_formatting_on_numbering: Option<ST_OnOff>,
+    /// The `w:directFormattingOnTables` attribute.
+    direct_formatting_on_tables: Option<ST_OnOff>,
+    /// The `w:clearFormatting` attribute.
+    clear_formatting: Option<ST_OnOff>,
+    /// The `w:top3HeadingStyles` attribute.
+    top3_heading_styles: Option<ST_OnOff>,
+    /// The `w:visibleStyles` attribute.
+    visible_styles: Option<ST_OnOff>,
+    /// The `w:alternateStyleNames` attribute.
+    alternate_style_names: Option<ST_OnOff>,
+}
+
+impl StylePaneFormatFilter {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:allStyles` attribute, if set.
+    pub fn all_styles(&self) -> Option<&ST_OnOff> {
+        self.all_styles.as_ref()
+    }
+
+    /// Set the `w:allStyles` attribute.
+    pub fn set_all_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.all_styles = v.map(Into::into);
+    }
+
+    /// The `w:customStyles` attribute, if set.
+    pub fn custom_styles(&self) -> Option<&ST_OnOff> {
+        self.custom_styles.as_ref()
+    }
+
+    /// Set the `w:customStyles` attribute.
+    pub fn set_custom_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.custom_styles = v.map(Into::into);
+    }
+
+    /// The `w:latentStyles` attribute, if set.
+    pub fn latent_styles(&self) -> Option<&ST_OnOff> {
+        self.latent_styles.as_ref()
+    }
+
+    /// Set the `w:latentStyles` attribute.
+    pub fn set_latent_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.latent_styles = v.map(Into::into);
+    }
+
+    /// The `w:stylesInUse` attribute, if set.
+    pub fn styles_in_use(&self) -> Option<&ST_OnOff> {
+        self.styles_in_use.as_ref()
+    }
+
+    /// Set the `w:stylesInUse` attribute.
+    pub fn set_styles_in_use(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.styles_in_use = v.map(Into::into);
+    }
+
+    /// The `w:headingStyles` attribute, if set.
+    pub fn heading_styles(&self) -> Option<&ST_OnOff> {
+        self.heading_styles.as_ref()
+    }
+
+    /// Set the `w:headingStyles` attribute.
+    pub fn set_heading_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.heading_styles = v.map(Into::into);
+    }
+
+    /// The `w:numberingStyles` attribute, if set.
+    pub fn numbering_styles(&self) -> Option<&ST_OnOff> {
+        self.numbering_styles.as_ref()
+    }
+
+    /// Set the `w:numberingStyles` attribute.
+    pub fn set_numbering_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.numbering_styles = v.map(Into::into);
+    }
+
+    /// The `w:tableStyles` attribute, if set.
+    pub fn table_styles(&self) -> Option<&ST_OnOff> {
+        self.table_styles.as_ref()
+    }
+
+    /// Set the `w:tableStyles` attribute.
+    pub fn set_table_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.table_styles = v.map(Into::into);
+    }
+
+    /// The `w:directFormattingOnRuns` attribute, if set.
+    pub fn direct_formatting_on_runs(&self) -> Option<&ST_OnOff> {
+        self.direct_formatting_on_runs.as_ref()
+    }
+
+    /// Set the `w:directFormattingOnRuns` attribute.
+    pub fn set_direct_formatting_on_runs(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.direct_formatting_on_runs = v.map(Into::into);
+    }
+
+    /// The `w:directFormattingOnParagraphs` attribute, if set.
+    pub fn direct_formatting_on_paragraphs(&self) -> Option<&ST_OnOff> {
+        self.direct_formatting_on_paragraphs.as_ref()
+    }
+
+    /// Set the `w:directFormattingOnParagraphs` attribute.
+    pub fn set_direct_formatting_on_paragraphs(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.direct_formatting_on_paragraphs = v.map(Into::into);
+    }
+
+    /// The `w:directFormattingOnNumbering` attribute, if set.
+    pub fn direct_formatting_on_numbering(&self) -> Option<&ST_OnOff> {
+        self.direct_formatting_on_numbering.as_ref()
+    }
+
+    /// Set the `w:directFormattingOnNumbering` attribute.
+    pub fn set_direct_formatting_on_numbering(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.direct_formatting_on_numbering = v.map(Into::into);
+    }
+
+    /// The `w:directFormattingOnTables` attribute, if set.
+    pub fn direct_formatting_on_tables(&self) -> Option<&ST_OnOff> {
+        self.direct_formatting_on_tables.as_ref()
+    }
+
+    /// Set the `w:directFormattingOnTables` attribute.
+    pub fn set_direct_formatting_on_tables(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.direct_formatting_on_tables = v.map(Into::into);
+    }
+
+    /// The `w:clearFormatting` attribute, if set.
+    pub fn clear_formatting(&self) -> Option<&ST_OnOff> {
+        self.clear_formatting.as_ref()
+    }
+
+    /// Set the `w:clearFormatting` attribute.
+    pub fn set_clear_formatting(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.clear_formatting = v.map(Into::into);
+    }
+
+    /// The `w:top3HeadingStyles` attribute, if set.
+    pub fn top3_heading_styles(&self) -> Option<&ST_OnOff> {
+        self.top3_heading_styles.as_ref()
+    }
+
+    /// Set the `w:top3HeadingStyles` attribute.
+    pub fn set_top3_heading_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.top3_heading_styles = v.map(Into::into);
+    }
+
+    /// The `w:visibleStyles` attribute, if set.
+    pub fn visible_styles(&self) -> Option<&ST_OnOff> {
+        self.visible_styles.as_ref()
+    }
+
+    /// Set the `w:visibleStyles` attribute.
+    pub fn set_visible_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.visible_styles = v.map(Into::into);
+    }
+
+    /// The `w:alternateStyleNames` attribute, if set.
+    pub fn alternate_style_names(&self) -> Option<&ST_OnOff> {
+        self.alternate_style_names.as_ref()
+    }
+
+    /// Set the `w:alternateStyleNames` attribute.
+    pub fn set_alternate_style_names(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.alternate_style_names = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            all_styles: optional_w_attr(el, expected_ns, "allStyles")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            custom_styles: optional_w_attr(el, expected_ns, "customStyles")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            latent_styles: optional_w_attr(el, expected_ns, "latentStyles")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            styles_in_use: optional_w_attr(el, expected_ns, "stylesInUse")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            heading_styles: optional_w_attr(el, expected_ns, "headingStyles")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            numbering_styles: optional_w_attr(el, expected_ns, "numberingStyles")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            table_styles: optional_w_attr(el, expected_ns, "tableStyles")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            direct_formatting_on_runs: optional_w_attr(el, expected_ns, "directFormattingOnRuns")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            direct_formatting_on_paragraphs: optional_w_attr(
+                el,
+                expected_ns,
+                "directFormattingOnParagraphs",
+            )
+            .and_then(|v| ST_OnOff::parse(&v).ok()),
+            direct_formatting_on_numbering: optional_w_attr(
+                el,
+                expected_ns,
+                "directFormattingOnNumbering",
+            )
+            .and_then(|v| ST_OnOff::parse(&v).ok()),
+            direct_formatting_on_tables: optional_w_attr(
+                el,
+                expected_ns,
+                "directFormattingOnTables",
+            )
+            .and_then(|v| ST_OnOff::parse(&v).ok()),
+            clear_formatting: optional_w_attr(el, expected_ns, "clearFormatting")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            top3_heading_styles: optional_w_attr(el, expected_ns, "top3HeadingStyles")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            visible_styles: optional_w_attr(el, expected_ns, "visibleStyles")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            alternate_style_names: optional_w_attr(el, expected_ns, "alternateStyleNames")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.all_styles {
+            el.set_attribute("w:allStyles", Some(ns), Some(v.format()))
+                .expect("w:allStyles");
+        }
+        if let Some(v) = &self.custom_styles {
+            el.set_attribute("w:customStyles", Some(ns), Some(v.format()))
+                .expect("w:customStyles");
+        }
+        if let Some(v) = &self.latent_styles {
+            el.set_attribute("w:latentStyles", Some(ns), Some(v.format()))
+                .expect("w:latentStyles");
+        }
+        if let Some(v) = &self.styles_in_use {
+            el.set_attribute("w:stylesInUse", Some(ns), Some(v.format()))
+                .expect("w:stylesInUse");
+        }
+        if let Some(v) = &self.heading_styles {
+            el.set_attribute("w:headingStyles", Some(ns), Some(v.format()))
+                .expect("w:headingStyles");
+        }
+        if let Some(v) = &self.numbering_styles {
+            el.set_attribute("w:numberingStyles", Some(ns), Some(v.format()))
+                .expect("w:numberingStyles");
+        }
+        if let Some(v) = &self.table_styles {
+            el.set_attribute("w:tableStyles", Some(ns), Some(v.format()))
+                .expect("w:tableStyles");
+        }
+        if let Some(v) = &self.direct_formatting_on_runs {
+            el.set_attribute("w:directFormattingOnRuns", Some(ns), Some(v.format()))
+                .expect("w:directFormattingOnRuns");
+        }
+        if let Some(v) = &self.direct_formatting_on_paragraphs {
+            el.set_attribute("w:directFormattingOnParagraphs", Some(ns), Some(v.format()))
+                .expect("w:directFormattingOnParagraphs");
+        }
+        if let Some(v) = &self.direct_formatting_on_numbering {
+            el.set_attribute("w:directFormattingOnNumbering", Some(ns), Some(v.format()))
+                .expect("w:directFormattingOnNumbering");
+        }
+        if let Some(v) = &self.direct_formatting_on_tables {
+            el.set_attribute("w:directFormattingOnTables", Some(ns), Some(v.format()))
+                .expect("w:directFormattingOnTables");
+        }
+        if let Some(v) = &self.clear_formatting {
+            el.set_attribute("w:clearFormatting", Some(ns), Some(v.format()))
+                .expect("w:clearFormatting");
+        }
+        if let Some(v) = &self.top3_heading_styles {
+            el.set_attribute("w:top3HeadingStyles", Some(ns), Some(v.format()))
+                .expect("w:top3HeadingStyles");
+        }
+        if let Some(v) = &self.visible_styles {
+            el.set_attribute("w:visibleStyles", Some(ns), Some(v.format()))
+                .expect("w:visibleStyles");
+        }
+        if let Some(v) = &self.alternate_style_names {
+            el.set_attribute("w:alternateStyleNames", Some(ns), Some(v.format()))
+                .expect("w:alternateStyleNames");
+        }
+    }
+}
+
+/// TrackChangesView (w_CT_TrackChangesView): the revision view settings (`w:revisionView`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrackChangesView {
+    /// The `w:markup` attribute.
+    markup: Option<ST_OnOff>,
+    /// The `w:comments` attribute.
+    comments: Option<ST_OnOff>,
+    /// The `w:insDel` attribute.
+    ins_del: Option<ST_OnOff>,
+    /// The `w:formatting` attribute.
+    formatting: Option<ST_OnOff>,
+    /// The `w:inkAnnotations` attribute.
+    ink_annotations: Option<ST_OnOff>,
+}
+
+impl TrackChangesView {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:markup` attribute, if set.
+    pub fn markup(&self) -> Option<&ST_OnOff> {
+        self.markup.as_ref()
+    }
+
+    /// Set the `w:markup` attribute.
+    pub fn set_markup(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.markup = v.map(Into::into);
+    }
+
+    /// The `w:comments` attribute, if set.
+    pub fn comments(&self) -> Option<&ST_OnOff> {
+        self.comments.as_ref()
+    }
+
+    /// Set the `w:comments` attribute.
+    pub fn set_comments(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.comments = v.map(Into::into);
+    }
+
+    /// The `w:insDel` attribute, if set.
+    pub fn ins_del(&self) -> Option<&ST_OnOff> {
+        self.ins_del.as_ref()
+    }
+
+    /// Set the `w:insDel` attribute.
+    pub fn set_ins_del(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.ins_del = v.map(Into::into);
+    }
+
+    /// The `w:formatting` attribute, if set.
+    pub fn formatting(&self) -> Option<&ST_OnOff> {
+        self.formatting.as_ref()
+    }
+
+    /// Set the `w:formatting` attribute.
+    pub fn set_formatting(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.formatting = v.map(Into::into);
+    }
+
+    /// The `w:inkAnnotations` attribute, if set.
+    pub fn ink_annotations(&self) -> Option<&ST_OnOff> {
+        self.ink_annotations.as_ref()
+    }
+
+    /// Set the `w:inkAnnotations` attribute.
+    pub fn set_ink_annotations(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.ink_annotations = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            markup: optional_w_attr(el, expected_ns, "markup")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            comments: optional_w_attr(el, expected_ns, "comments")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            ins_del: optional_w_attr(el, expected_ns, "insDel")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            formatting: optional_w_attr(el, expected_ns, "formatting")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            ink_annotations: optional_w_attr(el, expected_ns, "inkAnnotations")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.markup {
+            el.set_attribute("w:markup", Some(ns), Some(v.format()))
+                .expect("w:markup");
+        }
+        if let Some(v) = &self.comments {
+            el.set_attribute("w:comments", Some(ns), Some(v.format()))
+                .expect("w:comments");
+        }
+        if let Some(v) = &self.ins_del {
+            el.set_attribute("w:insDel", Some(ns), Some(v.format()))
+                .expect("w:insDel");
+        }
+        if let Some(v) = &self.formatting {
+            el.set_attribute("w:formatting", Some(ns), Some(v.format()))
+                .expect("w:formatting");
+        }
+        if let Some(v) = &self.ink_annotations {
+            el.set_attribute("w:inkAnnotations", Some(ns), Some(v.format()))
+                .expect("w:inkAnnotations");
+        }
+    }
+}
+
+/// ColorSchemeMapping (w_CT_ColorSchemeMapping): the colour scheme mapping (`w:clrSchemeMapping`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ColorSchemeMapping {
+    /// The `w:bg1` attribute.
+    bg1: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:t1` attribute.
+    t1: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:bg2` attribute.
+    bg2: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:t2` attribute.
+    t2: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:accent1` attribute.
+    accent1: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:accent2` attribute.
+    accent2: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:accent3` attribute.
+    accent3: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:accent4` attribute.
+    accent4: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:accent5` attribute.
+    accent5: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:accent6` attribute.
+    accent6: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:hyperlink` attribute.
+    hyperlink: Option<ST_WmlColorSchemeIndex>,
+    /// The `w:followedHyperlink` attribute.
+    followed_hyperlink: Option<ST_WmlColorSchemeIndex>,
+}
+
+impl ColorSchemeMapping {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:bg1` attribute, if set.
+    pub fn bg1(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.bg1.as_ref()
+    }
+
+    /// Set the `w:bg1` attribute.
+    pub fn set_bg1(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.bg1 = v.map(Into::into);
+    }
+
+    /// The `w:t1` attribute, if set.
+    pub fn t1(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.t1.as_ref()
+    }
+
+    /// Set the `w:t1` attribute.
+    pub fn set_t1(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.t1 = v.map(Into::into);
+    }
+
+    /// The `w:bg2` attribute, if set.
+    pub fn bg2(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.bg2.as_ref()
+    }
+
+    /// Set the `w:bg2` attribute.
+    pub fn set_bg2(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.bg2 = v.map(Into::into);
+    }
+
+    /// The `w:t2` attribute, if set.
+    pub fn t2(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.t2.as_ref()
+    }
+
+    /// Set the `w:t2` attribute.
+    pub fn set_t2(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.t2 = v.map(Into::into);
+    }
+
+    /// The `w:accent1` attribute, if set.
+    pub fn accent1(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.accent1.as_ref()
+    }
+
+    /// Set the `w:accent1` attribute.
+    pub fn set_accent1(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.accent1 = v.map(Into::into);
+    }
+
+    /// The `w:accent2` attribute, if set.
+    pub fn accent2(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.accent2.as_ref()
+    }
+
+    /// Set the `w:accent2` attribute.
+    pub fn set_accent2(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.accent2 = v.map(Into::into);
+    }
+
+    /// The `w:accent3` attribute, if set.
+    pub fn accent3(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.accent3.as_ref()
+    }
+
+    /// Set the `w:accent3` attribute.
+    pub fn set_accent3(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.accent3 = v.map(Into::into);
+    }
+
+    /// The `w:accent4` attribute, if set.
+    pub fn accent4(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.accent4.as_ref()
+    }
+
+    /// Set the `w:accent4` attribute.
+    pub fn set_accent4(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.accent4 = v.map(Into::into);
+    }
+
+    /// The `w:accent5` attribute, if set.
+    pub fn accent5(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.accent5.as_ref()
+    }
+
+    /// Set the `w:accent5` attribute.
+    pub fn set_accent5(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.accent5 = v.map(Into::into);
+    }
+
+    /// The `w:accent6` attribute, if set.
+    pub fn accent6(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.accent6.as_ref()
+    }
+
+    /// Set the `w:accent6` attribute.
+    pub fn set_accent6(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.accent6 = v.map(Into::into);
+    }
+
+    /// The `w:hyperlink` attribute, if set.
+    pub fn hyperlink(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.hyperlink.as_ref()
+    }
+
+    /// Set the `w:hyperlink` attribute.
+    pub fn set_hyperlink(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.hyperlink = v.map(Into::into);
+    }
+
+    /// The `w:followedHyperlink` attribute, if set.
+    pub fn followed_hyperlink(&self) -> Option<&ST_WmlColorSchemeIndex> {
+        self.followed_hyperlink.as_ref()
+    }
+
+    /// Set the `w:followedHyperlink` attribute.
+    pub fn set_followed_hyperlink(&mut self, v: Option<impl Into<ST_WmlColorSchemeIndex>>) {
+        self.followed_hyperlink = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            bg1: optional_w_attr(el, expected_ns, "bg1")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            t1: optional_w_attr(el, expected_ns, "t1")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            bg2: optional_w_attr(el, expected_ns, "bg2")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            t2: optional_w_attr(el, expected_ns, "t2")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            accent1: optional_w_attr(el, expected_ns, "accent1")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            accent2: optional_w_attr(el, expected_ns, "accent2")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            accent3: optional_w_attr(el, expected_ns, "accent3")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            accent4: optional_w_attr(el, expected_ns, "accent4")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            accent5: optional_w_attr(el, expected_ns, "accent5")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            accent6: optional_w_attr(el, expected_ns, "accent6")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            hyperlink: optional_w_attr(el, expected_ns, "hyperlink")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+            followed_hyperlink: optional_w_attr(el, expected_ns, "followedHyperlink")
+                .and_then(|v| ST_WmlColorSchemeIndex::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.bg1 {
+            el.set_attribute("w:bg1", Some(ns), Some(v.format()))
+                .expect("w:bg1");
+        }
+        if let Some(v) = &self.t1 {
+            el.set_attribute("w:t1", Some(ns), Some(v.format()))
+                .expect("w:t1");
+        }
+        if let Some(v) = &self.bg2 {
+            el.set_attribute("w:bg2", Some(ns), Some(v.format()))
+                .expect("w:bg2");
+        }
+        if let Some(v) = &self.t2 {
+            el.set_attribute("w:t2", Some(ns), Some(v.format()))
+                .expect("w:t2");
+        }
+        if let Some(v) = &self.accent1 {
+            el.set_attribute("w:accent1", Some(ns), Some(v.format()))
+                .expect("w:accent1");
+        }
+        if let Some(v) = &self.accent2 {
+            el.set_attribute("w:accent2", Some(ns), Some(v.format()))
+                .expect("w:accent2");
+        }
+        if let Some(v) = &self.accent3 {
+            el.set_attribute("w:accent3", Some(ns), Some(v.format()))
+                .expect("w:accent3");
+        }
+        if let Some(v) = &self.accent4 {
+            el.set_attribute("w:accent4", Some(ns), Some(v.format()))
+                .expect("w:accent4");
+        }
+        if let Some(v) = &self.accent5 {
+            el.set_attribute("w:accent5", Some(ns), Some(v.format()))
+                .expect("w:accent5");
+        }
+        if let Some(v) = &self.accent6 {
+            el.set_attribute("w:accent6", Some(ns), Some(v.format()))
+                .expect("w:accent6");
+        }
+        if let Some(v) = &self.hyperlink {
+            el.set_attribute("w:hyperlink", Some(ns), Some(v.format()))
+                .expect("w:hyperlink");
+        }
+        if let Some(v) = &self.followed_hyperlink {
+            el.set_attribute("w:followedHyperlink", Some(ns), Some(v.format()))
+                .expect("w:followedHyperlink");
+        }
+    }
+}
+
+/// ThemeFontLang (w_CT_Language): the theme font language settings (`w:themeFontLang`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThemeFontLang {
+    /// The `w:val` attribute.
+    val: Option<ST_Lang>,
+    /// The `w:eastAsia` attribute.
+    east_asia: Option<ST_Lang>,
+    /// The `w:bidi` attribute.
+    bidi: Option<ST_Lang>,
+}
+
+impl ThemeFontLang {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:val` attribute, if set.
+    pub fn val(&self) -> Option<&ST_Lang> {
+        self.val.as_ref()
+    }
+
+    /// Set the `w:val` attribute.
+    pub fn set_val(&mut self, v: Option<impl Into<ST_Lang>>) {
+        self.val = v.map(Into::into);
+    }
+
+    /// The `w:eastAsia` attribute, if set.
+    pub fn east_asia(&self) -> Option<&ST_Lang> {
+        self.east_asia.as_ref()
+    }
+
+    /// Set the `w:eastAsia` attribute.
+    pub fn set_east_asia(&mut self, v: Option<impl Into<ST_Lang>>) {
+        self.east_asia = v.map(Into::into);
+    }
+
+    /// The `w:bidi` attribute, if set.
+    pub fn bidi(&self) -> Option<&ST_Lang> {
+        self.bidi.as_ref()
+    }
+
+    /// Set the `w:bidi` attribute.
+    pub fn set_bidi(&mut self, v: Option<impl Into<ST_Lang>>) {
+        self.bidi = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            val: optional_w_attr(el, expected_ns, "val").and_then(|v| ST_Lang::parse(&v).ok()),
+            east_asia: optional_w_attr(el, expected_ns, "eastAsia")
+                .and_then(|v| ST_Lang::parse(&v).ok()),
+            bidi: optional_w_attr(el, expected_ns, "bidi").and_then(|v| ST_Lang::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+        if let Some(v) = &self.east_asia {
+            el.set_attribute("w:eastAsia", Some(ns), Some(v.format()))
+                .expect("w:eastAsia");
+        }
+        if let Some(v) = &self.bidi {
+            el.set_attribute("w:bidi", Some(ns), Some(v.format()))
+                .expect("w:bidi");
+        }
+    }
+}
+
+/// ReadingModeInkLockDown (w_CT_ReadingModeInkLockDown): the reading mode ink lock-down settings (`w:readModeInkLockDown`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadingModeInkLockDown {
+    /// The required `w:actualPg` attribute.
+    actual_pg: Option<ST_OnOff>,
+    /// The required `w:w` attribute.
+    w: Option<ST_UnsignedDecimalNumber>,
+    /// The required `w:h` attribute.
+    h: Option<ST_UnsignedDecimalNumber>,
+    /// The required `w:fontSz` attribute.
+    font_sz: Option<ST_MeasurementOrPercent>,
+}
+
+impl ReadingModeInkLockDown {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:actualPg` attribute, if set.
+    pub fn actual_pg(&self) -> Option<&ST_OnOff> {
+        self.actual_pg.as_ref()
+    }
+
+    /// Set the `w:actualPg` attribute.
+    pub fn set_actual_pg(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.actual_pg = v.map(Into::into);
+    }
+
+    /// The `w:w` attribute, if set.
+    pub fn w(&self) -> Option<&ST_UnsignedDecimalNumber> {
+        self.w.as_ref()
+    }
+
+    /// Set the `w:w` attribute.
+    pub fn set_w(&mut self, v: Option<impl Into<ST_UnsignedDecimalNumber>>) {
+        self.w = v.map(Into::into);
+    }
+
+    /// The `w:h` attribute, if set.
+    pub fn h(&self) -> Option<&ST_UnsignedDecimalNumber> {
+        self.h.as_ref()
+    }
+
+    /// Set the `w:h` attribute.
+    pub fn set_h(&mut self, v: Option<impl Into<ST_UnsignedDecimalNumber>>) {
+        self.h = v.map(Into::into);
+    }
+
+    /// The `w:fontSz` attribute, if set.
+    pub fn font_sz(&self) -> Option<&ST_MeasurementOrPercent> {
+        self.font_sz.as_ref()
+    }
+
+    /// Set the `w:fontSz` attribute.
+    pub fn set_font_sz(&mut self, v: Option<impl Into<ST_MeasurementOrPercent>>) {
+        self.font_sz = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            actual_pg: optional_w_attr(el, expected_ns, "actualPg")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            w: optional_w_attr(el, expected_ns, "w")
+                .and_then(|v| ST_UnsignedDecimalNumber::parse(&v).ok()),
+            h: optional_w_attr(el, expected_ns, "h")
+                .and_then(|v| ST_UnsignedDecimalNumber::parse(&v).ok()),
+            font_sz: optional_w_attr(el, expected_ns, "fontSz").map(ST_MeasurementOrPercent::new),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.actual_pg {
+            el.set_attribute("w:actualPg", Some(ns), Some(v.format()))
+                .expect("w:actualPg");
+        }
+        if let Some(v) = &self.w {
+            let _s = v.to_string();
+            el.set_attribute("w:w", Some(ns), Some(&_s)).expect("w:w");
+        }
+        if let Some(v) = &self.h {
+            let _s = v.to_string();
+            el.set_attribute("w:h", Some(ns), Some(&_s)).expect("w:h");
+        }
+        if let Some(v) = &self.font_sz {
+            el.set_attribute("w:fontSz", Some(ns), Some(v.format()))
+                .expect("w:fontSz");
+        }
+    }
+}
+
+/// SmartTagType (w_CT_SmartTagType): the smart tag type (`w:smartTagType`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SmartTagType {
+    /// The `w:namespaceuri` attribute.
+    namespaceuri: Option<ST_String>,
+    /// The `w:name` attribute.
+    name: Option<ST_String>,
+    /// The `w:url` attribute.
+    url: Option<ST_String>,
+}
+
+impl SmartTagType {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:namespaceuri` attribute, if set.
+    pub fn namespaceuri(&self) -> Option<&ST_String> {
+        self.namespaceuri.as_ref()
+    }
+
+    /// Set the `w:namespaceuri` attribute.
+    pub fn set_namespaceuri(&mut self, v: Option<impl Into<ST_String>>) {
+        self.namespaceuri = v.map(Into::into);
+    }
+
+    /// The `w:name` attribute, if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the `w:name` attribute.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The `w:url` attribute, if set.
+    pub fn url(&self) -> Option<&ST_String> {
+        self.url.as_ref()
+    }
+
+    /// Set the `w:url` attribute.
+    pub fn set_url(&mut self, v: Option<impl Into<ST_String>>) {
+        self.url = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            namespaceuri: optional_w_attr(el, expected_ns, "namespaceuri").map(ST_String::new),
+            name: optional_w_attr(el, expected_ns, "name").map(ST_String::new),
+            url: optional_w_attr(el, expected_ns, "url").map(ST_String::new),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.namespaceuri {
+            el.set_attribute("w:namespaceuri", Some(ns), Some(v.format()))
+                .expect("w:namespaceuri");
+        }
+        if let Some(v) = &self.name {
+            el.set_attribute("w:name", Some(ns), Some(v.format()))
+                .expect("w:name");
+        }
+        if let Some(v) = &self.url {
+            el.set_attribute("w:url", Some(ns), Some(v.format()))
+                .expect("w:url");
+        }
+    }
+}
+
+/// WritingStyle (w_CT_WritingStyle): the active writing style (`w:activeWritingStyle`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WritingStyle {
+    /// The required `w:lang` attribute.
+    lang: Option<ST_Lang>,
+    /// The required `w:vendorID` attribute.
+    vendor_id: Option<ST_String>,
+    /// The required `w:dllVersion` attribute.
+    dll_version: Option<ST_String>,
+    /// The `w:nlCheck` attribute.
+    nl_check: Option<ST_OnOff>,
+    /// The required `w:checkStyle` attribute.
+    check_style: Option<ST_OnOff>,
+    /// The required `w:appName` attribute.
+    app_name: Option<ST_String>,
+}
+
+impl WritingStyle {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:lang` attribute, if set.
+    pub fn lang(&self) -> Option<&ST_Lang> {
+        self.lang.as_ref()
+    }
+
+    /// Set the `w:lang` attribute.
+    pub fn set_lang(&mut self, v: Option<impl Into<ST_Lang>>) {
+        self.lang = v.map(Into::into);
+    }
+
+    /// The `w:vendorID` attribute, if set.
+    pub fn vendor_id(&self) -> Option<&ST_String> {
+        self.vendor_id.as_ref()
+    }
+
+    /// Set the `w:vendorID` attribute.
+    pub fn set_vendor_id(&mut self, v: Option<impl Into<ST_String>>) {
+        self.vendor_id = v.map(Into::into);
+    }
+
+    /// The `w:dllVersion` attribute, if set.
+    pub fn dll_version(&self) -> Option<&ST_String> {
+        self.dll_version.as_ref()
+    }
+
+    /// Set the `w:dllVersion` attribute.
+    pub fn set_dll_version(&mut self, v: Option<impl Into<ST_String>>) {
+        self.dll_version = v.map(Into::into);
+    }
+
+    /// The `w:nlCheck` attribute, if set.
+    pub fn nl_check(&self) -> Option<&ST_OnOff> {
+        self.nl_check.as_ref()
+    }
+
+    /// Set the `w:nlCheck` attribute.
+    pub fn set_nl_check(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.nl_check = v.map(Into::into);
+    }
+
+    /// The `w:checkStyle` attribute, if set.
+    pub fn check_style(&self) -> Option<&ST_OnOff> {
+        self.check_style.as_ref()
+    }
+
+    /// Set the `w:checkStyle` attribute.
+    pub fn set_check_style(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.check_style = v.map(Into::into);
+    }
+
+    /// The `w:appName` attribute, if set.
+    pub fn app_name(&self) -> Option<&ST_String> {
+        self.app_name.as_ref()
+    }
+
+    /// Set the `w:appName` attribute.
+    pub fn set_app_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.app_name = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            lang: optional_w_attr(el, expected_ns, "lang").and_then(|v| ST_Lang::parse(&v).ok()),
+            vendor_id: optional_w_attr(el, expected_ns, "vendorID").map(ST_String::new),
+            dll_version: optional_w_attr(el, expected_ns, "dllVersion").map(ST_String::new),
+            nl_check: optional_w_attr(el, expected_ns, "nlCheck")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            check_style: optional_w_attr(el, expected_ns, "checkStyle")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            app_name: optional_w_attr(el, expected_ns, "appName").map(ST_String::new),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.lang {
+            el.set_attribute("w:lang", Some(ns), Some(v.format()))
+                .expect("w:lang");
+        }
+        if let Some(v) = &self.vendor_id {
+            el.set_attribute("w:vendorID", Some(ns), Some(v.format()))
+                .expect("w:vendorID");
+        }
+        if let Some(v) = &self.dll_version {
+            el.set_attribute("w:dllVersion", Some(ns), Some(v.format()))
+                .expect("w:dllVersion");
+        }
+        if let Some(v) = &self.nl_check {
+            el.set_attribute("w:nlCheck", Some(ns), Some(v.format()))
+                .expect("w:nlCheck");
+        }
+        if let Some(v) = &self.check_style {
+            el.set_attribute("w:checkStyle", Some(ns), Some(v.format()))
+                .expect("w:checkStyle");
+        }
+        if let Some(v) = &self.app_name {
+            el.set_attribute("w:appName", Some(ns), Some(v.format()))
+                .expect("w:appName");
+        }
+    }
+}
+
+/// DocVar (w_CT_DocVar): a document variable (`w:docVars`/`w:docVar`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocVar {
+    /// The required `w:name` attribute.
+    name: Option<ST_String>,
+    /// The required `w:val` attribute.
+    val: Option<ST_String>,
+}
+
+impl DocVar {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:name` attribute, if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the `w:name` attribute.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The `w:val` attribute, if set.
+    pub fn val(&self) -> Option<&ST_String> {
+        self.val.as_ref()
+    }
+
+    /// Set the `w:val` attribute.
+    pub fn set_val(&mut self, v: Option<impl Into<ST_String>>) {
+        self.val = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            name: optional_w_attr(el, expected_ns, "name").map(ST_String::new),
+            val: optional_w_attr(el, expected_ns, "val").map(ST_String::new),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.name {
+            el.set_attribute("w:name", Some(ns), Some(v.format()))
+                .expect("w:name");
+        }
+        if let Some(v) = &self.val {
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+        }
+    }
+}
+
+/// Caption (w_CT_Caption): a caption definition (`w:captions`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Caption {
+    /// The required `w:name` attribute.
+    name: Option<ST_String>,
+    /// The `w:pos` attribute.
+    pos: Option<ST_CaptionPos>,
+    /// The `w:chapNum` attribute.
+    chap_num: Option<ST_OnOff>,
+    /// The `w:heading` attribute.
+    heading: Option<ST_DecimalNumber>,
+    /// The `w:noLabel` attribute.
+    no_label: Option<ST_OnOff>,
+    /// The `w:numFmt` attribute.
+    num_fmt: Option<ST_NumberFormat>,
+    /// The `w:sep` attribute.
+    sep: Option<ST_ChapterSep>,
+}
+
+impl Caption {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:name` attribute, if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the `w:name` attribute.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The `w:pos` attribute, if set.
+    pub fn pos(&self) -> Option<&ST_CaptionPos> {
+        self.pos.as_ref()
+    }
+
+    /// Set the `w:pos` attribute.
+    pub fn set_pos(&mut self, v: Option<impl Into<ST_CaptionPos>>) {
+        self.pos = v.map(Into::into);
+    }
+
+    /// The `w:chapNum` attribute, if set.
+    pub fn chap_num(&self) -> Option<&ST_OnOff> {
+        self.chap_num.as_ref()
+    }
+
+    /// Set the `w:chapNum` attribute.
+    pub fn set_chap_num(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.chap_num = v.map(Into::into);
+    }
+
+    /// The `w:heading` attribute, if set.
+    pub fn heading(&self) -> Option<&ST_DecimalNumber> {
+        self.heading.as_ref()
+    }
+
+    /// Set the `w:heading` attribute.
+    pub fn set_heading(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.heading = v.map(Into::into);
+    }
+
+    /// The `w:noLabel` attribute, if set.
+    pub fn no_label(&self) -> Option<&ST_OnOff> {
+        self.no_label.as_ref()
+    }
+
+    /// Set the `w:noLabel` attribute.
+    pub fn set_no_label(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.no_label = v.map(Into::into);
+    }
+
+    /// The `w:numFmt` attribute, if set.
+    pub fn num_fmt(&self) -> Option<&ST_NumberFormat> {
+        self.num_fmt.as_ref()
+    }
+
+    /// Set the `w:numFmt` attribute.
+    pub fn set_num_fmt(&mut self, v: Option<impl Into<ST_NumberFormat>>) {
+        self.num_fmt = v.map(Into::into);
+    }
+
+    /// The `w:sep` attribute, if set.
+    pub fn sep(&self) -> Option<&ST_ChapterSep> {
+        self.sep.as_ref()
+    }
+
+    /// Set the `w:sep` attribute.
+    pub fn set_sep(&mut self, v: Option<impl Into<ST_ChapterSep>>) {
+        self.sep = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            name: optional_w_attr(el, expected_ns, "name").map(ST_String::new),
+            pos: optional_w_attr(el, expected_ns, "pos")
+                .and_then(|v| ST_CaptionPos::parse(&v).ok()),
+            chap_num: optional_w_attr(el, expected_ns, "chapNum")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            heading: optional_w_attr(el, expected_ns, "heading")
+                .and_then(|v| ST_DecimalNumber::parse(&v).ok()),
+            no_label: optional_w_attr(el, expected_ns, "noLabel")
+                .and_then(|v| ST_OnOff::parse(&v).ok()),
+            num_fmt: optional_w_attr(el, expected_ns, "numFmt").map(ST_NumberFormat::new),
+            sep: optional_w_attr(el, expected_ns, "sep")
+                .and_then(|v| ST_ChapterSep::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.name {
+            el.set_attribute("w:name", Some(ns), Some(v.format()))
+                .expect("w:name");
+        }
+        if let Some(v) = &self.pos {
+            el.set_attribute("w:pos", Some(ns), Some(v.format()))
+                .expect("w:pos");
+        }
+        if let Some(v) = &self.chap_num {
+            el.set_attribute("w:chapNum", Some(ns), Some(v.format()))
+                .expect("w:chapNum");
+        }
+        if let Some(v) = &self.heading {
+            let _s = v.to_string();
+            el.set_attribute("w:heading", Some(ns), Some(&_s))
+                .expect("w:heading");
+        }
+        if let Some(v) = &self.no_label {
+            el.set_attribute("w:noLabel", Some(ns), Some(v.format()))
+                .expect("w:noLabel");
+        }
+        if let Some(v) = &self.num_fmt {
+            el.set_attribute("w:numFmt", Some(ns), Some(v.format()))
+                .expect("w:numFmt");
+        }
+        if let Some(v) = &self.sep {
+            el.set_attribute("w:sep", Some(ns), Some(v.format()))
+                .expect("w:sep");
+        }
+    }
+}
+
+/// FtnEdnSepRef (w_CT_FtnEdnSepRef): a separator note reference (`w:footnotePr`/`w:endnotePr`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FtnEdnSepRef {
+    /// The required `w:id` attribute.
+    id: Option<ST_DecimalNumber>,
+}
+
+impl FtnEdnSepRef {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:id` attribute, if set.
+    pub fn id(&self) -> Option<&ST_DecimalNumber> {
+        self.id.as_ref()
+    }
+
+    /// Set the `w:id` attribute.
+    pub fn set_id(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.id = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let this = Self {
+            id: optional_w_attr(el, expected_ns, "id")
+                .and_then(|v| ST_DecimalNumber::parse(&v).ok()),
+        };
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.id {
+            let _s = v.to_string();
+            el.set_attribute("w:id", Some(ns), Some(&_s)).expect("w:id");
+        }
+    }
+}
+
+/// DocRsids (w_CT_DocRsids): the document revision save IDs (`w:rsids`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocRsids {
+    /// The `w:rsidRoot` child.
+    rsid_root: Option<ST_LongHexNumber>,
+    /// The `w:rsid` child.
+    rsid: Option<ST_LongHexNumber>,
+}
+
+impl DocRsids {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:rsidRoot` child, if set.
+    pub fn rsid_root(&self) -> Option<&ST_LongHexNumber> {
+        self.rsid_root.as_ref()
+    }
+
+    /// Set the `w:rsidRoot` child.
+    pub fn set_rsid_root(&mut self, v: Option<impl Into<ST_LongHexNumber>>) {
+        self.rsid_root = v.map(Into::into);
+    }
+
+    /// The `w:rsid` child, if set.
+    pub fn rsid(&self) -> Option<&ST_LongHexNumber> {
+        self.rsid.as_ref()
+    }
+
+    /// Set the `w:rsid` child.
+    pub fn set_rsid(&mut self, v: Option<impl Into<ST_LongHexNumber>>) {
+        self.rsid = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:docrsids>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "rsidRoot" => {
+                    this.rsid_root = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_LongHexNumber::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "rsid" => {
+                    this.rsid = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_LongHexNumber::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "unexpected child <{other}> within this element"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.rsid_root {
+            let mut e = doc
+                .create_element("w:rsidRoot", Some(ns.into()))
+                .expect("element");
+            let _s = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&_s))
+                .expect("w:val");
+            el.append_child(e).expect("append w:rsidRoot");
+        }
+        if let Some(v) = &self.rsid {
+            let mut e = doc
+                .create_element("w:rsid", Some(ns.into()))
+                .expect("element");
+            let _s = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&_s))
+                .expect("w:val");
+            el.append_child(e).expect("append w:rsid");
+        }
+    }
+}
+
+/// SaveThroughXslt (w_CT_SaveThroughXslt): the save-through-XSLT settings (`w:saveThroughXslt`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaveThroughXslt {
+    /// The `w:solutionID` child.
+    solution_id: Option<ST_String>,
+}
+
+impl SaveThroughXslt {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:solutionID` child, if set.
+    pub fn solution_id(&self) -> Option<&ST_String> {
+        self.solution_id.as_ref()
+    }
+
+    /// Set the `w:solutionID` child.
+    pub fn set_solution_id(&mut self, v: Option<impl Into<ST_String>>) {
+        self.solution_id = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:savethroughxslt>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "solutionID" => {
+                    this.solution_id =
+                        optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "unexpected child <{other}> within this element"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.solution_id {
+            let mut e = doc
+                .create_element("w:solutionID", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:solutionID");
+        }
+    }
+}
+
+/// FtnEdnDocProps (w_CT_FtnDocProps / w_CT_EdnDocProps): the footnote/endnote document properties (`w:footnotePr` / `w:endnotePr`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FtnEdnDocProps {
+    /// The `w:pos` child.
+    pos: Option<FtnEdnPos>,
+    /// The `w:numFmt` child.
+    num_fmt: Option<ST_NumberFormat>,
+    /// The `w:numStart` child.
+    num_start: Option<ST_DecimalNumber>,
+    /// The `w:numRestart` child.
+    num_restart: Option<ST_LineNumberRestart>,
+    /// The `w:footnote` child.
+    footnote: Option<FtnEdnSepRef>,
+    /// The `w:endnote` child.
+    endnote: Option<FtnEdnSepRef>,
+}
+
+impl FtnEdnDocProps {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:pos` child, if set.
+    pub fn pos(&self) -> Option<&FtnEdnPos> {
+        self.pos.as_ref()
+    }
+
+    /// Set the `w:pos` child.
+    pub fn set_pos(&mut self, v: Option<impl Into<FtnEdnPos>>) {
+        self.pos = v.map(Into::into);
+    }
+
+    /// The `w:numFmt` child, if set.
+    pub fn num_fmt(&self) -> Option<&ST_NumberFormat> {
+        self.num_fmt.as_ref()
+    }
+
+    /// Set the `w:numFmt` child.
+    pub fn set_num_fmt(&mut self, v: Option<impl Into<ST_NumberFormat>>) {
+        self.num_fmt = v.map(Into::into);
+    }
+
+    /// The `w:numStart` child, if set.
+    pub fn num_start(&self) -> Option<&ST_DecimalNumber> {
+        self.num_start.as_ref()
+    }
+
+    /// Set the `w:numStart` child.
+    pub fn set_num_start(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.num_start = v.map(Into::into);
+    }
+
+    /// The `w:numRestart` child, if set.
+    pub fn num_restart(&self) -> Option<&ST_LineNumberRestart> {
+        self.num_restart.as_ref()
+    }
+
+    /// Set the `w:numRestart` child.
+    pub fn set_num_restart(&mut self, v: Option<impl Into<ST_LineNumberRestart>>) {
+        self.num_restart = v.map(Into::into);
+    }
+
+    /// The `w:footnote` child, if set.
+    pub fn footnote(&self) -> Option<&FtnEdnSepRef> {
+        self.footnote.as_ref()
+    }
+
+    /// Set the `w:footnote` child.
+    pub fn set_footnote(&mut self, v: Option<impl Into<FtnEdnSepRef>>) {
+        self.footnote = v.map(Into::into);
+    }
+
+    /// The `w:endnote` child, if set.
+    pub fn endnote(&self) -> Option<&FtnEdnSepRef> {
+        self.endnote.as_ref()
+    }
+
+    /// Set the `w:endnote` child.
+    pub fn set_endnote(&mut self, v: Option<impl Into<FtnEdnSepRef>>) {
+        self.endnote = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:ftnedndocprops>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "pos" => {
+                    this.pos = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| FtnEdnPos::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "numFmt" => {
+                    this.num_fmt =
+                        optional_w_attr(&child, expected_ns, "val").map(ST_NumberFormat::new);
+                    cursor = child.next_element_sibling();
+                }
+                "numStart" => {
+                    this.num_start = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_DecimalNumber::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "numRestart" => {
+                    this.num_restart = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_LineNumberRestart::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "footnote" => {
+                    this.footnote = Some(FtnEdnSepRef::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "endnote" => {
+                    this.endnote = Some(FtnEdnSepRef::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "unexpected child <{other}> within this element"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.pos {
+            let mut e = doc
+                .create_element("w:pos", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.as_str()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:pos");
+        }
+        if let Some(v) = &self.num_fmt {
+            let mut e = doc
+                .create_element("w:numFmt", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:numFmt");
+        }
+        if let Some(v) = &self.num_start {
+            let mut e = doc
+                .create_element("w:numStart", Some(ns.into()))
+                .expect("element");
+            let _s = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&_s))
+                .expect("w:val");
+            el.append_child(e).expect("append w:numStart");
+        }
+        if let Some(v) = &self.num_restart {
+            let mut e = doc
+                .create_element("w:numRestart", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:numRestart");
+        }
+        if let Some(v) = &self.footnote {
+            let mut e = doc
+                .create_element("w:footnote", Some(ns.into()))
+                .expect("w:footnote");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:footnote");
+        }
+        if let Some(v) = &self.endnote {
+            let mut e = doc
+                .create_element("w:endnote", Some(ns.into()))
+                .expect("w:endnote");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:endnote");
+        }
+    }
+}
+
+/// OdsoFieldMapData (w_CT_OdsoFieldMapData): the ODSO field map data (`w:odso`/`w:fieldMapData`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OdsoFieldMapData {
+    /// The `w:type` child.
+    field_type: Option<ST_MailMergeOdsoFMDFieldType>,
+    /// The `w:name` child.
+    name: Option<ST_String>,
+    /// The `w:mappedName` child.
+    mapped_name: Option<ST_String>,
+    /// The `w:column` child.
+    column: Option<ST_DecimalNumber>,
+    /// The `w:lid` child.
+    lid: Option<ST_Lang>,
+    /// The `w:dynamicAddress` child.
+    dynamic_address: Option<ST_OnOff>,
+}
+
+impl OdsoFieldMapData {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:type` child, if set.
+    pub fn field_type(&self) -> Option<&ST_MailMergeOdsoFMDFieldType> {
+        self.field_type.as_ref()
+    }
+
+    /// Set the `w:type` child.
+    pub fn set_field_type(&mut self, v: Option<impl Into<ST_MailMergeOdsoFMDFieldType>>) {
+        self.field_type = v.map(Into::into);
+    }
+
+    /// The `w:name` child, if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the `w:name` child.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The `w:mappedName` child, if set.
+    pub fn mapped_name(&self) -> Option<&ST_String> {
+        self.mapped_name.as_ref()
+    }
+
+    /// Set the `w:mappedName` child.
+    pub fn set_mapped_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.mapped_name = v.map(Into::into);
+    }
+
+    /// The `w:column` child, if set.
+    pub fn column(&self) -> Option<&ST_DecimalNumber> {
+        self.column.as_ref()
+    }
+
+    /// Set the `w:column` child.
+    pub fn set_column(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.column = v.map(Into::into);
+    }
+
+    /// The `w:lid` child, if set.
+    pub fn lid(&self) -> Option<&ST_Lang> {
+        self.lid.as_ref()
+    }
+
+    /// Set the `w:lid` child.
+    pub fn set_lid(&mut self, v: Option<impl Into<ST_Lang>>) {
+        self.lid = v.map(Into::into);
+    }
+
+    /// The `w:dynamicAddress` child, if set.
+    pub fn dynamic_address(&self) -> Option<bool> {
+        self.dynamic_address.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:dynamicAddress` child.
+    pub fn set_dynamic_address(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.dynamic_address = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:odsofieldmapdata>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "type" => {
+                    this.field_type = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_MailMergeOdsoFMDFieldType::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "name" => {
+                    this.name = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "mappedName" => {
+                    this.mapped_name =
+                        optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "column" => {
+                    this.column = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_DecimalNumber::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "lid" => {
+                    this.lid = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_Lang::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "dynamicAddress" => {
+                    this.dynamic_address = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "unexpected child <{other}> within this element"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.field_type {
+            let mut e = doc
+                .create_element("w:type", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:type");
+        }
+        if let Some(v) = &self.name {
+            let mut e = doc
+                .create_element("w:name", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:name");
+        }
+        if let Some(v) = &self.mapped_name {
+            let mut e = doc
+                .create_element("w:mappedName", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:mappedName");
+        }
+        if let Some(v) = &self.column {
+            let mut e = doc
+                .create_element("w:column", Some(ns.into()))
+                .expect("element");
+            let _s = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&_s))
+                .expect("w:val");
+            el.append_child(e).expect("append w:column");
+        }
+        if let Some(v) = &self.lid {
+            let mut e = doc
+                .create_element("w:lid", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:lid");
+        }
+        if let Some(v) = &self.dynamic_address {
+            let mut e = doc
+                .create_element("w:dynamicAddress", Some(ns.into()))
+                .expect("w:dynamicAddress");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:dynamicAddress");
+        }
+    }
+}
+
+/// Odso (w_CT_Odso): the ODSO (Office Data Source Object) settings (`w:mailMerge`/`w:odso`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Odso {
+    /// The `w:udl` child.
+    udl: Option<ST_String>,
+    /// The `w:table` child.
+    table: Option<ST_String>,
+    /// The `w:src` child.
+    src: Option<ST_RelationshipId>,
+    /// The `w:colDelim` child.
+    col_delim: Option<ST_DecimalNumber>,
+    /// The `w:type` child.
+    source_type: Option<ST_MailMergeSourceType>,
+    /// The `w:fHdr` child.
+    f_hdr: Option<ST_OnOff>,
+    /// The `w:fieldMapData` child.
+    field_map_data: Option<OdsoFieldMapData>,
+    /// The `w:recipientData` child.
+    recipient_data: Option<ST_RelationshipId>,
+}
+
+impl Odso {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:udl` child, if set.
+    pub fn udl(&self) -> Option<&ST_String> {
+        self.udl.as_ref()
+    }
+
+    /// Set the `w:udl` child.
+    pub fn set_udl(&mut self, v: Option<impl Into<ST_String>>) {
+        self.udl = v.map(Into::into);
+    }
+
+    /// The `w:table` child, if set.
+    pub fn table(&self) -> Option<&ST_String> {
+        self.table.as_ref()
+    }
+
+    /// Set the `w:table` child.
+    pub fn set_table(&mut self, v: Option<impl Into<ST_String>>) {
+        self.table = v.map(Into::into);
+    }
+
+    /// The `w:src` child, if set.
+    pub fn src(&self) -> Option<&ST_RelationshipId> {
+        self.src.as_ref()
+    }
+
+    /// Set the `w:src` child.
+    pub fn set_src(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.src = v.map(Into::into);
+    }
+
+    /// The `w:colDelim` child, if set.
+    pub fn col_delim(&self) -> Option<&ST_DecimalNumber> {
+        self.col_delim.as_ref()
+    }
+
+    /// Set the `w:colDelim` child.
+    pub fn set_col_delim(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.col_delim = v.map(Into::into);
+    }
+
+    /// The `w:type` child, if set.
+    pub fn source_type(&self) -> Option<&ST_MailMergeSourceType> {
+        self.source_type.as_ref()
+    }
+
+    /// Set the `w:type` child.
+    pub fn set_source_type(&mut self, v: Option<impl Into<ST_MailMergeSourceType>>) {
+        self.source_type = v.map(Into::into);
+    }
+
+    /// The `w:fHdr` child, if set.
+    pub fn f_hdr(&self) -> Option<bool> {
+        self.f_hdr.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:fHdr` child.
+    pub fn set_f_hdr(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.f_hdr = v.map(Into::into);
+    }
+
+    /// The `w:fieldMapData` child, if set.
+    pub fn field_map_data(&self) -> Option<&OdsoFieldMapData> {
+        self.field_map_data.as_ref()
+    }
+
+    /// Set the `w:fieldMapData` child.
+    pub fn set_field_map_data(&mut self, v: Option<impl Into<OdsoFieldMapData>>) {
+        self.field_map_data = v.map(Into::into);
+    }
+
+    /// The `w:recipientData` child, if set.
+    pub fn recipient_data(&self) -> Option<&ST_RelationshipId> {
+        self.recipient_data.as_ref()
+    }
+
+    /// Set the `w:recipientData` child.
+    pub fn set_recipient_data(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.recipient_data = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:odso>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "udl" => {
+                    this.udl = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "table" => {
+                    this.table = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "src" => {
+                    this.src = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                "colDelim" => {
+                    this.col_delim = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_DecimalNumber::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "type" => {
+                    this.source_type = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_MailMergeSourceType::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "fHdr" => {
+                    this.f_hdr = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "fieldMapData" => {
+                    this.field_map_data = Some(OdsoFieldMapData::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "recipientData" => {
+                    this.recipient_data = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "unexpected child <{other}> within this element"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.udl {
+            let mut e = doc
+                .create_element("w:udl", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:udl");
+        }
+        if let Some(v) = &self.table {
+            let mut e = doc
+                .create_element("w:table", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:table");
+        }
+        if let Some(v) = &self.src {
+            let mut e = doc.create_element("w:src", Some(ns.into())).expect("w:src");
+            e.set_attribute("r:id", Some(r_ns_for(ns)), Some(v.format()))
+                .expect("r:id");
+            el.append_child(e).expect("append w:src");
+        }
+        if let Some(v) = &self.col_delim {
+            let mut e = doc
+                .create_element("w:colDelim", Some(ns.into()))
+                .expect("element");
+            let _s = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&_s))
+                .expect("w:val");
+            el.append_child(e).expect("append w:colDelim");
+        }
+        if let Some(v) = &self.source_type {
+            let mut e = doc
+                .create_element("w:type", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:type");
+        }
+        if let Some(v) = &self.f_hdr {
+            let mut e = doc
+                .create_element("w:fHdr", Some(ns.into()))
+                .expect("w:fHdr");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:fHdr");
+        }
+        if let Some(v) = &self.field_map_data {
+            let mut e = doc
+                .create_element("w:fieldMapData", Some(ns.into()))
+                .expect("w:fieldMapData");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:fieldMapData");
+        }
+        if let Some(v) = &self.recipient_data {
+            let mut e = doc
+                .create_element("w:recipientData", Some(ns.into()))
+                .expect("w:recipientData");
+            e.set_attribute("r:id", Some(r_ns_for(ns)), Some(v.format()))
+                .expect("r:id");
+            el.append_child(e).expect("append w:recipientData");
+        }
+    }
+}
+
+/// MailMerge (w_CT_MailMerge): the mail merge settings (`w:mailMerge`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailMerge {
+    /// The `w:mainDocumentType` child.
+    main_document_type: Option<ST_MailMergeDocType>,
+    /// The `w:linkToQuery` child.
+    link_to_query: Option<ST_OnOff>,
+    /// The `w:dataType` child.
+    data_type: Option<ST_MailMergeDataType>,
+    /// The `w:connectString` child.
+    connect_string: Option<ST_String>,
+    /// The `w:query` child.
+    query: Option<ST_String>,
+    /// The `w:dataSource` child.
+    data_source: Option<ST_RelationshipId>,
+    /// The `w:headerSource` child.
+    header_source: Option<ST_RelationshipId>,
+    /// The `w:doNotSuppressBlankLines` child.
+    do_not_suppress_blank_lines: Option<ST_OnOff>,
+    /// The `w:destination` child.
+    destination: Option<ST_MailMergeDest>,
+    /// The `w:addressFieldName` child.
+    address_field_name: Option<ST_String>,
+    /// The `w:mailSubject` child.
+    mail_subject: Option<ST_String>,
+    /// The `w:mailAsAttachment` child.
+    mail_as_attachment: Option<ST_OnOff>,
+    /// The `w:viewMergedData` child.
+    view_merged_data: Option<ST_OnOff>,
+    /// The `w:activeRecord` child.
+    active_record: Option<ST_DecimalNumber>,
+    /// The `w:checkErrors` child.
+    check_errors: Option<ST_DecimalNumber>,
+    /// The `w:odso` child.
+    odso: Option<Odso>,
+}
+
+impl MailMerge {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:mainDocumentType` child, if set.
+    pub fn main_document_type(&self) -> Option<&ST_MailMergeDocType> {
+        self.main_document_type.as_ref()
+    }
+
+    /// Set the `w:mainDocumentType` child.
+    pub fn set_main_document_type(&mut self, v: Option<impl Into<ST_MailMergeDocType>>) {
+        self.main_document_type = v.map(Into::into);
+    }
+
+    /// The `w:linkToQuery` child, if set.
+    pub fn link_to_query(&self) -> Option<bool> {
+        self.link_to_query.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:linkToQuery` child.
+    pub fn set_link_to_query(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.link_to_query = v.map(Into::into);
+    }
+
+    /// The `w:dataType` child, if set.
+    pub fn data_type(&self) -> Option<&ST_MailMergeDataType> {
+        self.data_type.as_ref()
+    }
+
+    /// Set the `w:dataType` child.
+    pub fn set_data_type(&mut self, v: Option<impl Into<ST_MailMergeDataType>>) {
+        self.data_type = v.map(Into::into);
+    }
+
+    /// The `w:connectString` child, if set.
+    pub fn connect_string(&self) -> Option<&ST_String> {
+        self.connect_string.as_ref()
+    }
+
+    /// Set the `w:connectString` child.
+    pub fn set_connect_string(&mut self, v: Option<impl Into<ST_String>>) {
+        self.connect_string = v.map(Into::into);
+    }
+
+    /// The `w:query` child, if set.
+    pub fn query(&self) -> Option<&ST_String> {
+        self.query.as_ref()
+    }
+
+    /// Set the `w:query` child.
+    pub fn set_query(&mut self, v: Option<impl Into<ST_String>>) {
+        self.query = v.map(Into::into);
+    }
+
+    /// The `w:dataSource` child, if set.
+    pub fn data_source(&self) -> Option<&ST_RelationshipId> {
+        self.data_source.as_ref()
+    }
+
+    /// Set the `w:dataSource` child.
+    pub fn set_data_source(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.data_source = v.map(Into::into);
+    }
+
+    /// The `w:headerSource` child, if set.
+    pub fn header_source(&self) -> Option<&ST_RelationshipId> {
+        self.header_source.as_ref()
+    }
+
+    /// Set the `w:headerSource` child.
+    pub fn set_header_source(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.header_source = v.map(Into::into);
+    }
+
+    /// The `w:doNotSuppressBlankLines` child, if set.
+    pub fn do_not_suppress_blank_lines(&self) -> Option<bool> {
+        self.do_not_suppress_blank_lines
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotSuppressBlankLines` child.
+    pub fn set_do_not_suppress_blank_lines(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_suppress_blank_lines = v.map(Into::into);
+    }
+
+    /// The `w:destination` child, if set.
+    pub fn destination(&self) -> Option<&ST_MailMergeDest> {
+        self.destination.as_ref()
+    }
+
+    /// Set the `w:destination` child.
+    pub fn set_destination(&mut self, v: Option<impl Into<ST_MailMergeDest>>) {
+        self.destination = v.map(Into::into);
+    }
+
+    /// The `w:addressFieldName` child, if set.
+    pub fn address_field_name(&self) -> Option<&ST_String> {
+        self.address_field_name.as_ref()
+    }
+
+    /// Set the `w:addressFieldName` child.
+    pub fn set_address_field_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.address_field_name = v.map(Into::into);
+    }
+
+    /// The `w:mailSubject` child, if set.
+    pub fn mail_subject(&self) -> Option<&ST_String> {
+        self.mail_subject.as_ref()
+    }
+
+    /// Set the `w:mailSubject` child.
+    pub fn set_mail_subject(&mut self, v: Option<impl Into<ST_String>>) {
+        self.mail_subject = v.map(Into::into);
+    }
+
+    /// The `w:mailAsAttachment` child, if set.
+    pub fn mail_as_attachment(&self) -> Option<bool> {
+        self.mail_as_attachment.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:mailAsAttachment` child.
+    pub fn set_mail_as_attachment(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.mail_as_attachment = v.map(Into::into);
+    }
+
+    /// The `w:viewMergedData` child, if set.
+    pub fn view_merged_data(&self) -> Option<bool> {
+        self.view_merged_data.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:viewMergedData` child.
+    pub fn set_view_merged_data(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.view_merged_data = v.map(Into::into);
+    }
+
+    /// The `w:activeRecord` child, if set.
+    pub fn active_record(&self) -> Option<&ST_DecimalNumber> {
+        self.active_record.as_ref()
+    }
+
+    /// Set the `w:activeRecord` child.
+    pub fn set_active_record(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.active_record = v.map(Into::into);
+    }
+
+    /// The `w:checkErrors` child, if set.
+    pub fn check_errors(&self) -> Option<&ST_DecimalNumber> {
+        self.check_errors.as_ref()
+    }
+
+    /// Set the `w:checkErrors` child.
+    pub fn set_check_errors(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.check_errors = v.map(Into::into);
+    }
+
+    /// The `w:odso` child, if set.
+    pub fn odso(&self) -> Option<&Odso> {
+        self.odso.as_ref()
+    }
+
+    /// Set the `w:odso` child.
+    pub fn set_odso(&mut self, v: Option<impl Into<Odso>>) {
+        self.odso = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:mailmerge>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "mainDocumentType" => {
+                    this.main_document_type = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_MailMergeDocType::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "linkToQuery" => {
+                    this.link_to_query = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "dataType" => {
+                    this.data_type = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_MailMergeDataType::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "connectString" => {
+                    this.connect_string =
+                        optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "query" => {
+                    this.query = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "dataSource" => {
+                    this.data_source = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                "headerSource" => {
+                    this.header_source = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotSuppressBlankLines" => {
+                    this.do_not_suppress_blank_lines = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "destination" => {
+                    this.destination = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_MailMergeDest::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "addressFieldName" => {
+                    this.address_field_name =
+                        optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "mailSubject" => {
+                    this.mail_subject =
+                        optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "mailAsAttachment" => {
+                    this.mail_as_attachment = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "viewMergedData" => {
+                    this.view_merged_data = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "activeRecord" => {
+                    this.active_record = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_DecimalNumber::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "checkErrors" => {
+                    this.check_errors = optional_w_attr(&child, expected_ns, "val")
+                        .and_then(|v| ST_DecimalNumber::parse(&v).ok());
+                    cursor = child.next_element_sibling();
+                }
+                "odso" => {
+                    this.odso = Some(Odso::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "unexpected child <{other}> within this element"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.main_document_type {
+            let mut e = doc
+                .create_element("w:mainDocumentType", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:mainDocumentType");
+        }
+        if let Some(v) = &self.link_to_query {
+            let mut e = doc
+                .create_element("w:linkToQuery", Some(ns.into()))
+                .expect("w:linkToQuery");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:linkToQuery");
+        }
+        if let Some(v) = &self.data_type {
+            let mut e = doc
+                .create_element("w:dataType", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:dataType");
+        }
+        if let Some(v) = &self.connect_string {
+            let mut e = doc
+                .create_element("w:connectString", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:connectString");
+        }
+        if let Some(v) = &self.query {
+            let mut e = doc
+                .create_element("w:query", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:query");
+        }
+        if let Some(v) = &self.data_source {
+            let mut e = doc
+                .create_element("w:dataSource", Some(ns.into()))
+                .expect("w:dataSource");
+            e.set_attribute("r:id", Some(r_ns_for(ns)), Some(v.format()))
+                .expect("r:id");
+            el.append_child(e).expect("append w:dataSource");
+        }
+        if let Some(v) = &self.header_source {
+            let mut e = doc
+                .create_element("w:headerSource", Some(ns.into()))
+                .expect("w:headerSource");
+            e.set_attribute("r:id", Some(r_ns_for(ns)), Some(v.format()))
+                .expect("r:id");
+            el.append_child(e).expect("append w:headerSource");
+        }
+        if let Some(v) = &self.do_not_suppress_blank_lines {
+            let mut e = doc
+                .create_element("w:doNotSuppressBlankLines", Some(ns.into()))
+                .expect("w:doNotSuppressBlankLines");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotSuppressBlankLines");
+        }
+        if let Some(v) = &self.destination {
+            let mut e = doc
+                .create_element("w:destination", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:destination");
+        }
+        if let Some(v) = &self.address_field_name {
+            let mut e = doc
+                .create_element("w:addressFieldName", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:addressFieldName");
+        }
+        if let Some(v) = &self.mail_subject {
+            let mut e = doc
+                .create_element("w:mailSubject", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:mailSubject");
+        }
+        if let Some(v) = &self.mail_as_attachment {
+            let mut e = doc
+                .create_element("w:mailAsAttachment", Some(ns.into()))
+                .expect("w:mailAsAttachment");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:mailAsAttachment");
+        }
+        if let Some(v) = &self.view_merged_data {
+            let mut e = doc
+                .create_element("w:viewMergedData", Some(ns.into()))
+                .expect("w:viewMergedData");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:viewMergedData");
+        }
+        if let Some(v) = &self.active_record {
+            let mut e = doc
+                .create_element("w:activeRecord", Some(ns.into()))
+                .expect("element");
+            let _s = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&_s))
+                .expect("w:val");
+            el.append_child(e).expect("append w:activeRecord");
+        }
+        if let Some(v) = &self.check_errors {
+            let mut e = doc
+                .create_element("w:checkErrors", Some(ns.into()))
+                .expect("element");
+            let _s = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&_s))
+                .expect("w:val");
+            el.append_child(e).expect("append w:checkErrors");
+        }
+        if let Some(v) = &self.odso {
+            let mut e = doc
+                .create_element("w:odso", Some(ns.into()))
+                .expect("w:odso");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:odso");
+        }
+    }
+}
+
+/// CompatSetting (w_CT_CompatSetting): a compatibility setting (`w:compat`/`w:compatSetting`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CompatSetting {
+    /// The `w:name` child.
+    name: Option<ST_String>,
+    /// The `w:uri` child.
+    uri: Option<ST_String>,
+    /// The `w:val` child.
+    val: Option<ST_String>,
+}
+
+impl CompatSetting {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:name` child, if set.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the `w:name` child.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The `w:uri` child, if set.
+    pub fn uri(&self) -> Option<&ST_String> {
+        self.uri.as_ref()
+    }
+
+    /// Set the `w:uri` child.
+    pub fn set_uri(&mut self, v: Option<impl Into<ST_String>>) {
+        self.uri = v.map(Into::into);
+    }
+
+    /// The `w:val` child, if set.
+    pub fn val(&self) -> Option<&ST_String> {
+        self.val.as_ref()
+    }
+
+    /// Set the `w:val` child.
+    pub fn set_val(&mut self, v: Option<impl Into<ST_String>>) {
+        self.val = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:compatsetting>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "name" => {
+                    this.name = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "uri" => {
+                    this.uri = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                "val" => {
+                    this.val = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "unexpected child <{other}> within this element"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.name {
+            let mut e = doc
+                .create_element("w:name", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:name");
+        }
+        if let Some(v) = &self.uri {
+            let mut e = doc
+                .create_element("w:uri", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:uri");
+        }
+        if let Some(v) = &self.val {
+            let mut e = doc
+                .create_element("w:val", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:val");
+        }
+    }
+}
+
+/// Compat (w_CT_Compat): the compatibility settings (`w:compat`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Compat {
+    /// The `w:useSingleBorderforContiguousCells` child.
+    use_single_borderfor_contiguous_cells: Option<ST_OnOff>,
+    /// The `w:wpJustification` child.
+    wp_justification: Option<ST_OnOff>,
+    /// The `w:noTabHangInd` child.
+    no_tab_hang_ind: Option<ST_OnOff>,
+    /// The `w:noLeading` child.
+    no_leading: Option<ST_OnOff>,
+    /// The `w:spaceForUL` child.
+    space_for_ul: Option<ST_OnOff>,
+    /// The `w:noColumnBalance` child.
+    no_column_balance: Option<ST_OnOff>,
+    /// The `w:balanceSingleByteDoubleByteWidth` child.
+    balance_single_byte_double_byte_width: Option<ST_OnOff>,
+    /// The `w:noExtraLineSpacing` child.
+    no_extra_line_spacing: Option<ST_OnOff>,
+    /// The `w:doNotLeaveBackslashAlone` child.
+    do_not_leave_backslash_alone: Option<ST_OnOff>,
+    /// The `w:ulTrailSpace` child.
+    ul_trail_space: Option<ST_OnOff>,
+    /// The `w:doNotExpandShiftReturn` child.
+    do_not_expand_shift_return: Option<ST_OnOff>,
+    /// The `w:spacingInWholePoints` child.
+    spacing_in_whole_points: Option<ST_OnOff>,
+    /// The `w:lineWrapLikeWord6` child.
+    line_wrap_like_word6: Option<ST_OnOff>,
+    /// The `w:printBodyTextBeforeHeader` child.
+    print_body_text_before_header: Option<ST_OnOff>,
+    /// The `w:printColBlack` child.
+    print_col_black: Option<ST_OnOff>,
+    /// The `w:wpSpaceWidth` child.
+    wp_space_width: Option<ST_OnOff>,
+    /// The `w:showBreaksInFrames` child.
+    show_breaks_in_frames: Option<ST_OnOff>,
+    /// The `w:subFontBySize` child.
+    sub_font_by_size: Option<ST_OnOff>,
+    /// The `w:suppressBottomSpacing` child.
+    suppress_bottom_spacing: Option<ST_OnOff>,
+    /// The `w:suppressTopSpacing` child.
+    suppress_top_spacing: Option<ST_OnOff>,
+    /// The `w:suppressSpacingAtTopOfPage` child.
+    suppress_spacing_at_top_of_page: Option<ST_OnOff>,
+    /// The `w:suppressTopSpacingWP` child.
+    suppress_top_spacing_wp: Option<ST_OnOff>,
+    /// The `w:suppressSpBfAfterPgBrk` child.
+    suppress_sp_bf_after_pg_brk: Option<ST_OnOff>,
+    /// The `w:swapBordersFacingPages` child.
+    swap_borders_facing_pages: Option<ST_OnOff>,
+    /// The `w:convMailMergeEsc` child.
+    conv_mail_merge_esc: Option<ST_OnOff>,
+    /// The `w:truncateFontHeightsLikeWP6` child.
+    truncate_font_heights_like_wp6: Option<ST_OnOff>,
+    /// The `w:mwSmallCaps` child.
+    mw_small_caps: Option<ST_OnOff>,
+    /// The `w:usePrinterMetrics` child.
+    use_printer_metrics: Option<ST_OnOff>,
+    /// The `w:doNotSuppressParagraphBorders` child.
+    do_not_suppress_paragraph_borders: Option<ST_OnOff>,
+    /// The `w:wrapTrailSpaces` child.
+    wrap_trail_spaces: Option<ST_OnOff>,
+    /// The `w:footnoteLayoutLikeWW8` child.
+    footnote_layout_like_ww8: Option<ST_OnOff>,
+    /// The `w:shapeLayoutLikeWW8` child.
+    shape_layout_like_ww8: Option<ST_OnOff>,
+    /// The `w:alignTablesRowByRow` child.
+    align_tables_row_by_row: Option<ST_OnOff>,
+    /// The `w:forgetLastTabAlignment` child.
+    forget_last_tab_alignment: Option<ST_OnOff>,
+    /// The `w:adjustLineHeightInTable` child.
+    adjust_line_height_in_table: Option<ST_OnOff>,
+    /// The `w:autoSpaceLikeWord95` child.
+    auto_space_like_word95: Option<ST_OnOff>,
+    /// The `w:noSpaceRaiseLower` child.
+    no_space_raise_lower: Option<ST_OnOff>,
+    /// The `w:doNotUseHTMLParagraphAutoSpacing` child.
+    do_not_use_html_paragraph_auto_spacing: Option<ST_OnOff>,
+    /// The `w:layoutRawTableWidth` child.
+    layout_raw_table_width: Option<ST_OnOff>,
+    /// The `w:layoutTableRowsApart` child.
+    layout_table_rows_apart: Option<ST_OnOff>,
+    /// The `w:useWord97LineBreakRules` child.
+    use_word97_line_break_rules: Option<ST_OnOff>,
+    /// The `w:doNotBreakWrappedTables` child.
+    do_not_break_wrapped_tables: Option<ST_OnOff>,
+    /// The `w:doNotSnapToGridInCell` child.
+    do_not_snap_to_grid_in_cell: Option<ST_OnOff>,
+    /// The `w:selectFldWithFirstOrLastChar` child.
+    select_fld_with_first_or_last_char: Option<ST_OnOff>,
+    /// The `w:applyBreakingRules` child.
+    apply_breaking_rules: Option<ST_OnOff>,
+    /// The `w:doNotWrapTextWithPunct` child.
+    do_not_wrap_text_with_punct: Option<ST_OnOff>,
+    /// The `w:doNotUseEastAsianBreakRules` child.
+    do_not_use_east_asian_break_rules: Option<ST_OnOff>,
+    /// The `w:useWord2002TableStyleRules` child.
+    use_word2002_table_style_rules: Option<ST_OnOff>,
+    /// The `w:growAutofit` child.
+    grow_autofit: Option<ST_OnOff>,
+    /// The `w:useFELayout` child.
+    use_fe_layout: Option<ST_OnOff>,
+    /// The `w:useNormalStyleForList` child.
+    use_normal_style_for_list: Option<ST_OnOff>,
+    /// The `w:doNotUseIndentAsNumberingTabStop` child.
+    do_not_use_indent_as_numbering_tab_stop: Option<ST_OnOff>,
+    /// The `w:useAltKinsokuLineBreakRules` child.
+    use_alt_kinsoku_line_break_rules: Option<ST_OnOff>,
+    /// The `w:allowSpaceOfSameStyleInTable` child.
+    allow_space_of_same_style_in_table: Option<ST_OnOff>,
+    /// The `w:doNotSuppressIndentation` child.
+    do_not_suppress_indentation: Option<ST_OnOff>,
+    /// The `w:doNotAutofitConstrainedTables` child.
+    do_not_autofit_constrained_tables: Option<ST_OnOff>,
+    /// The `w:autofitToFirstFixedWidthCell` child.
+    autofit_to_first_fixed_width_cell: Option<ST_OnOff>,
+    /// The `w:underlineTabInNumList` child.
+    underline_tab_in_num_list: Option<ST_OnOff>,
+    /// The `w:displayHangulFixedWidth` child.
+    display_hangul_fixed_width: Option<ST_OnOff>,
+    /// The `w:splitPgBreakAndParaMark` child.
+    split_pg_break_and_para_mark: Option<ST_OnOff>,
+    /// The `w:doNotVertAlignCellWithSp` child.
+    do_not_vert_align_cell_with_sp: Option<ST_OnOff>,
+    /// The `w:doNotBreakConstrainedForcedTable` child.
+    do_not_break_constrained_forced_table: Option<ST_OnOff>,
+    /// The `w:doNotVertAlignInTxbx` child.
+    do_not_vert_align_in_txbx: Option<ST_OnOff>,
+    /// The `w:useAnsiKerningPairs` child.
+    use_ansi_kerning_pairs: Option<ST_OnOff>,
+    /// The `w:cachedColBalance` child.
+    cached_col_balance: Option<ST_OnOff>,
+    /// The `w:compatSetting*` children, in declaration order.
+    compat_setting: Vec<CompatSetting>,
+}
+
+impl Compat {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:useSingleBorderforContiguousCells` child, if set.
+    pub fn use_single_borderfor_contiguous_cells(&self) -> Option<bool> {
+        self.use_single_borderfor_contiguous_cells
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:useSingleBorderforContiguousCells` child.
+    pub fn set_use_single_borderfor_contiguous_cells(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_single_borderfor_contiguous_cells = v.map(Into::into);
+    }
+
+    /// The `w:wpJustification` child, if set.
+    pub fn wp_justification(&self) -> Option<bool> {
+        self.wp_justification.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:wpJustification` child.
+    pub fn set_wp_justification(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.wp_justification = v.map(Into::into);
+    }
+
+    /// The `w:noTabHangInd` child, if set.
+    pub fn no_tab_hang_ind(&self) -> Option<bool> {
+        self.no_tab_hang_ind.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:noTabHangInd` child.
+    pub fn set_no_tab_hang_ind(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.no_tab_hang_ind = v.map(Into::into);
+    }
+
+    /// The `w:noLeading` child, if set.
+    pub fn no_leading(&self) -> Option<bool> {
+        self.no_leading.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:noLeading` child.
+    pub fn set_no_leading(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.no_leading = v.map(Into::into);
+    }
+
+    /// The `w:spaceForUL` child, if set.
+    pub fn space_for_ul(&self) -> Option<bool> {
+        self.space_for_ul.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:spaceForUL` child.
+    pub fn set_space_for_ul(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.space_for_ul = v.map(Into::into);
+    }
+
+    /// The `w:noColumnBalance` child, if set.
+    pub fn no_column_balance(&self) -> Option<bool> {
+        self.no_column_balance.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:noColumnBalance` child.
+    pub fn set_no_column_balance(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.no_column_balance = v.map(Into::into);
+    }
+
+    /// The `w:balanceSingleByteDoubleByteWidth` child, if set.
+    pub fn balance_single_byte_double_byte_width(&self) -> Option<bool> {
+        self.balance_single_byte_double_byte_width
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:balanceSingleByteDoubleByteWidth` child.
+    pub fn set_balance_single_byte_double_byte_width(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.balance_single_byte_double_byte_width = v.map(Into::into);
+    }
+
+    /// The `w:noExtraLineSpacing` child, if set.
+    pub fn no_extra_line_spacing(&self) -> Option<bool> {
+        self.no_extra_line_spacing.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:noExtraLineSpacing` child.
+    pub fn set_no_extra_line_spacing(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.no_extra_line_spacing = v.map(Into::into);
+    }
+
+    /// The `w:doNotLeaveBackslashAlone` child, if set.
+    pub fn do_not_leave_backslash_alone(&self) -> Option<bool> {
+        self.do_not_leave_backslash_alone
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotLeaveBackslashAlone` child.
+    pub fn set_do_not_leave_backslash_alone(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_leave_backslash_alone = v.map(Into::into);
+    }
+
+    /// The `w:ulTrailSpace` child, if set.
+    pub fn ul_trail_space(&self) -> Option<bool> {
+        self.ul_trail_space.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:ulTrailSpace` child.
+    pub fn set_ul_trail_space(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.ul_trail_space = v.map(Into::into);
+    }
+
+    /// The `w:doNotExpandShiftReturn` child, if set.
+    pub fn do_not_expand_shift_return(&self) -> Option<bool> {
+        self.do_not_expand_shift_return
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotExpandShiftReturn` child.
+    pub fn set_do_not_expand_shift_return(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_expand_shift_return = v.map(Into::into);
+    }
+
+    /// The `w:spacingInWholePoints` child, if set.
+    pub fn spacing_in_whole_points(&self) -> Option<bool> {
+        self.spacing_in_whole_points.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:spacingInWholePoints` child.
+    pub fn set_spacing_in_whole_points(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.spacing_in_whole_points = v.map(Into::into);
+    }
+
+    /// The `w:lineWrapLikeWord6` child, if set.
+    pub fn line_wrap_like_word6(&self) -> Option<bool> {
+        self.line_wrap_like_word6.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:lineWrapLikeWord6` child.
+    pub fn set_line_wrap_like_word6(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.line_wrap_like_word6 = v.map(Into::into);
+    }
+
+    /// The `w:printBodyTextBeforeHeader` child, if set.
+    pub fn print_body_text_before_header(&self) -> Option<bool> {
+        self.print_body_text_before_header
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:printBodyTextBeforeHeader` child.
+    pub fn set_print_body_text_before_header(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.print_body_text_before_header = v.map(Into::into);
+    }
+
+    /// The `w:printColBlack` child, if set.
+    pub fn print_col_black(&self) -> Option<bool> {
+        self.print_col_black.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:printColBlack` child.
+    pub fn set_print_col_black(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.print_col_black = v.map(Into::into);
+    }
+
+    /// The `w:wpSpaceWidth` child, if set.
+    pub fn wp_space_width(&self) -> Option<bool> {
+        self.wp_space_width.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:wpSpaceWidth` child.
+    pub fn set_wp_space_width(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.wp_space_width = v.map(Into::into);
+    }
+
+    /// The `w:showBreaksInFrames` child, if set.
+    pub fn show_breaks_in_frames(&self) -> Option<bool> {
+        self.show_breaks_in_frames.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:showBreaksInFrames` child.
+    pub fn set_show_breaks_in_frames(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.show_breaks_in_frames = v.map(Into::into);
+    }
+
+    /// The `w:subFontBySize` child, if set.
+    pub fn sub_font_by_size(&self) -> Option<bool> {
+        self.sub_font_by_size.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:subFontBySize` child.
+    pub fn set_sub_font_by_size(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.sub_font_by_size = v.map(Into::into);
+    }
+
+    /// The `w:suppressBottomSpacing` child, if set.
+    pub fn suppress_bottom_spacing(&self) -> Option<bool> {
+        self.suppress_bottom_spacing.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:suppressBottomSpacing` child.
+    pub fn set_suppress_bottom_spacing(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_bottom_spacing = v.map(Into::into);
+    }
+
+    /// The `w:suppressTopSpacing` child, if set.
+    pub fn suppress_top_spacing(&self) -> Option<bool> {
+        self.suppress_top_spacing.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:suppressTopSpacing` child.
+    pub fn set_suppress_top_spacing(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_top_spacing = v.map(Into::into);
+    }
+
+    /// The `w:suppressSpacingAtTopOfPage` child, if set.
+    pub fn suppress_spacing_at_top_of_page(&self) -> Option<bool> {
+        self.suppress_spacing_at_top_of_page
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:suppressSpacingAtTopOfPage` child.
+    pub fn set_suppress_spacing_at_top_of_page(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_spacing_at_top_of_page = v.map(Into::into);
+    }
+
+    /// The `w:suppressTopSpacingWP` child, if set.
+    pub fn suppress_top_spacing_wp(&self) -> Option<bool> {
+        self.suppress_top_spacing_wp.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:suppressTopSpacingWP` child.
+    pub fn set_suppress_top_spacing_wp(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_top_spacing_wp = v.map(Into::into);
+    }
+
+    /// The `w:suppressSpBfAfterPgBrk` child, if set.
+    pub fn suppress_sp_bf_after_pg_brk(&self) -> Option<bool> {
+        self.suppress_sp_bf_after_pg_brk
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:suppressSpBfAfterPgBrk` child.
+    pub fn set_suppress_sp_bf_after_pg_brk(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.suppress_sp_bf_after_pg_brk = v.map(Into::into);
+    }
+
+    /// The `w:swapBordersFacingPages` child, if set.
+    pub fn swap_borders_facing_pages(&self) -> Option<bool> {
+        self.swap_borders_facing_pages
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:swapBordersFacingPages` child.
+    pub fn set_swap_borders_facing_pages(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.swap_borders_facing_pages = v.map(Into::into);
+    }
+
+    /// The `w:convMailMergeEsc` child, if set.
+    pub fn conv_mail_merge_esc(&self) -> Option<bool> {
+        self.conv_mail_merge_esc.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:convMailMergeEsc` child.
+    pub fn set_conv_mail_merge_esc(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.conv_mail_merge_esc = v.map(Into::into);
+    }
+
+    /// The `w:truncateFontHeightsLikeWP6` child, if set.
+    pub fn truncate_font_heights_like_wp6(&self) -> Option<bool> {
+        self.truncate_font_heights_like_wp6
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:truncateFontHeightsLikeWP6` child.
+    pub fn set_truncate_font_heights_like_wp6(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.truncate_font_heights_like_wp6 = v.map(Into::into);
+    }
+
+    /// The `w:mwSmallCaps` child, if set.
+    pub fn mw_small_caps(&self) -> Option<bool> {
+        self.mw_small_caps.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:mwSmallCaps` child.
+    pub fn set_mw_small_caps(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.mw_small_caps = v.map(Into::into);
+    }
+
+    /// The `w:usePrinterMetrics` child, if set.
+    pub fn use_printer_metrics(&self) -> Option<bool> {
+        self.use_printer_metrics.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:usePrinterMetrics` child.
+    pub fn set_use_printer_metrics(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_printer_metrics = v.map(Into::into);
+    }
+
+    /// The `w:doNotSuppressParagraphBorders` child, if set.
+    pub fn do_not_suppress_paragraph_borders(&self) -> Option<bool> {
+        self.do_not_suppress_paragraph_borders
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotSuppressParagraphBorders` child.
+    pub fn set_do_not_suppress_paragraph_borders(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_suppress_paragraph_borders = v.map(Into::into);
+    }
+
+    /// The `w:wrapTrailSpaces` child, if set.
+    pub fn wrap_trail_spaces(&self) -> Option<bool> {
+        self.wrap_trail_spaces.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:wrapTrailSpaces` child.
+    pub fn set_wrap_trail_spaces(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.wrap_trail_spaces = v.map(Into::into);
+    }
+
+    /// The `w:footnoteLayoutLikeWW8` child, if set.
+    pub fn footnote_layout_like_ww8(&self) -> Option<bool> {
+        self.footnote_layout_like_ww8
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:footnoteLayoutLikeWW8` child.
+    pub fn set_footnote_layout_like_ww8(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.footnote_layout_like_ww8 = v.map(Into::into);
+    }
+
+    /// The `w:shapeLayoutLikeWW8` child, if set.
+    pub fn shape_layout_like_ww8(&self) -> Option<bool> {
+        self.shape_layout_like_ww8.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:shapeLayoutLikeWW8` child.
+    pub fn set_shape_layout_like_ww8(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.shape_layout_like_ww8 = v.map(Into::into);
+    }
+
+    /// The `w:alignTablesRowByRow` child, if set.
+    pub fn align_tables_row_by_row(&self) -> Option<bool> {
+        self.align_tables_row_by_row.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:alignTablesRowByRow` child.
+    pub fn set_align_tables_row_by_row(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.align_tables_row_by_row = v.map(Into::into);
+    }
+
+    /// The `w:forgetLastTabAlignment` child, if set.
+    pub fn forget_last_tab_alignment(&self) -> Option<bool> {
+        self.forget_last_tab_alignment
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:forgetLastTabAlignment` child.
+    pub fn set_forget_last_tab_alignment(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.forget_last_tab_alignment = v.map(Into::into);
+    }
+
+    /// The `w:adjustLineHeightInTable` child, if set.
+    pub fn adjust_line_height_in_table(&self) -> Option<bool> {
+        self.adjust_line_height_in_table
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:adjustLineHeightInTable` child.
+    pub fn set_adjust_line_height_in_table(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.adjust_line_height_in_table = v.map(Into::into);
+    }
+
+    /// The `w:autoSpaceLikeWord95` child, if set.
+    pub fn auto_space_like_word95(&self) -> Option<bool> {
+        self.auto_space_like_word95.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:autoSpaceLikeWord95` child.
+    pub fn set_auto_space_like_word95(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.auto_space_like_word95 = v.map(Into::into);
+    }
+
+    /// The `w:noSpaceRaiseLower` child, if set.
+    pub fn no_space_raise_lower(&self) -> Option<bool> {
+        self.no_space_raise_lower.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:noSpaceRaiseLower` child.
+    pub fn set_no_space_raise_lower(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.no_space_raise_lower = v.map(Into::into);
+    }
+
+    /// The `w:doNotUseHTMLParagraphAutoSpacing` child, if set.
+    pub fn do_not_use_html_paragraph_auto_spacing(&self) -> Option<bool> {
+        self.do_not_use_html_paragraph_auto_spacing
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotUseHTMLParagraphAutoSpacing` child.
+    pub fn set_do_not_use_html_paragraph_auto_spacing(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_use_html_paragraph_auto_spacing = v.map(Into::into);
+    }
+
+    /// The `w:layoutRawTableWidth` child, if set.
+    pub fn layout_raw_table_width(&self) -> Option<bool> {
+        self.layout_raw_table_width.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:layoutRawTableWidth` child.
+    pub fn set_layout_raw_table_width(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.layout_raw_table_width = v.map(Into::into);
+    }
+
+    /// The `w:layoutTableRowsApart` child, if set.
+    pub fn layout_table_rows_apart(&self) -> Option<bool> {
+        self.layout_table_rows_apart.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:layoutTableRowsApart` child.
+    pub fn set_layout_table_rows_apart(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.layout_table_rows_apart = v.map(Into::into);
+    }
+
+    /// The `w:useWord97LineBreakRules` child, if set.
+    pub fn use_word97_line_break_rules(&self) -> Option<bool> {
+        self.use_word97_line_break_rules
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:useWord97LineBreakRules` child.
+    pub fn set_use_word97_line_break_rules(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_word97_line_break_rules = v.map(Into::into);
+    }
+
+    /// The `w:doNotBreakWrappedTables` child, if set.
+    pub fn do_not_break_wrapped_tables(&self) -> Option<bool> {
+        self.do_not_break_wrapped_tables
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotBreakWrappedTables` child.
+    pub fn set_do_not_break_wrapped_tables(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_break_wrapped_tables = v.map(Into::into);
+    }
+
+    /// The `w:doNotSnapToGridInCell` child, if set.
+    pub fn do_not_snap_to_grid_in_cell(&self) -> Option<bool> {
+        self.do_not_snap_to_grid_in_cell
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotSnapToGridInCell` child.
+    pub fn set_do_not_snap_to_grid_in_cell(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_snap_to_grid_in_cell = v.map(Into::into);
+    }
+
+    /// The `w:selectFldWithFirstOrLastChar` child, if set.
+    pub fn select_fld_with_first_or_last_char(&self) -> Option<bool> {
+        self.select_fld_with_first_or_last_char
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:selectFldWithFirstOrLastChar` child.
+    pub fn set_select_fld_with_first_or_last_char(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.select_fld_with_first_or_last_char = v.map(Into::into);
+    }
+
+    /// The `w:applyBreakingRules` child, if set.
+    pub fn apply_breaking_rules(&self) -> Option<bool> {
+        self.apply_breaking_rules.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:applyBreakingRules` child.
+    pub fn set_apply_breaking_rules(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.apply_breaking_rules = v.map(Into::into);
+    }
+
+    /// The `w:doNotWrapTextWithPunct` child, if set.
+    pub fn do_not_wrap_text_with_punct(&self) -> Option<bool> {
+        self.do_not_wrap_text_with_punct
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotWrapTextWithPunct` child.
+    pub fn set_do_not_wrap_text_with_punct(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_wrap_text_with_punct = v.map(Into::into);
+    }
+
+    /// The `w:doNotUseEastAsianBreakRules` child, if set.
+    pub fn do_not_use_east_asian_break_rules(&self) -> Option<bool> {
+        self.do_not_use_east_asian_break_rules
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotUseEastAsianBreakRules` child.
+    pub fn set_do_not_use_east_asian_break_rules(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_use_east_asian_break_rules = v.map(Into::into);
+    }
+
+    /// The `w:useWord2002TableStyleRules` child, if set.
+    pub fn use_word2002_table_style_rules(&self) -> Option<bool> {
+        self.use_word2002_table_style_rules
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:useWord2002TableStyleRules` child.
+    pub fn set_use_word2002_table_style_rules(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_word2002_table_style_rules = v.map(Into::into);
+    }
+
+    /// The `w:growAutofit` child, if set.
+    pub fn grow_autofit(&self) -> Option<bool> {
+        self.grow_autofit.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:growAutofit` child.
+    pub fn set_grow_autofit(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.grow_autofit = v.map(Into::into);
+    }
+
+    /// The `w:useFELayout` child, if set.
+    pub fn use_fe_layout(&self) -> Option<bool> {
+        self.use_fe_layout.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:useFELayout` child.
+    pub fn set_use_fe_layout(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_fe_layout = v.map(Into::into);
+    }
+
+    /// The `w:useNormalStyleForList` child, if set.
+    pub fn use_normal_style_for_list(&self) -> Option<bool> {
+        self.use_normal_style_for_list
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:useNormalStyleForList` child.
+    pub fn set_use_normal_style_for_list(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_normal_style_for_list = v.map(Into::into);
+    }
+
+    /// The `w:doNotUseIndentAsNumberingTabStop` child, if set.
+    pub fn do_not_use_indent_as_numbering_tab_stop(&self) -> Option<bool> {
+        self.do_not_use_indent_as_numbering_tab_stop
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotUseIndentAsNumberingTabStop` child.
+    pub fn set_do_not_use_indent_as_numbering_tab_stop(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_use_indent_as_numbering_tab_stop = v.map(Into::into);
+    }
+
+    /// The `w:useAltKinsokuLineBreakRules` child, if set.
+    pub fn use_alt_kinsoku_line_break_rules(&self) -> Option<bool> {
+        self.use_alt_kinsoku_line_break_rules
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:useAltKinsokuLineBreakRules` child.
+    pub fn set_use_alt_kinsoku_line_break_rules(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_alt_kinsoku_line_break_rules = v.map(Into::into);
+    }
+
+    /// The `w:allowSpaceOfSameStyleInTable` child, if set.
+    pub fn allow_space_of_same_style_in_table(&self) -> Option<bool> {
+        self.allow_space_of_same_style_in_table
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:allowSpaceOfSameStyleInTable` child.
+    pub fn set_allow_space_of_same_style_in_table(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.allow_space_of_same_style_in_table = v.map(Into::into);
+    }
+
+    /// The `w:doNotSuppressIndentation` child, if set.
+    pub fn do_not_suppress_indentation(&self) -> Option<bool> {
+        self.do_not_suppress_indentation
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotSuppressIndentation` child.
+    pub fn set_do_not_suppress_indentation(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_suppress_indentation = v.map(Into::into);
+    }
+
+    /// The `w:doNotAutofitConstrainedTables` child, if set.
+    pub fn do_not_autofit_constrained_tables(&self) -> Option<bool> {
+        self.do_not_autofit_constrained_tables
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotAutofitConstrainedTables` child.
+    pub fn set_do_not_autofit_constrained_tables(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_autofit_constrained_tables = v.map(Into::into);
+    }
+
+    /// The `w:autofitToFirstFixedWidthCell` child, if set.
+    pub fn autofit_to_first_fixed_width_cell(&self) -> Option<bool> {
+        self.autofit_to_first_fixed_width_cell
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:autofitToFirstFixedWidthCell` child.
+    pub fn set_autofit_to_first_fixed_width_cell(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.autofit_to_first_fixed_width_cell = v.map(Into::into);
+    }
+
+    /// The `w:underlineTabInNumList` child, if set.
+    pub fn underline_tab_in_num_list(&self) -> Option<bool> {
+        self.underline_tab_in_num_list
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:underlineTabInNumList` child.
+    pub fn set_underline_tab_in_num_list(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.underline_tab_in_num_list = v.map(Into::into);
+    }
+
+    /// The `w:displayHangulFixedWidth` child, if set.
+    pub fn display_hangul_fixed_width(&self) -> Option<bool> {
+        self.display_hangul_fixed_width
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:displayHangulFixedWidth` child.
+    pub fn set_display_hangul_fixed_width(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.display_hangul_fixed_width = v.map(Into::into);
+    }
+
+    /// The `w:splitPgBreakAndParaMark` child, if set.
+    pub fn split_pg_break_and_para_mark(&self) -> Option<bool> {
+        self.split_pg_break_and_para_mark
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:splitPgBreakAndParaMark` child.
+    pub fn set_split_pg_break_and_para_mark(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.split_pg_break_and_para_mark = v.map(Into::into);
+    }
+
+    /// The `w:doNotVertAlignCellWithSp` child, if set.
+    pub fn do_not_vert_align_cell_with_sp(&self) -> Option<bool> {
+        self.do_not_vert_align_cell_with_sp
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotVertAlignCellWithSp` child.
+    pub fn set_do_not_vert_align_cell_with_sp(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_vert_align_cell_with_sp = v.map(Into::into);
+    }
+
+    /// The `w:doNotBreakConstrainedForcedTable` child, if set.
+    pub fn do_not_break_constrained_forced_table(&self) -> Option<bool> {
+        self.do_not_break_constrained_forced_table
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotBreakConstrainedForcedTable` child.
+    pub fn set_do_not_break_constrained_forced_table(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_break_constrained_forced_table = v.map(Into::into);
+    }
+
+    /// The `w:doNotVertAlignInTxbx` child, if set.
+    pub fn do_not_vert_align_in_txbx(&self) -> Option<bool> {
+        self.do_not_vert_align_in_txbx
+            .as_ref()
+            .map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:doNotVertAlignInTxbx` child.
+    pub fn set_do_not_vert_align_in_txbx(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_vert_align_in_txbx = v.map(Into::into);
+    }
+
+    /// The `w:useAnsiKerningPairs` child, if set.
+    pub fn use_ansi_kerning_pairs(&self) -> Option<bool> {
+        self.use_ansi_kerning_pairs.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:useAnsiKerningPairs` child.
+    pub fn set_use_ansi_kerning_pairs(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_ansi_kerning_pairs = v.map(Into::into);
+    }
+
+    /// The `w:cachedColBalance` child, if set.
+    pub fn cached_col_balance(&self) -> Option<bool> {
+        self.cached_col_balance.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:cachedColBalance` child.
+    pub fn set_cached_col_balance(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.cached_col_balance = v.map(Into::into);
+    }
+
+    /// The `w:compatSetting` children, in declaration order.
+    pub fn compat_setting(&self) -> &[CompatSetting] {
+        &self.compat_setting
+    }
+
+    /// The `w:compatSetting` children, as a mutable slice.
+    pub fn compat_setting_mut(&mut self) -> &mut Vec<CompatSetting> {
+        &mut self.compat_setting
+    }
+
+    /// Append a `w:compatSetting` child.
+    pub fn push_compat_setting(&mut self, v: CompatSetting) {
+        self.compat_setting.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:compat>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "useSingleBorderforContiguousCells" => {
+                    this.use_single_borderfor_contiguous_cells =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "wpJustification" => {
+                    this.wp_justification = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noTabHangInd" => {
+                    this.no_tab_hang_ind = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noLeading" => {
+                    this.no_leading = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "spaceForUL" => {
+                    this.space_for_ul = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noColumnBalance" => {
+                    this.no_column_balance = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "balanceSingleByteDoubleByteWidth" => {
+                    this.balance_single_byte_double_byte_width =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noExtraLineSpacing" => {
+                    this.no_extra_line_spacing = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotLeaveBackslashAlone" => {
+                    this.do_not_leave_backslash_alone = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "ulTrailSpace" => {
+                    this.ul_trail_space = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotExpandShiftReturn" => {
+                    this.do_not_expand_shift_return = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "spacingInWholePoints" => {
+                    this.spacing_in_whole_points = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "lineWrapLikeWord6" => {
+                    this.line_wrap_like_word6 = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "printBodyTextBeforeHeader" => {
+                    this.print_body_text_before_header = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "printColBlack" => {
+                    this.print_col_black = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "wpSpaceWidth" => {
+                    this.wp_space_width = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "showBreaksInFrames" => {
+                    this.show_breaks_in_frames = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "subFontBySize" => {
+                    this.sub_font_by_size = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressBottomSpacing" => {
+                    this.suppress_bottom_spacing = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressTopSpacing" => {
+                    this.suppress_top_spacing = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressSpacingAtTopOfPage" => {
+                    this.suppress_spacing_at_top_of_page = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressTopSpacingWP" => {
+                    this.suppress_top_spacing_wp = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "suppressSpBfAfterPgBrk" => {
+                    this.suppress_sp_bf_after_pg_brk = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "swapBordersFacingPages" => {
+                    this.swap_borders_facing_pages = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "convMailMergeEsc" => {
+                    this.conv_mail_merge_esc = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "truncateFontHeightsLikeWP6" => {
+                    this.truncate_font_heights_like_wp6 = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "mwSmallCaps" => {
+                    this.mw_small_caps = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "usePrinterMetrics" => {
+                    this.use_printer_metrics = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotSuppressParagraphBorders" => {
+                    this.do_not_suppress_paragraph_borders =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "wrapTrailSpaces" => {
+                    this.wrap_trail_spaces = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "footnoteLayoutLikeWW8" => {
+                    this.footnote_layout_like_ww8 = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "shapeLayoutLikeWW8" => {
+                    this.shape_layout_like_ww8 = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "alignTablesRowByRow" => {
+                    this.align_tables_row_by_row = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "forgetLastTabAlignment" => {
+                    this.forget_last_tab_alignment = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "adjustLineHeightInTable" => {
+                    this.adjust_line_height_in_table = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autoSpaceLikeWord95" => {
+                    this.auto_space_like_word95 = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noSpaceRaiseLower" => {
+                    this.no_space_raise_lower = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotUseHTMLParagraphAutoSpacing" => {
+                    this.do_not_use_html_paragraph_auto_spacing =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "layoutRawTableWidth" => {
+                    this.layout_raw_table_width = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "layoutTableRowsApart" => {
+                    this.layout_table_rows_apart = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "useWord97LineBreakRules" => {
+                    this.use_word97_line_break_rules = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotBreakWrappedTables" => {
+                    this.do_not_break_wrapped_tables = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotSnapToGridInCell" => {
+                    this.do_not_snap_to_grid_in_cell = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "selectFldWithFirstOrLastChar" => {
+                    this.select_fld_with_first_or_last_char =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "applyBreakingRules" => {
+                    this.apply_breaking_rules = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotWrapTextWithPunct" => {
+                    this.do_not_wrap_text_with_punct = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotUseEastAsianBreakRules" => {
+                    this.do_not_use_east_asian_break_rules =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "useWord2002TableStyleRules" => {
+                    this.use_word2002_table_style_rules = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "growAutofit" => {
+                    this.grow_autofit = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "useFELayout" => {
+                    this.use_fe_layout = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "useNormalStyleForList" => {
+                    this.use_normal_style_for_list = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotUseIndentAsNumberingTabStop" => {
+                    this.do_not_use_indent_as_numbering_tab_stop =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "useAltKinsokuLineBreakRules" => {
+                    this.use_alt_kinsoku_line_break_rules = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "allowSpaceOfSameStyleInTable" => {
+                    this.allow_space_of_same_style_in_table =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotSuppressIndentation" => {
+                    this.do_not_suppress_indentation = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotAutofitConstrainedTables" => {
+                    this.do_not_autofit_constrained_tables =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autofitToFirstFixedWidthCell" => {
+                    this.autofit_to_first_fixed_width_cell =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "underlineTabInNumList" => {
+                    this.underline_tab_in_num_list = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "displayHangulFixedWidth" => {
+                    this.display_hangul_fixed_width = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "splitPgBreakAndParaMark" => {
+                    this.split_pg_break_and_para_mark = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotVertAlignCellWithSp" => {
+                    this.do_not_vert_align_cell_with_sp = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotBreakConstrainedForcedTable" => {
+                    this.do_not_break_constrained_forced_table =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotVertAlignInTxbx" => {
+                    this.do_not_vert_align_in_txbx = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "useAnsiKerningPairs" => {
+                    this.use_ansi_kerning_pairs = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "cachedColBalance" => {
+                    this.cached_col_balance = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "compatSetting" => {
+                    this.compat_setting
+                        .push(CompatSetting::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "unexpected child <{other}> within this element"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.use_single_borderfor_contiguous_cells {
+            let mut e = doc
+                .create_element("w:useSingleBorderforContiguousCells", Some(ns.into()))
+                .expect("w:useSingleBorderforContiguousCells");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:useSingleBorderforContiguousCells");
+        }
+        if let Some(v) = &self.wp_justification {
+            let mut e = doc
+                .create_element("w:wpJustification", Some(ns.into()))
+                .expect("w:wpJustification");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:wpJustification");
+        }
+        if let Some(v) = &self.no_tab_hang_ind {
+            let mut e = doc
+                .create_element("w:noTabHangInd", Some(ns.into()))
+                .expect("w:noTabHangInd");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:noTabHangInd");
+        }
+        if let Some(v) = &self.no_leading {
+            let mut e = doc
+                .create_element("w:noLeading", Some(ns.into()))
+                .expect("w:noLeading");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:noLeading");
+        }
+        if let Some(v) = &self.space_for_ul {
+            let mut e = doc
+                .create_element("w:spaceForUL", Some(ns.into()))
+                .expect("w:spaceForUL");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:spaceForUL");
+        }
+        if let Some(v) = &self.no_column_balance {
+            let mut e = doc
+                .create_element("w:noColumnBalance", Some(ns.into()))
+                .expect("w:noColumnBalance");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:noColumnBalance");
+        }
+        if let Some(v) = &self.balance_single_byte_double_byte_width {
+            let mut e = doc
+                .create_element("w:balanceSingleByteDoubleByteWidth", Some(ns.into()))
+                .expect("w:balanceSingleByteDoubleByteWidth");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:balanceSingleByteDoubleByteWidth");
+        }
+        if let Some(v) = &self.no_extra_line_spacing {
+            let mut e = doc
+                .create_element("w:noExtraLineSpacing", Some(ns.into()))
+                .expect("w:noExtraLineSpacing");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:noExtraLineSpacing");
+        }
+        if let Some(v) = &self.do_not_leave_backslash_alone {
+            let mut e = doc
+                .create_element("w:doNotLeaveBackslashAlone", Some(ns.into()))
+                .expect("w:doNotLeaveBackslashAlone");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotLeaveBackslashAlone");
+        }
+        if let Some(v) = &self.ul_trail_space {
+            let mut e = doc
+                .create_element("w:ulTrailSpace", Some(ns.into()))
+                .expect("w:ulTrailSpace");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:ulTrailSpace");
+        }
+        if let Some(v) = &self.do_not_expand_shift_return {
+            let mut e = doc
+                .create_element("w:doNotExpandShiftReturn", Some(ns.into()))
+                .expect("w:doNotExpandShiftReturn");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:doNotExpandShiftReturn");
+        }
+        if let Some(v) = &self.spacing_in_whole_points {
+            let mut e = doc
+                .create_element("w:spacingInWholePoints", Some(ns.into()))
+                .expect("w:spacingInWholePoints");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:spacingInWholePoints");
+        }
+        if let Some(v) = &self.line_wrap_like_word6 {
+            let mut e = doc
+                .create_element("w:lineWrapLikeWord6", Some(ns.into()))
+                .expect("w:lineWrapLikeWord6");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:lineWrapLikeWord6");
+        }
+        if let Some(v) = &self.print_body_text_before_header {
+            let mut e = doc
+                .create_element("w:printBodyTextBeforeHeader", Some(ns.into()))
+                .expect("w:printBodyTextBeforeHeader");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:printBodyTextBeforeHeader");
+        }
+        if let Some(v) = &self.print_col_black {
+            let mut e = doc
+                .create_element("w:printColBlack", Some(ns.into()))
+                .expect("w:printColBlack");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:printColBlack");
+        }
+        if let Some(v) = &self.wp_space_width {
+            let mut e = doc
+                .create_element("w:wpSpaceWidth", Some(ns.into()))
+                .expect("w:wpSpaceWidth");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:wpSpaceWidth");
+        }
+        if let Some(v) = &self.show_breaks_in_frames {
+            let mut e = doc
+                .create_element("w:showBreaksInFrames", Some(ns.into()))
+                .expect("w:showBreaksInFrames");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:showBreaksInFrames");
+        }
+        if let Some(v) = &self.sub_font_by_size {
+            let mut e = doc
+                .create_element("w:subFontBySize", Some(ns.into()))
+                .expect("w:subFontBySize");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:subFontBySize");
+        }
+        if let Some(v) = &self.suppress_bottom_spacing {
+            let mut e = doc
+                .create_element("w:suppressBottomSpacing", Some(ns.into()))
+                .expect("w:suppressBottomSpacing");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:suppressBottomSpacing");
+        }
+        if let Some(v) = &self.suppress_top_spacing {
+            let mut e = doc
+                .create_element("w:suppressTopSpacing", Some(ns.into()))
+                .expect("w:suppressTopSpacing");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:suppressTopSpacing");
+        }
+        if let Some(v) = &self.suppress_spacing_at_top_of_page {
+            let mut e = doc
+                .create_element("w:suppressSpacingAtTopOfPage", Some(ns.into()))
+                .expect("w:suppressSpacingAtTopOfPage");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:suppressSpacingAtTopOfPage");
+        }
+        if let Some(v) = &self.suppress_top_spacing_wp {
+            let mut e = doc
+                .create_element("w:suppressTopSpacingWP", Some(ns.into()))
+                .expect("w:suppressTopSpacingWP");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:suppressTopSpacingWP");
+        }
+        if let Some(v) = &self.suppress_sp_bf_after_pg_brk {
+            let mut e = doc
+                .create_element("w:suppressSpBfAfterPgBrk", Some(ns.into()))
+                .expect("w:suppressSpBfAfterPgBrk");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:suppressSpBfAfterPgBrk");
+        }
+        if let Some(v) = &self.swap_borders_facing_pages {
+            let mut e = doc
+                .create_element("w:swapBordersFacingPages", Some(ns.into()))
+                .expect("w:swapBordersFacingPages");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:swapBordersFacingPages");
+        }
+        if let Some(v) = &self.conv_mail_merge_esc {
+            let mut e = doc
+                .create_element("w:convMailMergeEsc", Some(ns.into()))
+                .expect("w:convMailMergeEsc");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:convMailMergeEsc");
+        }
+        if let Some(v) = &self.truncate_font_heights_like_wp6 {
+            let mut e = doc
+                .create_element("w:truncateFontHeightsLikeWP6", Some(ns.into()))
+                .expect("w:truncateFontHeightsLikeWP6");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:truncateFontHeightsLikeWP6");
+        }
+        if let Some(v) = &self.mw_small_caps {
+            let mut e = doc
+                .create_element("w:mwSmallCaps", Some(ns.into()))
+                .expect("w:mwSmallCaps");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:mwSmallCaps");
+        }
+        if let Some(v) = &self.use_printer_metrics {
+            let mut e = doc
+                .create_element("w:usePrinterMetrics", Some(ns.into()))
+                .expect("w:usePrinterMetrics");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:usePrinterMetrics");
+        }
+        if let Some(v) = &self.do_not_suppress_paragraph_borders {
+            let mut e = doc
+                .create_element("w:doNotSuppressParagraphBorders", Some(ns.into()))
+                .expect("w:doNotSuppressParagraphBorders");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotSuppressParagraphBorders");
+        }
+        if let Some(v) = &self.wrap_trail_spaces {
+            let mut e = doc
+                .create_element("w:wrapTrailSpaces", Some(ns.into()))
+                .expect("w:wrapTrailSpaces");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:wrapTrailSpaces");
+        }
+        if let Some(v) = &self.footnote_layout_like_ww8 {
+            let mut e = doc
+                .create_element("w:footnoteLayoutLikeWW8", Some(ns.into()))
+                .expect("w:footnoteLayoutLikeWW8");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:footnoteLayoutLikeWW8");
+        }
+        if let Some(v) = &self.shape_layout_like_ww8 {
+            let mut e = doc
+                .create_element("w:shapeLayoutLikeWW8", Some(ns.into()))
+                .expect("w:shapeLayoutLikeWW8");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:shapeLayoutLikeWW8");
+        }
+        if let Some(v) = &self.align_tables_row_by_row {
+            let mut e = doc
+                .create_element("w:alignTablesRowByRow", Some(ns.into()))
+                .expect("w:alignTablesRowByRow");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:alignTablesRowByRow");
+        }
+        if let Some(v) = &self.forget_last_tab_alignment {
+            let mut e = doc
+                .create_element("w:forgetLastTabAlignment", Some(ns.into()))
+                .expect("w:forgetLastTabAlignment");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:forgetLastTabAlignment");
+        }
+        if let Some(v) = &self.adjust_line_height_in_table {
+            let mut e = doc
+                .create_element("w:adjustLineHeightInTable", Some(ns.into()))
+                .expect("w:adjustLineHeightInTable");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:adjustLineHeightInTable");
+        }
+        if let Some(v) = &self.auto_space_like_word95 {
+            let mut e = doc
+                .create_element("w:autoSpaceLikeWord95", Some(ns.into()))
+                .expect("w:autoSpaceLikeWord95");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:autoSpaceLikeWord95");
+        }
+        if let Some(v) = &self.no_space_raise_lower {
+            let mut e = doc
+                .create_element("w:noSpaceRaiseLower", Some(ns.into()))
+                .expect("w:noSpaceRaiseLower");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:noSpaceRaiseLower");
+        }
+        if let Some(v) = &self.do_not_use_html_paragraph_auto_spacing {
+            let mut e = doc
+                .create_element("w:doNotUseHTMLParagraphAutoSpacing", Some(ns.into()))
+                .expect("w:doNotUseHTMLParagraphAutoSpacing");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotUseHTMLParagraphAutoSpacing");
+        }
+        if let Some(v) = &self.layout_raw_table_width {
+            let mut e = doc
+                .create_element("w:layoutRawTableWidth", Some(ns.into()))
+                .expect("w:layoutRawTableWidth");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:layoutRawTableWidth");
+        }
+        if let Some(v) = &self.layout_table_rows_apart {
+            let mut e = doc
+                .create_element("w:layoutTableRowsApart", Some(ns.into()))
+                .expect("w:layoutTableRowsApart");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:layoutTableRowsApart");
+        }
+        if let Some(v) = &self.use_word97_line_break_rules {
+            let mut e = doc
+                .create_element("w:useWord97LineBreakRules", Some(ns.into()))
+                .expect("w:useWord97LineBreakRules");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:useWord97LineBreakRules");
+        }
+        if let Some(v) = &self.do_not_break_wrapped_tables {
+            let mut e = doc
+                .create_element("w:doNotBreakWrappedTables", Some(ns.into()))
+                .expect("w:doNotBreakWrappedTables");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotBreakWrappedTables");
+        }
+        if let Some(v) = &self.do_not_snap_to_grid_in_cell {
+            let mut e = doc
+                .create_element("w:doNotSnapToGridInCell", Some(ns.into()))
+                .expect("w:doNotSnapToGridInCell");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:doNotSnapToGridInCell");
+        }
+        if let Some(v) = &self.select_fld_with_first_or_last_char {
+            let mut e = doc
+                .create_element("w:selectFldWithFirstOrLastChar", Some(ns.into()))
+                .expect("w:selectFldWithFirstOrLastChar");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:selectFldWithFirstOrLastChar");
+        }
+        if let Some(v) = &self.apply_breaking_rules {
+            let mut e = doc
+                .create_element("w:applyBreakingRules", Some(ns.into()))
+                .expect("w:applyBreakingRules");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:applyBreakingRules");
+        }
+        if let Some(v) = &self.do_not_wrap_text_with_punct {
+            let mut e = doc
+                .create_element("w:doNotWrapTextWithPunct", Some(ns.into()))
+                .expect("w:doNotWrapTextWithPunct");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:doNotWrapTextWithPunct");
+        }
+        if let Some(v) = &self.do_not_use_east_asian_break_rules {
+            let mut e = doc
+                .create_element("w:doNotUseEastAsianBreakRules", Some(ns.into()))
+                .expect("w:doNotUseEastAsianBreakRules");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotUseEastAsianBreakRules");
+        }
+        if let Some(v) = &self.use_word2002_table_style_rules {
+            let mut e = doc
+                .create_element("w:useWord2002TableStyleRules", Some(ns.into()))
+                .expect("w:useWord2002TableStyleRules");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:useWord2002TableStyleRules");
+        }
+        if let Some(v) = &self.grow_autofit {
+            let mut e = doc
+                .create_element("w:growAutofit", Some(ns.into()))
+                .expect("w:growAutofit");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:growAutofit");
+        }
+        if let Some(v) = &self.use_fe_layout {
+            let mut e = doc
+                .create_element("w:useFELayout", Some(ns.into()))
+                .expect("w:useFELayout");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:useFELayout");
+        }
+        if let Some(v) = &self.use_normal_style_for_list {
+            let mut e = doc
+                .create_element("w:useNormalStyleForList", Some(ns.into()))
+                .expect("w:useNormalStyleForList");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:useNormalStyleForList");
+        }
+        if let Some(v) = &self.do_not_use_indent_as_numbering_tab_stop {
+            let mut e = doc
+                .create_element("w:doNotUseIndentAsNumberingTabStop", Some(ns.into()))
+                .expect("w:doNotUseIndentAsNumberingTabStop");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotUseIndentAsNumberingTabStop");
+        }
+        if let Some(v) = &self.use_alt_kinsoku_line_break_rules {
+            let mut e = doc
+                .create_element("w:useAltKinsokuLineBreakRules", Some(ns.into()))
+                .expect("w:useAltKinsokuLineBreakRules");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:useAltKinsokuLineBreakRules");
+        }
+        if let Some(v) = &self.allow_space_of_same_style_in_table {
+            let mut e = doc
+                .create_element("w:allowSpaceOfSameStyleInTable", Some(ns.into()))
+                .expect("w:allowSpaceOfSameStyleInTable");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:allowSpaceOfSameStyleInTable");
+        }
+        if let Some(v) = &self.do_not_suppress_indentation {
+            let mut e = doc
+                .create_element("w:doNotSuppressIndentation", Some(ns.into()))
+                .expect("w:doNotSuppressIndentation");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotSuppressIndentation");
+        }
+        if let Some(v) = &self.do_not_autofit_constrained_tables {
+            let mut e = doc
+                .create_element("w:doNotAutofitConstrainedTables", Some(ns.into()))
+                .expect("w:doNotAutofitConstrainedTables");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotAutofitConstrainedTables");
+        }
+        if let Some(v) = &self.autofit_to_first_fixed_width_cell {
+            let mut e = doc
+                .create_element("w:autofitToFirstFixedWidthCell", Some(ns.into()))
+                .expect("w:autofitToFirstFixedWidthCell");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:autofitToFirstFixedWidthCell");
+        }
+        if let Some(v) = &self.underline_tab_in_num_list {
+            let mut e = doc
+                .create_element("w:underlineTabInNumList", Some(ns.into()))
+                .expect("w:underlineTabInNumList");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:underlineTabInNumList");
+        }
+        if let Some(v) = &self.display_hangul_fixed_width {
+            let mut e = doc
+                .create_element("w:displayHangulFixedWidth", Some(ns.into()))
+                .expect("w:displayHangulFixedWidth");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:displayHangulFixedWidth");
+        }
+        if let Some(v) = &self.split_pg_break_and_para_mark {
+            let mut e = doc
+                .create_element("w:splitPgBreakAndParaMark", Some(ns.into()))
+                .expect("w:splitPgBreakAndParaMark");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:splitPgBreakAndParaMark");
+        }
+        if let Some(v) = &self.do_not_vert_align_cell_with_sp {
+            let mut e = doc
+                .create_element("w:doNotVertAlignCellWithSp", Some(ns.into()))
+                .expect("w:doNotVertAlignCellWithSp");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotVertAlignCellWithSp");
+        }
+        if let Some(v) = &self.do_not_break_constrained_forced_table {
+            let mut e = doc
+                .create_element("w:doNotBreakConstrainedForcedTable", Some(ns.into()))
+                .expect("w:doNotBreakConstrainedForcedTable");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e)
+                .expect("append w:doNotBreakConstrainedForcedTable");
+        }
+        if let Some(v) = &self.do_not_vert_align_in_txbx {
+            let mut e = doc
+                .create_element("w:doNotVertAlignInTxbx", Some(ns.into()))
+                .expect("w:doNotVertAlignInTxbx");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:doNotVertAlignInTxbx");
+        }
+        if let Some(v) = &self.use_ansi_kerning_pairs {
+            let mut e = doc
+                .create_element("w:useAnsiKerningPairs", Some(ns.into()))
+                .expect("w:useAnsiKerningPairs");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:useAnsiKerningPairs");
+        }
+        if let Some(v) = &self.cached_col_balance {
+            let mut e = doc
+                .create_element("w:cachedColBalance", Some(ns.into()))
+                .expect("w:cachedColBalance");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            el.append_child(e).expect("append w:cachedColBalance");
+        }
+        for v in &self.compat_setting {
+            let mut e = doc
+                .create_element("w:compatSetting", Some(ns.into()))
+                .expect("w:compatSetting");
+            v.append(&mut e, doc, ns);
+            el.append_child(e).expect("append w:compatSetting");
+        }
+    }
+}
+
+/// The document settings part of a WordprocessingML document (`w:settings`
+/// element, `word/settings.xml`; ISO/IEC 29500-1 11.3.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    conformance: ConformanceClass,
+    /// The `w:writeProtection` child.
+    write_protection: Option<WriteProtection>,
+    /// The `w:view` child.
+    view: Option<ST_View>,
+    /// The `w:zoom` child.
+    zoom: Option<Zoom>,
+    /// The `w:removePersonalInformation` child.
+    remove_personal_information: Option<ST_OnOff>,
+    /// The `w:removeDateAndTime` child.
+    remove_date_and_time: Option<ST_OnOff>,
+    /// The `w:doNotDisplayPageBoundaries` child.
+    do_not_display_page_boundaries: Option<ST_OnOff>,
+    /// The `w:displayBackgroundShape` child.
+    display_background_shape: Option<ST_OnOff>,
+    /// The `w:printPostScriptOverText` child.
+    print_post_script_over_text: Option<ST_OnOff>,
+    /// The `w:printFractionalCharacterWidth` child.
+    print_fractional_character_width: Option<ST_OnOff>,
+    /// The `w:printFormsData` child.
+    print_forms_data: Option<ST_OnOff>,
+    /// The `w:embedTrueTypeFonts` child.
+    embed_true_type_fonts: Option<ST_OnOff>,
+    /// The `w:embedSystemFonts` child.
+    embed_system_fonts: Option<ST_OnOff>,
+    /// The `w:saveSubsetFonts` child.
+    save_subset_fonts: Option<ST_OnOff>,
+    /// The `w:saveFormsData` child.
+    save_forms_data: Option<ST_OnOff>,
+    /// The `w:mirrorMargins` child.
+    mirror_margins: Option<ST_OnOff>,
+    /// The `w:alignBordersAndEdges` child.
+    align_borders_and_edges: Option<ST_OnOff>,
+    /// The `w:bordersDoNotSurroundHeader` child.
+    borders_do_not_surround_header: Option<ST_OnOff>,
+    /// The `w:bordersDoNotSurroundFooter` child.
+    borders_do_not_surround_footer: Option<ST_OnOff>,
+    /// The `w:gutterAtTop` child.
+    gutter_at_top: Option<ST_OnOff>,
+    /// The `w:hideSpellingErrors` child.
+    hide_spelling_errors: Option<ST_OnOff>,
+    /// The `w:hideGrammaticalErrors` child.
+    hide_grammatical_errors: Option<ST_OnOff>,
+    /// The `w:activeWritingStyle*` children, in declaration order.
+    active_writing_style: Vec<WritingStyle>,
+    /// The `w:proofState` child.
+    proof_state: Option<ProofState>,
+    /// The `w:formsDesign` child.
+    forms_design: Option<ST_OnOff>,
+    /// The `w:attachedTemplate` child.
+    attached_template: Option<ST_RelationshipId>,
+    /// The `w:linkStyles` child.
+    link_styles: Option<ST_OnOff>,
+    /// The `w:stylePaneFormatFilter` child.
+    style_pane_format_filter: Option<StylePaneFormatFilter>,
+    /// The `w:stylePaneSortMethod` child.
+    style_pane_sort_method: Option<ST_StyleSort>,
+    /// The `w:documentType` child.
+    document_type: Option<ST_String>,
+    /// The `w:mailMerge` child.
+    mail_merge: Option<MailMerge>,
+    /// The `w:revisionView` child.
+    revision_view: Option<TrackChangesView>,
+    /// The `w:trackRevisions` child.
+    track_revisions: Option<ST_OnOff>,
+    /// The `w:doNotTrackMoves` child.
+    do_not_track_moves: Option<ST_OnOff>,
+    /// The `w:doNotTrackFormatting` child.
+    do_not_track_formatting: Option<ST_OnOff>,
+    /// The `w:documentProtection` child.
+    document_protection: Option<DocumentProtection>,
+    /// The `w:autoFormatOverride` child.
+    auto_format_override: Option<ST_OnOff>,
+    /// The `w:styleLockTheme` child.
+    style_lock_theme: Option<ST_OnOff>,
+    /// The `w:styleLockQFSet` child.
+    style_lock_qf_set: Option<ST_OnOff>,
+    /// The `w:defaultTabStop` child.
+    default_tab_stop: Option<ST_TwipsMeasure>,
+    /// The `w:autoHyphenation` child.
+    auto_hyphenation: Option<ST_OnOff>,
+    /// The `w:consecutiveHyphenLimit` child.
+    consecutive_hyphen_limit: Option<ST_DecimalNumber>,
+    /// The `w:hyphenationZone` child.
+    hyphenation_zone: Option<ST_TwipsMeasure>,
+    /// The `w:doNotHyphenateCaps` child.
+    do_not_hyphenate_caps: Option<ST_OnOff>,
+    /// The `w:showEnvelope` child.
+    show_envelope: Option<ST_OnOff>,
+    /// The `w:summaryLength` child.
+    summary_length: Option<ST_MeasurementOrPercent>,
+    /// The `w:clickAndTypeStyle` child.
+    click_and_type_style: Option<ST_String>,
+    /// The `w:defaultTableStyle` child.
+    default_table_style: Option<ST_String>,
+    /// The `w:evenAndOddHeaders` child.
+    even_and_odd_headers: Option<ST_OnOff>,
+    /// The `w:bookFoldRevPrinting` child.
+    book_fold_rev_printing: Option<ST_OnOff>,
+    /// The `w:bookFoldPrinting` child.
+    book_fold_printing: Option<ST_OnOff>,
+    /// The `w:bookFoldPrintingSheets` child.
+    book_fold_printing_sheets: Option<ST_DecimalNumber>,
+    /// The `w:drawingGridHorizontalSpacing` child.
+    drawing_grid_horizontal_spacing: Option<ST_TwipsMeasure>,
+    /// The `w:drawingGridVerticalSpacing` child.
+    drawing_grid_vertical_spacing: Option<ST_TwipsMeasure>,
+    /// The `w:displayHorizontalDrawingGridEvery` child.
+    display_horizontal_drawing_grid_every: Option<ST_DecimalNumber>,
+    /// The `w:displayVerticalDrawingGridEvery` child.
+    display_vertical_drawing_grid_every: Option<ST_DecimalNumber>,
+    /// The `w:doNotUseMarginsForDrawingGridOrigin` child.
+    do_not_use_margins_for_drawing_grid_origin: Option<ST_OnOff>,
+    /// The `w:drawingGridHorizontalOrigin` child.
+    drawing_grid_horizontal_origin: Option<ST_TwipsMeasure>,
+    /// The `w:drawingGridVerticalOrigin` child.
+    drawing_grid_vertical_origin: Option<ST_TwipsMeasure>,
+    /// The `w:doNotShadeFormData` child.
+    do_not_shade_form_data: Option<ST_OnOff>,
+    /// The `w:noPunctuationKerning` child.
+    no_punctuation_kerning: Option<ST_OnOff>,
+    /// The `w:characterSpacingControl` child.
+    character_spacing_control: Option<ST_CharacterSpacing>,
+    /// The `w:printTwoOnOne` child.
+    print_two_on_one: Option<ST_OnOff>,
+    /// The `w:strictFirstAndLastChars` child.
+    strict_first_and_last_chars: Option<ST_OnOff>,
+    /// The `w:noLineBreaksAfter` child.
+    no_line_breaks_after: Option<Kinsoku>,
+    /// The `w:noLineBreaksBefore` child.
+    no_line_breaks_before: Option<Kinsoku>,
+    /// The `w:savePreviewPicture` child.
+    save_preview_picture: Option<ST_OnOff>,
+    /// The `w:doNotValidateAgainstSchema` child.
+    do_not_validate_against_schema: Option<ST_OnOff>,
+    /// The `w:saveInvalidXml` child.
+    save_invalid_xml: Option<ST_OnOff>,
+    /// The `w:ignoreMixedContent` child.
+    ignore_mixed_content: Option<ST_OnOff>,
+    /// The `w:alwaysShowPlaceholderText` child.
+    always_show_placeholder_text: Option<ST_OnOff>,
+    /// The `w:doNotDemarcateInvalidXml` child.
+    do_not_demarcate_invalid_xml: Option<ST_OnOff>,
+    /// The `w:saveXmlDataOnly` child.
+    save_xml_data_only: Option<ST_OnOff>,
+    /// The `w:useXSLTWhenSaving` child.
+    use_xslt_when_saving: Option<ST_OnOff>,
+    /// The `w:saveThroughXslt` child.
+    save_through_xslt: Option<SaveThroughXslt>,
+    /// The `w:showXMLTags` child.
+    show_xml_tags: Option<ST_OnOff>,
+    /// The `w:alwaysMergeEmptyNamespace` child.
+    always_merge_empty_namespace: Option<ST_OnOff>,
+    /// The `w:updateFields` child.
+    update_fields: Option<ST_OnOff>,
+    /// The `w:footnotePr` child.
+    footnote_pr: Option<FtnEdnDocProps>,
+    /// The `w:endnotePr` child.
+    endnote_pr: Option<FtnEdnDocProps>,
+    /// The `w:compat` child.
+    compat: Option<Compat>,
+    /// The `w:docVars` child.
+    doc_vars: Vec<DocVar>,
+    /// The `w:rsids` child.
+    rsids: Option<DocRsids>,
+    /// The `w:attachedSchema*` children, in declaration order.
+    attached_schema: Vec<ST_String>,
+    /// The `w:themeFontLang` child.
+    theme_font_lang: Option<ThemeFontLang>,
+    /// The `w:clrSchemeMapping` child.
+    clr_scheme_mapping: Option<ColorSchemeMapping>,
+    /// The `w:doNotIncludeSubdocsInStats` child.
+    do_not_include_subdocs_in_stats: Option<ST_OnOff>,
+    /// The `w:doNotAutoCompressPictures` child.
+    do_not_auto_compress_pictures: Option<ST_OnOff>,
+    /// The `w:forceUpgrade` child.
+    force_upgrade: Option<bool>,
+    /// The `w:captions` child.
+    captions: Vec<Caption>,
+    /// The `w:readModeInkLockDown` child.
+    read_mode_ink_lock_down: Option<ReadingModeInkLockDown>,
+    /// The `w:smartTagType*` children, in declaration order.
+    smart_tag_type: Vec<SmartTagType>,
+    /// The `w:doNotEmbedSmartTags` child.
+    do_not_embed_smart_tags: Option<ST_OnOff>,
+    /// The `w:decimalSymbol` child.
+    decimal_symbol: Option<ST_String>,
+    /// The `w:listSeparator` child.
+    list_separator: Option<ST_String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            write_protection: None,
+            view: None,
+            zoom: None,
+            remove_personal_information: None,
+            remove_date_and_time: None,
+            do_not_display_page_boundaries: None,
+            display_background_shape: None,
+            print_post_script_over_text: None,
+            print_fractional_character_width: None,
+            print_forms_data: None,
+            embed_true_type_fonts: None,
+            embed_system_fonts: None,
+            save_subset_fonts: None,
+            save_forms_data: None,
+            mirror_margins: None,
+            align_borders_and_edges: None,
+            borders_do_not_surround_header: None,
+            borders_do_not_surround_footer: None,
+            gutter_at_top: None,
+            hide_spelling_errors: None,
+            hide_grammatical_errors: None,
+            active_writing_style: Vec::new(),
+            proof_state: None,
+            forms_design: None,
+            attached_template: None,
+            link_styles: None,
+            style_pane_format_filter: None,
+            style_pane_sort_method: None,
+            document_type: None,
+            mail_merge: None,
+            revision_view: None,
+            track_revisions: None,
+            do_not_track_moves: None,
+            do_not_track_formatting: None,
+            document_protection: None,
+            auto_format_override: None,
+            style_lock_theme: None,
+            style_lock_qf_set: None,
+            default_tab_stop: None,
+            auto_hyphenation: None,
+            consecutive_hyphen_limit: None,
+            hyphenation_zone: None,
+            do_not_hyphenate_caps: None,
+            show_envelope: None,
+            summary_length: None,
+            click_and_type_style: None,
+            default_table_style: None,
+            even_and_odd_headers: None,
+            book_fold_rev_printing: None,
+            book_fold_printing: None,
+            book_fold_printing_sheets: None,
+            drawing_grid_horizontal_spacing: None,
+            drawing_grid_vertical_spacing: None,
+            display_horizontal_drawing_grid_every: None,
+            display_vertical_drawing_grid_every: None,
+            do_not_use_margins_for_drawing_grid_origin: None,
+            drawing_grid_horizontal_origin: None,
+            drawing_grid_vertical_origin: None,
+            do_not_shade_form_data: None,
+            no_punctuation_kerning: None,
+            character_spacing_control: None,
+            print_two_on_one: None,
+            strict_first_and_last_chars: None,
+            no_line_breaks_after: None,
+            no_line_breaks_before: None,
+            save_preview_picture: None,
+            do_not_validate_against_schema: None,
+            save_invalid_xml: None,
+            ignore_mixed_content: None,
+            always_show_placeholder_text: None,
+            do_not_demarcate_invalid_xml: None,
+            save_xml_data_only: None,
+            use_xslt_when_saving: None,
+            save_through_xslt: None,
+            show_xml_tags: None,
+            always_merge_empty_namespace: None,
+            update_fields: None,
+            footnote_pr: None,
+            endnote_pr: None,
+            compat: None,
+            doc_vars: Vec::new(),
+            rsids: None,
+            attached_schema: Vec::new(),
+            theme_font_lang: None,
+            clr_scheme_mapping: None,
+            do_not_include_subdocs_in_stats: None,
+            do_not_auto_compress_pictures: None,
+            force_upgrade: None,
+            captions: Vec::new(),
+            read_mode_ink_lock_down: None,
+            smart_tag_type: Vec::new(),
+            do_not_embed_smart_tags: None,
+            decimal_symbol: None,
+            list_separator: None,
+        }
+    }
+}
+
+impl Settings {
+    /// Create an empty settings part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty settings part targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this settings part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML settings part from XML.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::WordprocessingMLDocumentSettings, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "settings" {
+            return Err(unsupported(format!(
+                "expected <settings> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "settings root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut this = Self {
+            conformance,
+            ..Self::default()
+        };
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:settings>: <{}> is in {:?} but the settings namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "writeProtection" => {
+                    this.write_protection = Some(WriteProtection::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "view" => {
+                    this.view = Some(ST_View::parse(w_val_string(&child, expected_ns)?.format())?);
+                    cursor = child.next_element_sibling();
+                }
+                "zoom" => {
+                    this.zoom = Some(Zoom::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "removePersonalInformation" => {
+                    this.remove_personal_information = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "removeDateAndTime" => {
+                    this.remove_date_and_time = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotDisplayPageBoundaries" => {
+                    this.do_not_display_page_boundaries = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "displayBackgroundShape" => {
+                    this.display_background_shape = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "printPostScriptOverText" => {
+                    this.print_post_script_over_text = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "printFractionalCharacterWidth" => {
+                    this.print_fractional_character_width = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "printFormsData" => {
+                    this.print_forms_data = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedTrueTypeFonts" => {
+                    this.embed_true_type_fonts = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "embedSystemFonts" => {
+                    this.embed_system_fonts = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "saveSubsetFonts" => {
+                    this.save_subset_fonts = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "saveFormsData" => {
+                    this.save_forms_data = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "mirrorMargins" => {
+                    this.mirror_margins = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "alignBordersAndEdges" => {
+                    this.align_borders_and_edges = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bordersDoNotSurroundHeader" => {
+                    this.borders_do_not_surround_header = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bordersDoNotSurroundFooter" => {
+                    this.borders_do_not_surround_footer = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "gutterAtTop" => {
+                    this.gutter_at_top = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "hideSpellingErrors" => {
+                    this.hide_spelling_errors = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "hideGrammaticalErrors" => {
+                    this.hide_grammatical_errors = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "activeWritingStyle" => {
+                    this.active_writing_style
+                        .push(WritingStyle::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "proofState" => {
+                    this.proof_state = Some(ProofState::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "formsDesign" => {
+                    this.forms_design = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "attachedTemplate" => {
+                    this.attached_template = relationship_attr(&child).map(ST_RelationshipId::new);
+                    cursor = child.next_element_sibling();
+                }
+                "linkStyles" => {
+                    this.link_styles = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "stylePaneFormatFilter" => {
+                    this.style_pane_format_filter =
+                        Some(StylePaneFormatFilter::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "stylePaneSortMethod" => {
+                    this.style_pane_sort_method = Some(ST_StyleSort::parse(
+                        w_val_string(&child, expected_ns)?.format(),
+                    )?);
+                    cursor = child.next_element_sibling();
+                }
+                "documentType" => {
+                    this.document_type = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "mailMerge" => {
+                    this.mail_merge = Some(MailMerge::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "revisionView" => {
+                    this.revision_view = Some(TrackChangesView::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "trackRevisions" => {
+                    this.track_revisions = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotTrackMoves" => {
+                    this.do_not_track_moves = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotTrackFormatting" => {
+                    this.do_not_track_formatting = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "documentProtection" => {
+                    this.document_protection =
+                        Some(DocumentProtection::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "autoFormatOverride" => {
+                    this.auto_format_override = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "styleLockTheme" => {
+                    this.style_lock_theme = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "styleLockQFSet" => {
+                    this.style_lock_qf_set = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "defaultTabStop" => {
+                    this.default_tab_stop = tbl_width_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "autoHyphenation" => {
+                    this.auto_hyphenation = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "consecutiveHyphenLimit" => {
+                    this.consecutive_hyphen_limit =
+                        Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "hyphenationZone" => {
+                    this.hyphenation_zone = tbl_width_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "doNotHyphenateCaps" => {
+                    this.do_not_hyphenate_caps = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "showEnvelope" => {
+                    this.show_envelope = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "summaryLength" => {
+                    this.summary_length = tbl_width_attr(&child, expected_ns, "val")
+                        .map(ST_MeasurementOrPercent::new);
+                    cursor = child.next_element_sibling();
+                }
+                "clickAndTypeStyle" => {
+                    this.click_and_type_style = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "defaultTableStyle" => {
+                    this.default_table_style = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "evenAndOddHeaders" => {
+                    this.even_and_odd_headers = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bookFoldRevPrinting" => {
+                    this.book_fold_rev_printing = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bookFoldPrinting" => {
+                    this.book_fold_printing = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "bookFoldPrintingSheets" => {
+                    this.book_fold_printing_sheets =
+                        Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "drawingGridHorizontalSpacing" => {
+                    this.drawing_grid_horizontal_spacing =
+                        tbl_width_attr(&child, expected_ns, "val")
+                            .map(|v| ST_TwipsMeasure::parse(&v))
+                            .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "drawingGridVerticalSpacing" => {
+                    this.drawing_grid_vertical_spacing = tbl_width_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "displayHorizontalDrawingGridEvery" => {
+                    this.display_horizontal_drawing_grid_every =
+                        Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "displayVerticalDrawingGridEvery" => {
+                    this.display_vertical_drawing_grid_every =
+                        Some(w_val_decimal_number(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotUseMarginsForDrawingGridOrigin" => {
+                    this.do_not_use_margins_for_drawing_grid_origin =
+                        Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "drawingGridHorizontalOrigin" => {
+                    this.drawing_grid_horizontal_origin =
+                        tbl_width_attr(&child, expected_ns, "val")
+                            .map(|v| ST_TwipsMeasure::parse(&v))
+                            .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "drawingGridVerticalOrigin" => {
+                    this.drawing_grid_vertical_origin = tbl_width_attr(&child, expected_ns, "val")
+                        .map(|v| ST_TwipsMeasure::parse(&v))
+                        .transpose()?;
+                    cursor = child.next_element_sibling();
+                }
+                "doNotShadeFormData" => {
+                    this.do_not_shade_form_data = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noPunctuationKerning" => {
+                    this.no_punctuation_kerning = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "characterSpacingControl" => {
+                    this.character_spacing_control = Some(ST_CharacterSpacing::parse(
+                        w_val_string(&child, expected_ns)?.format(),
+                    )?);
+                    cursor = child.next_element_sibling();
+                }
+                "printTwoOnOne" => {
+                    this.print_two_on_one = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "strictFirstAndLastChars" => {
+                    this.strict_first_and_last_chars = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noLineBreaksAfter" => {
+                    this.no_line_breaks_after = Some(Kinsoku::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "noLineBreaksBefore" => {
+                    this.no_line_breaks_before = Some(Kinsoku::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "savePreviewPicture" => {
+                    this.save_preview_picture = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotValidateAgainstSchema" => {
+                    this.do_not_validate_against_schema = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "saveInvalidXml" => {
+                    this.save_invalid_xml = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "ignoreMixedContent" => {
+                    this.ignore_mixed_content = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "alwaysShowPlaceholderText" => {
+                    this.always_show_placeholder_text = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotDemarcateInvalidXml" => {
+                    this.do_not_demarcate_invalid_xml = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "saveXmlDataOnly" => {
+                    this.save_xml_data_only = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "useXSLTWhenSaving" => {
+                    this.use_xslt_when_saving = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "saveThroughXslt" => {
+                    this.save_through_xslt = Some(SaveThroughXslt::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "showXMLTags" => {
+                    this.show_xml_tags = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "alwaysMergeEmptyNamespace" => {
+                    this.always_merge_empty_namespace = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "updateFields" => {
+                    this.update_fields = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "footnotePr" => {
+                    this.footnote_pr = Some(FtnEdnDocProps::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "endnotePr" => {
+                    this.endnote_pr = Some(FtnEdnDocProps::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "compat" => {
+                    this.compat = Some(Compat::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "docVars" => {
+                    let mut inner = child.first_element_child();
+                    while let Some(item) = inner {
+                        if item.local_name().as_ref() != "docVar" {
+                            return Err(unsupported(format!(
+                                "expected <docVar> within <docVars> but got <{}>",
+                                item.local_name().as_ref()
+                            )));
+                        }
+                        this.doc_vars.push(DocVar::build(&item, expected_ns)?);
+                        inner = item.next_element_sibling();
+                    }
+                    cursor = child.next_element_sibling();
+                }
+                "rsids" => {
+                    this.rsids = Some(DocRsids::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "attachedSchema" => {
+                    this.attached_schema
+                        .push(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "themeFontLang" => {
+                    this.theme_font_lang = Some(ThemeFontLang::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "clrSchemeMapping" => {
+                    this.clr_scheme_mapping = Some(ColorSchemeMapping::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotIncludeSubdocsInStats" => {
+                    this.do_not_include_subdocs_in_stats = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotAutoCompressPictures" => {
+                    this.do_not_auto_compress_pictures = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "forceUpgrade" => {
+                    this.force_upgrade = Some(true);
+                    cursor = child.next_element_sibling();
+                }
+                "captions" => {
+                    let mut inner = child.first_element_child();
+                    while let Some(item) = inner {
+                        if item.local_name().as_ref() != "caption" {
+                            return Err(unsupported(format!(
+                                "expected <caption> within <captions> but got <{}>",
+                                item.local_name().as_ref()
+                            )));
+                        }
+                        this.captions.push(Caption::build(&item, expected_ns)?);
+                        inner = item.next_element_sibling();
+                    }
+                    cursor = child.next_element_sibling();
+                }
+                "readModeInkLockDown" => {
+                    this.read_mode_ink_lock_down =
+                        Some(ReadingModeInkLockDown::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "smartTagType" => {
+                    this.smart_tag_type
+                        .push(SmartTagType::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "doNotEmbedSmartTags" => {
+                    this.do_not_embed_smart_tags = Some(w_val_onoff(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "decimalSymbol" => {
+                    this.decimal_symbol = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                "listSeparator" => {
+                    this.list_separator = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "settings child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    /// Serialize the settings part to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("w:settings", Some(ns.into()))
+            .expect("w:settings");
+        root.declare_namespace(Some("w"), ns).expect("xmlns:w");
+        if let Some(v) = &self.write_protection {
+            let mut e = doc
+                .create_element("w:writeProtection", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.view {
+            let mut e = doc
+                .create_element("w:view", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.zoom {
+            let mut e = doc
+                .create_element("w:zoom", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.remove_personal_information {
+            let mut e = doc
+                .create_element("w:removePersonalInformation", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.remove_date_and_time {
+            let mut e = doc
+                .create_element("w:removeDateAndTime", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_display_page_boundaries {
+            let mut e = doc
+                .create_element("w:doNotDisplayPageBoundaries", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.display_background_shape {
+            let mut e = doc
+                .create_element("w:displayBackgroundShape", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.print_post_script_over_text {
+            let mut e = doc
+                .create_element("w:printPostScriptOverText", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.print_fractional_character_width {
+            let mut e = doc
+                .create_element("w:printFractionalCharacterWidth", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.print_forms_data {
+            let mut e = doc
+                .create_element("w:printFormsData", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.embed_true_type_fonts {
+            let mut e = doc
+                .create_element("w:embedTrueTypeFonts", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.embed_system_fonts {
+            let mut e = doc
+                .create_element("w:embedSystemFonts", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.save_subset_fonts {
+            let mut e = doc
+                .create_element("w:saveSubsetFonts", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.save_forms_data {
+            let mut e = doc
+                .create_element("w:saveFormsData", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.mirror_margins {
+            let mut e = doc
+                .create_element("w:mirrorMargins", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.align_borders_and_edges {
+            let mut e = doc
+                .create_element("w:alignBordersAndEdges", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.borders_do_not_surround_header {
+            let mut e = doc
+                .create_element("w:bordersDoNotSurroundHeader", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.borders_do_not_surround_footer {
+            let mut e = doc
+                .create_element("w:bordersDoNotSurroundFooter", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.gutter_at_top {
+            let mut e = doc
+                .create_element("w:gutterAtTop", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.hide_spelling_errors {
+            let mut e = doc
+                .create_element("w:hideSpellingErrors", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.hide_grammatical_errors {
+            let mut e = doc
+                .create_element("w:hideGrammaticalErrors", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        for v in &self.active_writing_style {
+            let mut e = doc
+                .create_element("w:activeWritingStyle", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.proof_state {
+            let mut e = doc
+                .create_element("w:proofState", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.forms_design {
+            let mut e = doc
+                .create_element("w:formsDesign", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.attached_template {
+            let mut e = doc
+                .create_element("w:attachedTemplate", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("r:id", Some(r_ns_for(ns)), Some(v.format()))
+                .expect("r:id");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.link_styles {
+            let mut e = doc
+                .create_element("w:linkStyles", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.style_pane_format_filter {
+            let mut e = doc
+                .create_element("w:stylePaneFormatFilter", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.style_pane_sort_method {
+            let mut e = doc
+                .create_element("w:stylePaneSortMethod", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.document_type {
+            let mut e = doc
+                .create_element("w:documentType", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.mail_merge {
+            let mut e = doc
+                .create_element("w:mailMerge", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.revision_view {
+            let mut e = doc
+                .create_element("w:revisionView", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.track_revisions {
+            let mut e = doc
+                .create_element("w:trackRevisions", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_track_moves {
+            let mut e = doc
+                .create_element("w:doNotTrackMoves", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_track_formatting {
+            let mut e = doc
+                .create_element("w:doNotTrackFormatting", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.document_protection {
+            let mut e = doc
+                .create_element("w:documentProtection", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.auto_format_override {
+            let mut e = doc
+                .create_element("w:autoFormatOverride", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.style_lock_theme {
+            let mut e = doc
+                .create_element("w:styleLockTheme", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.style_lock_qf_set {
+            let mut e = doc
+                .create_element("w:styleLockQFSet", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.default_tab_stop {
+            let mut e = doc
+                .create_element("w:defaultTabStop", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.auto_hyphenation {
+            let mut e = doc
+                .create_element("w:autoHyphenation", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.consecutive_hyphen_limit {
+            let val = v.to_string();
+            let mut e = doc
+                .create_element("w:consecutiveHyphenLimit", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.hyphenation_zone {
+            let mut e = doc
+                .create_element("w:hyphenationZone", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_hyphenate_caps {
+            let mut e = doc
+                .create_element("w:doNotHyphenateCaps", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.show_envelope {
+            let mut e = doc
+                .create_element("w:showEnvelope", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.summary_length {
+            let mut e = doc
+                .create_element("w:summaryLength", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.click_and_type_style {
+            let mut e = doc
+                .create_element("w:clickAndTypeStyle", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.default_table_style {
+            let mut e = doc
+                .create_element("w:defaultTableStyle", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.even_and_odd_headers {
+            let mut e = doc
+                .create_element("w:evenAndOddHeaders", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.book_fold_rev_printing {
+            let mut e = doc
+                .create_element("w:bookFoldRevPrinting", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.book_fold_printing {
+            let mut e = doc
+                .create_element("w:bookFoldPrinting", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.book_fold_printing_sheets {
+            let val = v.to_string();
+            let mut e = doc
+                .create_element("w:bookFoldPrintingSheets", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.drawing_grid_horizontal_spacing {
+            let mut e = doc
+                .create_element("w:drawingGridHorizontalSpacing", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.drawing_grid_vertical_spacing {
+            let mut e = doc
+                .create_element("w:drawingGridVerticalSpacing", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.display_horizontal_drawing_grid_every {
+            let val = v.to_string();
+            let mut e = doc
+                .create_element("w:displayHorizontalDrawingGridEvery", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.display_vertical_drawing_grid_every {
+            let val = v.to_string();
+            let mut e = doc
+                .create_element("w:displayVerticalDrawingGridEvery", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_use_margins_for_drawing_grid_origin {
+            let mut e = doc
+                .create_element("w:doNotUseMarginsForDrawingGridOrigin", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.drawing_grid_horizontal_origin {
+            let mut e = doc
+                .create_element("w:drawingGridHorizontalOrigin", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.drawing_grid_vertical_origin {
+            let mut e = doc
+                .create_element("w:drawingGridVerticalOrigin", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_shade_form_data {
+            let mut e = doc
+                .create_element("w:doNotShadeFormData", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.no_punctuation_kerning {
+            let mut e = doc
+                .create_element("w:noPunctuationKerning", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.character_spacing_control {
+            let mut e = doc
+                .create_element("w:characterSpacingControl", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.print_two_on_one {
+            let mut e = doc
+                .create_element("w:printTwoOnOne", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.strict_first_and_last_chars {
+            let mut e = doc
+                .create_element("w:strictFirstAndLastChars", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.no_line_breaks_after {
+            let mut e = doc
+                .create_element("w:noLineBreaksAfter", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.no_line_breaks_before {
+            let mut e = doc
+                .create_element("w:noLineBreaksBefore", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.save_preview_picture {
+            let mut e = doc
+                .create_element("w:savePreviewPicture", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_validate_against_schema {
+            let mut e = doc
+                .create_element("w:doNotValidateAgainstSchema", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.save_invalid_xml {
+            let mut e = doc
+                .create_element("w:saveInvalidXml", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.ignore_mixed_content {
+            let mut e = doc
+                .create_element("w:ignoreMixedContent", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.always_show_placeholder_text {
+            let mut e = doc
+                .create_element("w:alwaysShowPlaceholderText", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_demarcate_invalid_xml {
+            let mut e = doc
+                .create_element("w:doNotDemarcateInvalidXml", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.save_xml_data_only {
+            let mut e = doc
+                .create_element("w:saveXmlDataOnly", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.use_xslt_when_saving {
+            let mut e = doc
+                .create_element("w:useXSLTWhenSaving", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.save_through_xslt {
+            let mut e = doc
+                .create_element("w:saveThroughXslt", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.show_xml_tags {
+            let mut e = doc
+                .create_element("w:showXMLTags", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.always_merge_empty_namespace {
+            let mut e = doc
+                .create_element("w:alwaysMergeEmptyNamespace", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.update_fields {
+            let mut e = doc
+                .create_element("w:updateFields", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.footnote_pr {
+            let mut e = doc
+                .create_element("w:footnotePr", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.endnote_pr {
+            let mut e = doc
+                .create_element("w:endnotePr", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.compat {
+            let mut e = doc
+                .create_element("w:compat", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if !self.doc_vars.is_empty() {
+            let mut wrapper = doc
+                .create_element("w:docVars", Some(ns.into()))
+                .expect("wrapper");
+            for v in &self.doc_vars {
+                let mut e = doc
+                    .create_element("w:docVar", Some(ns.into()))
+                    .expect("element");
+                v.append(&mut e, &doc, ns);
+                wrapper.append_child(e).expect("append docVar");
+            }
+            root.append_child(wrapper).expect("append docVars");
+        }
+        if let Some(v) = &self.rsids {
+            let mut e = doc
+                .create_element("w:rsids", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        for v in &self.attached_schema {
+            let mut e = doc
+                .create_element("w:attachedSchema", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.theme_font_lang {
+            let mut e = doc
+                .create_element("w:themeFontLang", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.clr_scheme_mapping {
+            let mut e = doc
+                .create_element("w:clrSchemeMapping", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_include_subdocs_in_stats {
+            let mut e = doc
+                .create_element("w:doNotIncludeSubdocsInStats", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_auto_compress_pictures {
+            let mut e = doc
+                .create_element("w:doNotAutoCompressPictures", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if self.force_upgrade.unwrap_or(false) {
+            let e = doc
+                .create_element("w:forceUpgrade", Some(ns.into()))
+                .expect("element");
+            root.append_child(e).expect("append");
+        }
+        if !self.captions.is_empty() {
+            let mut wrapper = doc
+                .create_element("w:captions", Some(ns.into()))
+                .expect("wrapper");
+            for v in &self.captions {
+                let mut e = doc
+                    .create_element("w:caption", Some(ns.into()))
+                    .expect("element");
+                v.append(&mut e, &doc, ns);
+                wrapper.append_child(e).expect("append caption");
+            }
+            root.append_child(wrapper).expect("append captions");
+        }
+        if let Some(v) = &self.read_mode_ink_lock_down {
+            let mut e = doc
+                .create_element("w:readModeInkLockDown", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        for v in &self.smart_tag_type {
+            let mut e = doc
+                .create_element("w:smartTagType", Some(ns.into()))
+                .expect("element");
+            v.append(&mut e, &doc, ns);
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.do_not_embed_smart_tags {
+            let mut e = doc
+                .create_element("w:doNotEmbedSmartTags", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.decimal_symbol {
+            let mut e = doc
+                .create_element("w:decimalSymbol", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        if let Some(v) = &self.list_separator {
+            let mut e = doc
+                .create_element("w:listSeparator", Some(ns.into()))
+                .expect("element");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:val");
+            root.append_child(e).expect("append");
+        }
+        doc.append_child(root).expect("append w:settings");
+        doc.to_string()
+    }
+}
+
+impl Settings {
+    /// The `w:writeProtection` child, if set.
+    pub fn write_protection(&self) -> Option<&WriteProtection> {
+        self.write_protection.as_ref()
+    }
+
+    /// Set the `w:writeProtection` child.
+    pub fn set_write_protection(&mut self, v: Option<impl Into<WriteProtection>>) {
+        self.write_protection = v.map(Into::into);
+    }
+
+    /// The `w:view` child, if set.
+    pub fn view(&self) -> Option<&ST_View> {
+        self.view.as_ref()
+    }
+
+    /// Set the `w:view` child.
+    pub fn set_view(&mut self, v: Option<impl Into<ST_View>>) {
+        self.view = v.map(Into::into);
+    }
+
+    /// The `w:zoom` child, if set.
+    pub fn zoom(&self) -> Option<&Zoom> {
+        self.zoom.as_ref()
+    }
+
+    /// Set the `w:zoom` child.
+    pub fn set_zoom(&mut self, v: Option<impl Into<Zoom>>) {
+        self.zoom = v.map(Into::into);
+    }
+
+    /// The `w:removePersonalInformation` child, if set.
+    pub fn remove_personal_information(&self) -> Option<bool> {
+        self.remove_personal_information.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:removePersonalInformation` child.
+    pub fn set_remove_personal_information(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.remove_personal_information = v.map(Into::into);
+    }
+
+    /// The `w:removeDateAndTime` child, if set.
+    pub fn remove_date_and_time(&self) -> Option<bool> {
+        self.remove_date_and_time.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:removeDateAndTime` child.
+    pub fn set_remove_date_and_time(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.remove_date_and_time = v.map(Into::into);
+    }
+
+    /// The `w:doNotDisplayPageBoundaries` child, if set.
+    pub fn do_not_display_page_boundaries(&self) -> Option<bool> {
+        self.do_not_display_page_boundaries.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotDisplayPageBoundaries` child.
+    pub fn set_do_not_display_page_boundaries(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_display_page_boundaries = v.map(Into::into);
+    }
+
+    /// The `w:displayBackgroundShape` child, if set.
+    pub fn display_background_shape(&self) -> Option<bool> {
+        self.display_background_shape.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:displayBackgroundShape` child.
+    pub fn set_display_background_shape(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.display_background_shape = v.map(Into::into);
+    }
+
+    /// The `w:printPostScriptOverText` child, if set.
+    pub fn print_post_script_over_text(&self) -> Option<bool> {
+        self.print_post_script_over_text.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:printPostScriptOverText` child.
+    pub fn set_print_post_script_over_text(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.print_post_script_over_text = v.map(Into::into);
+    }
+
+    /// The `w:printFractionalCharacterWidth` child, if set.
+    pub fn print_fractional_character_width(&self) -> Option<bool> {
+        self.print_fractional_character_width.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:printFractionalCharacterWidth` child.
+    pub fn set_print_fractional_character_width(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.print_fractional_character_width = v.map(Into::into);
+    }
+
+    /// The `w:printFormsData` child, if set.
+    pub fn print_forms_data(&self) -> Option<bool> {
+        self.print_forms_data.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:printFormsData` child.
+    pub fn set_print_forms_data(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.print_forms_data = v.map(Into::into);
+    }
+
+    /// The `w:embedTrueTypeFonts` child, if set.
+    pub fn embed_true_type_fonts(&self) -> Option<bool> {
+        self.embed_true_type_fonts.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:embedTrueTypeFonts` child.
+    pub fn set_embed_true_type_fonts(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.embed_true_type_fonts = v.map(Into::into);
+    }
+
+    /// The `w:embedSystemFonts` child, if set.
+    pub fn embed_system_fonts(&self) -> Option<bool> {
+        self.embed_system_fonts.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:embedSystemFonts` child.
+    pub fn set_embed_system_fonts(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.embed_system_fonts = v.map(Into::into);
+    }
+
+    /// The `w:saveSubsetFonts` child, if set.
+    pub fn save_subset_fonts(&self) -> Option<bool> {
+        self.save_subset_fonts.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:saveSubsetFonts` child.
+    pub fn set_save_subset_fonts(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.save_subset_fonts = v.map(Into::into);
+    }
+
+    /// The `w:saveFormsData` child, if set.
+    pub fn save_forms_data(&self) -> Option<bool> {
+        self.save_forms_data.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:saveFormsData` child.
+    pub fn set_save_forms_data(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.save_forms_data = v.map(Into::into);
+    }
+
+    /// The `w:mirrorMargins` child, if set.
+    pub fn mirror_margins(&self) -> Option<bool> {
+        self.mirror_margins.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:mirrorMargins` child.
+    pub fn set_mirror_margins(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.mirror_margins = v.map(Into::into);
+    }
+
+    /// The `w:alignBordersAndEdges` child, if set.
+    pub fn align_borders_and_edges(&self) -> Option<bool> {
+        self.align_borders_and_edges.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:alignBordersAndEdges` child.
+    pub fn set_align_borders_and_edges(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.align_borders_and_edges = v.map(Into::into);
+    }
+
+    /// The `w:bordersDoNotSurroundHeader` child, if set.
+    pub fn borders_do_not_surround_header(&self) -> Option<bool> {
+        self.borders_do_not_surround_header.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:bordersDoNotSurroundHeader` child.
+    pub fn set_borders_do_not_surround_header(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.borders_do_not_surround_header = v.map(Into::into);
+    }
+
+    /// The `w:bordersDoNotSurroundFooter` child, if set.
+    pub fn borders_do_not_surround_footer(&self) -> Option<bool> {
+        self.borders_do_not_surround_footer.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:bordersDoNotSurroundFooter` child.
+    pub fn set_borders_do_not_surround_footer(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.borders_do_not_surround_footer = v.map(Into::into);
+    }
+
+    /// The `w:gutterAtTop` child, if set.
+    pub fn gutter_at_top(&self) -> Option<bool> {
+        self.gutter_at_top.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:gutterAtTop` child.
+    pub fn set_gutter_at_top(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.gutter_at_top = v.map(Into::into);
+    }
+
+    /// The `w:hideSpellingErrors` child, if set.
+    pub fn hide_spelling_errors(&self) -> Option<bool> {
+        self.hide_spelling_errors.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:hideSpellingErrors` child.
+    pub fn set_hide_spelling_errors(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.hide_spelling_errors = v.map(Into::into);
+    }
+
+    /// The `w:hideGrammaticalErrors` child, if set.
+    pub fn hide_grammatical_errors(&self) -> Option<bool> {
+        self.hide_grammatical_errors.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:hideGrammaticalErrors` child.
+    pub fn set_hide_grammatical_errors(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.hide_grammatical_errors = v.map(Into::into);
+    }
+
+    /// The `w:activeWritingStyle*` children, in declaration order.
+    pub fn active_writing_style(&self) -> &[WritingStyle] {
+        &self.active_writing_style
+    }
+
+    /// The `w:activeWritingStyle*` children, as a mutable slice.
+    pub fn active_writing_style_mut(&mut self) -> &mut Vec<WritingStyle> {
+        &mut self.active_writing_style
+    }
+
+    /// Append a `w:activeWritingStyle` child.
+    pub fn push_active_writing_style(&mut self, v: WritingStyle) {
+        self.active_writing_style.push(v);
+    }
+
+    /// The `w:proofState` child, if set.
+    pub fn proof_state(&self) -> Option<&ProofState> {
+        self.proof_state.as_ref()
+    }
+
+    /// Set the `w:proofState` child.
+    pub fn set_proof_state(&mut self, v: Option<impl Into<ProofState>>) {
+        self.proof_state = v.map(Into::into);
+    }
+
+    /// The `w:formsDesign` child, if set.
+    pub fn forms_design(&self) -> Option<bool> {
+        self.forms_design.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:formsDesign` child.
+    pub fn set_forms_design(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.forms_design = v.map(Into::into);
+    }
+
+    /// The `w:attachedTemplate` child, if set.
+    pub fn attached_template(&self) -> Option<&ST_RelationshipId> {
+        self.attached_template.as_ref()
+    }
+
+    /// Set the `w:attachedTemplate` child.
+    pub fn set_attached_template(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.attached_template = v.map(Into::into);
+    }
+
+    /// The `w:linkStyles` child, if set.
+    pub fn link_styles(&self) -> Option<bool> {
+        self.link_styles.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:linkStyles` child.
+    pub fn set_link_styles(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.link_styles = v.map(Into::into);
+    }
+
+    /// The `w:stylePaneFormatFilter` child, if set.
+    pub fn style_pane_format_filter(&self) -> Option<&StylePaneFormatFilter> {
+        self.style_pane_format_filter.as_ref()
+    }
+
+    /// Set the `w:stylePaneFormatFilter` child.
+    pub fn set_style_pane_format_filter(&mut self, v: Option<impl Into<StylePaneFormatFilter>>) {
+        self.style_pane_format_filter = v.map(Into::into);
+    }
+
+    /// The `w:stylePaneSortMethod` child, if set.
+    pub fn style_pane_sort_method(&self) -> Option<&ST_StyleSort> {
+        self.style_pane_sort_method.as_ref()
+    }
+
+    /// Set the `w:stylePaneSortMethod` child.
+    pub fn set_style_pane_sort_method(&mut self, v: Option<impl Into<ST_StyleSort>>) {
+        self.style_pane_sort_method = v.map(Into::into);
+    }
+
+    /// The `w:documentType` child, if set.
+    pub fn document_type(&self) -> Option<&ST_String> {
+        self.document_type.as_ref()
+    }
+
+    /// Set the `w:documentType` child.
+    pub fn set_document_type(&mut self, v: Option<impl Into<ST_String>>) {
+        self.document_type = v.map(Into::into);
+    }
+
+    /// The `w:mailMerge` child, if set.
+    pub fn mail_merge(&self) -> Option<&MailMerge> {
+        self.mail_merge.as_ref()
+    }
+
+    /// Set the `w:mailMerge` child.
+    pub fn set_mail_merge(&mut self, v: Option<impl Into<MailMerge>>) {
+        self.mail_merge = v.map(Into::into);
+    }
+
+    /// The `w:revisionView` child, if set.
+    pub fn revision_view(&self) -> Option<&TrackChangesView> {
+        self.revision_view.as_ref()
+    }
+
+    /// Set the `w:revisionView` child.
+    pub fn set_revision_view(&mut self, v: Option<impl Into<TrackChangesView>>) {
+        self.revision_view = v.map(Into::into);
+    }
+
+    /// The `w:trackRevisions` child, if set.
+    pub fn track_revisions(&self) -> Option<bool> {
+        self.track_revisions.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:trackRevisions` child.
+    pub fn set_track_revisions(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.track_revisions = v.map(Into::into);
+    }
+
+    /// The `w:doNotTrackMoves` child, if set.
+    pub fn do_not_track_moves(&self) -> Option<bool> {
+        self.do_not_track_moves.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotTrackMoves` child.
+    pub fn set_do_not_track_moves(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_track_moves = v.map(Into::into);
+    }
+
+    /// The `w:doNotTrackFormatting` child, if set.
+    pub fn do_not_track_formatting(&self) -> Option<bool> {
+        self.do_not_track_formatting.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotTrackFormatting` child.
+    pub fn set_do_not_track_formatting(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_track_formatting = v.map(Into::into);
+    }
+
+    /// The `w:documentProtection` child, if set.
+    pub fn document_protection(&self) -> Option<&DocumentProtection> {
+        self.document_protection.as_ref()
+    }
+
+    /// Set the `w:documentProtection` child.
+    pub fn set_document_protection(&mut self, v: Option<impl Into<DocumentProtection>>) {
+        self.document_protection = v.map(Into::into);
+    }
+
+    /// The `w:autoFormatOverride` child, if set.
+    pub fn auto_format_override(&self) -> Option<bool> {
+        self.auto_format_override.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:autoFormatOverride` child.
+    pub fn set_auto_format_override(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.auto_format_override = v.map(Into::into);
+    }
+
+    /// The `w:styleLockTheme` child, if set.
+    pub fn style_lock_theme(&self) -> Option<bool> {
+        self.style_lock_theme.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:styleLockTheme` child.
+    pub fn set_style_lock_theme(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.style_lock_theme = v.map(Into::into);
+    }
+
+    /// The `w:styleLockQFSet` child, if set.
+    pub fn style_lock_qf_set(&self) -> Option<bool> {
+        self.style_lock_qf_set.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:styleLockQFSet` child.
+    pub fn set_style_lock_qf_set(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.style_lock_qf_set = v.map(Into::into);
+    }
+
+    /// The `w:defaultTabStop` child, if set.
+    pub fn default_tab_stop(&self) -> Option<&ST_TwipsMeasure> {
+        self.default_tab_stop.as_ref()
+    }
+
+    /// Set the `w:defaultTabStop` child.
+    pub fn set_default_tab_stop(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.default_tab_stop = v.map(Into::into);
+    }
+
+    /// The `w:autoHyphenation` child, if set.
+    pub fn auto_hyphenation(&self) -> Option<bool> {
+        self.auto_hyphenation.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:autoHyphenation` child.
+    pub fn set_auto_hyphenation(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.auto_hyphenation = v.map(Into::into);
+    }
+
+    /// The `w:consecutiveHyphenLimit` child, if set.
+    pub fn consecutive_hyphen_limit(&self) -> Option<&ST_DecimalNumber> {
+        self.consecutive_hyphen_limit.as_ref()
+    }
+
+    /// Set the `w:consecutiveHyphenLimit` child.
+    pub fn set_consecutive_hyphen_limit(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.consecutive_hyphen_limit = v.map(Into::into);
+    }
+
+    /// The `w:hyphenationZone` child, if set.
+    pub fn hyphenation_zone(&self) -> Option<&ST_TwipsMeasure> {
+        self.hyphenation_zone.as_ref()
+    }
+
+    /// Set the `w:hyphenationZone` child.
+    pub fn set_hyphenation_zone(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.hyphenation_zone = v.map(Into::into);
+    }
+
+    /// The `w:doNotHyphenateCaps` child, if set.
+    pub fn do_not_hyphenate_caps(&self) -> Option<bool> {
+        self.do_not_hyphenate_caps.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotHyphenateCaps` child.
+    pub fn set_do_not_hyphenate_caps(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_hyphenate_caps = v.map(Into::into);
+    }
+
+    /// The `w:showEnvelope` child, if set.
+    pub fn show_envelope(&self) -> Option<bool> {
+        self.show_envelope.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:showEnvelope` child.
+    pub fn set_show_envelope(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.show_envelope = v.map(Into::into);
+    }
+
+    /// The `w:summaryLength` child, if set.
+    pub fn summary_length(&self) -> Option<&ST_MeasurementOrPercent> {
+        self.summary_length.as_ref()
+    }
+
+    /// Set the `w:summaryLength` child.
+    pub fn set_summary_length(&mut self, v: Option<impl Into<ST_MeasurementOrPercent>>) {
+        self.summary_length = v.map(Into::into);
+    }
+
+    /// The `w:clickAndTypeStyle` child, if set.
+    pub fn click_and_type_style(&self) -> Option<&ST_String> {
+        self.click_and_type_style.as_ref()
+    }
+
+    /// Set the `w:clickAndTypeStyle` child.
+    pub fn set_click_and_type_style(&mut self, v: Option<impl Into<ST_String>>) {
+        self.click_and_type_style = v.map(Into::into);
+    }
+
+    /// The `w:defaultTableStyle` child, if set.
+    pub fn default_table_style(&self) -> Option<&ST_String> {
+        self.default_table_style.as_ref()
+    }
+
+    /// Set the `w:defaultTableStyle` child.
+    pub fn set_default_table_style(&mut self, v: Option<impl Into<ST_String>>) {
+        self.default_table_style = v.map(Into::into);
+    }
+
+    /// The `w:evenAndOddHeaders` child, if set.
+    pub fn even_and_odd_headers(&self) -> Option<bool> {
+        self.even_and_odd_headers.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:evenAndOddHeaders` child.
+    pub fn set_even_and_odd_headers(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.even_and_odd_headers = v.map(Into::into);
+    }
+
+    /// The `w:bookFoldRevPrinting` child, if set.
+    pub fn book_fold_rev_printing(&self) -> Option<bool> {
+        self.book_fold_rev_printing.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:bookFoldRevPrinting` child.
+    pub fn set_book_fold_rev_printing(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.book_fold_rev_printing = v.map(Into::into);
+    }
+
+    /// The `w:bookFoldPrinting` child, if set.
+    pub fn book_fold_printing(&self) -> Option<bool> {
+        self.book_fold_printing.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:bookFoldPrinting` child.
+    pub fn set_book_fold_printing(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.book_fold_printing = v.map(Into::into);
+    }
+
+    /// The `w:bookFoldPrintingSheets` child, if set.
+    pub fn book_fold_printing_sheets(&self) -> Option<&ST_DecimalNumber> {
+        self.book_fold_printing_sheets.as_ref()
+    }
+
+    /// Set the `w:bookFoldPrintingSheets` child.
+    pub fn set_book_fold_printing_sheets(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.book_fold_printing_sheets = v.map(Into::into);
+    }
+
+    /// The `w:drawingGridHorizontalSpacing` child, if set.
+    pub fn drawing_grid_horizontal_spacing(&self) -> Option<&ST_TwipsMeasure> {
+        self.drawing_grid_horizontal_spacing.as_ref()
+    }
+
+    /// Set the `w:drawingGridHorizontalSpacing` child.
+    pub fn set_drawing_grid_horizontal_spacing(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.drawing_grid_horizontal_spacing = v.map(Into::into);
+    }
+
+    /// The `w:drawingGridVerticalSpacing` child, if set.
+    pub fn drawing_grid_vertical_spacing(&self) -> Option<&ST_TwipsMeasure> {
+        self.drawing_grid_vertical_spacing.as_ref()
+    }
+
+    /// Set the `w:drawingGridVerticalSpacing` child.
+    pub fn set_drawing_grid_vertical_spacing(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.drawing_grid_vertical_spacing = v.map(Into::into);
+    }
+
+    /// The `w:displayHorizontalDrawingGridEvery` child, if set.
+    pub fn display_horizontal_drawing_grid_every(&self) -> Option<&ST_DecimalNumber> {
+        self.display_horizontal_drawing_grid_every.as_ref()
+    }
+
+    /// Set the `w:displayHorizontalDrawingGridEvery` child.
+    pub fn set_display_horizontal_drawing_grid_every(
+        &mut self,
+        v: Option<impl Into<ST_DecimalNumber>>,
+    ) {
+        self.display_horizontal_drawing_grid_every = v.map(Into::into);
+    }
+
+    /// The `w:displayVerticalDrawingGridEvery` child, if set.
+    pub fn display_vertical_drawing_grid_every(&self) -> Option<&ST_DecimalNumber> {
+        self.display_vertical_drawing_grid_every.as_ref()
+    }
+
+    /// Set the `w:displayVerticalDrawingGridEvery` child.
+    pub fn set_display_vertical_drawing_grid_every(
+        &mut self,
+        v: Option<impl Into<ST_DecimalNumber>>,
+    ) {
+        self.display_vertical_drawing_grid_every = v.map(Into::into);
+    }
+
+    /// The `w:doNotUseMarginsForDrawingGridOrigin` child, if set.
+    pub fn do_not_use_margins_for_drawing_grid_origin(&self) -> Option<bool> {
+        self.do_not_use_margins_for_drawing_grid_origin
+            .map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotUseMarginsForDrawingGridOrigin` child.
+    pub fn set_do_not_use_margins_for_drawing_grid_origin(
+        &mut self,
+        v: Option<impl Into<ST_OnOff>>,
+    ) {
+        self.do_not_use_margins_for_drawing_grid_origin = v.map(Into::into);
+    }
+
+    /// The `w:drawingGridHorizontalOrigin` child, if set.
+    pub fn drawing_grid_horizontal_origin(&self) -> Option<&ST_TwipsMeasure> {
+        self.drawing_grid_horizontal_origin.as_ref()
+    }
+
+    /// Set the `w:drawingGridHorizontalOrigin` child.
+    pub fn set_drawing_grid_horizontal_origin(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.drawing_grid_horizontal_origin = v.map(Into::into);
+    }
+
+    /// The `w:drawingGridVerticalOrigin` child, if set.
+    pub fn drawing_grid_vertical_origin(&self) -> Option<&ST_TwipsMeasure> {
+        self.drawing_grid_vertical_origin.as_ref()
+    }
+
+    /// Set the `w:drawingGridVerticalOrigin` child.
+    pub fn set_drawing_grid_vertical_origin(&mut self, v: Option<impl Into<ST_TwipsMeasure>>) {
+        self.drawing_grid_vertical_origin = v.map(Into::into);
+    }
+
+    /// The `w:doNotShadeFormData` child, if set.
+    pub fn do_not_shade_form_data(&self) -> Option<bool> {
+        self.do_not_shade_form_data.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotShadeFormData` child.
+    pub fn set_do_not_shade_form_data(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_shade_form_data = v.map(Into::into);
+    }
+
+    /// The `w:noPunctuationKerning` child, if set.
+    pub fn no_punctuation_kerning(&self) -> Option<bool> {
+        self.no_punctuation_kerning.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:noPunctuationKerning` child.
+    pub fn set_no_punctuation_kerning(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.no_punctuation_kerning = v.map(Into::into);
+    }
+
+    /// The `w:characterSpacingControl` child, if set.
+    pub fn character_spacing_control(&self) -> Option<&ST_CharacterSpacing> {
+        self.character_spacing_control.as_ref()
+    }
+
+    /// Set the `w:characterSpacingControl` child.
+    pub fn set_character_spacing_control(&mut self, v: Option<impl Into<ST_CharacterSpacing>>) {
+        self.character_spacing_control = v.map(Into::into);
+    }
+
+    /// The `w:printTwoOnOne` child, if set.
+    pub fn print_two_on_one(&self) -> Option<bool> {
+        self.print_two_on_one.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:printTwoOnOne` child.
+    pub fn set_print_two_on_one(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.print_two_on_one = v.map(Into::into);
+    }
+
+    /// The `w:strictFirstAndLastChars` child, if set.
+    pub fn strict_first_and_last_chars(&self) -> Option<bool> {
+        self.strict_first_and_last_chars.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:strictFirstAndLastChars` child.
+    pub fn set_strict_first_and_last_chars(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.strict_first_and_last_chars = v.map(Into::into);
+    }
+
+    /// The `w:noLineBreaksAfter` child, if set.
+    pub fn no_line_breaks_after(&self) -> Option<&Kinsoku> {
+        self.no_line_breaks_after.as_ref()
+    }
+
+    /// Set the `w:noLineBreaksAfter` child.
+    pub fn set_no_line_breaks_after(&mut self, v: Option<impl Into<Kinsoku>>) {
+        self.no_line_breaks_after = v.map(Into::into);
+    }
+
+    /// The `w:noLineBreaksBefore` child, if set.
+    pub fn no_line_breaks_before(&self) -> Option<&Kinsoku> {
+        self.no_line_breaks_before.as_ref()
+    }
+
+    /// Set the `w:noLineBreaksBefore` child.
+    pub fn set_no_line_breaks_before(&mut self, v: Option<impl Into<Kinsoku>>) {
+        self.no_line_breaks_before = v.map(Into::into);
+    }
+
+    /// The `w:savePreviewPicture` child, if set.
+    pub fn save_preview_picture(&self) -> Option<bool> {
+        self.save_preview_picture.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:savePreviewPicture` child.
+    pub fn set_save_preview_picture(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.save_preview_picture = v.map(Into::into);
+    }
+
+    /// The `w:doNotValidateAgainstSchema` child, if set.
+    pub fn do_not_validate_against_schema(&self) -> Option<bool> {
+        self.do_not_validate_against_schema.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotValidateAgainstSchema` child.
+    pub fn set_do_not_validate_against_schema(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_validate_against_schema = v.map(Into::into);
+    }
+
+    /// The `w:saveInvalidXml` child, if set.
+    pub fn save_invalid_xml(&self) -> Option<bool> {
+        self.save_invalid_xml.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:saveInvalidXml` child.
+    pub fn set_save_invalid_xml(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.save_invalid_xml = v.map(Into::into);
+    }
+
+    /// The `w:ignoreMixedContent` child, if set.
+    pub fn ignore_mixed_content(&self) -> Option<bool> {
+        self.ignore_mixed_content.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:ignoreMixedContent` child.
+    pub fn set_ignore_mixed_content(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.ignore_mixed_content = v.map(Into::into);
+    }
+
+    /// The `w:alwaysShowPlaceholderText` child, if set.
+    pub fn always_show_placeholder_text(&self) -> Option<bool> {
+        self.always_show_placeholder_text.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:alwaysShowPlaceholderText` child.
+    pub fn set_always_show_placeholder_text(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.always_show_placeholder_text = v.map(Into::into);
+    }
+
+    /// The `w:doNotDemarcateInvalidXml` child, if set.
+    pub fn do_not_demarcate_invalid_xml(&self) -> Option<bool> {
+        self.do_not_demarcate_invalid_xml.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotDemarcateInvalidXml` child.
+    pub fn set_do_not_demarcate_invalid_xml(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_demarcate_invalid_xml = v.map(Into::into);
+    }
+
+    /// The `w:saveXmlDataOnly` child, if set.
+    pub fn save_xml_data_only(&self) -> Option<bool> {
+        self.save_xml_data_only.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:saveXmlDataOnly` child.
+    pub fn set_save_xml_data_only(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.save_xml_data_only = v.map(Into::into);
+    }
+
+    /// The `w:useXSLTWhenSaving` child, if set.
+    pub fn use_xslt_when_saving(&self) -> Option<bool> {
+        self.use_xslt_when_saving.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:useXSLTWhenSaving` child.
+    pub fn set_use_xslt_when_saving(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.use_xslt_when_saving = v.map(Into::into);
+    }
+
+    /// The `w:saveThroughXslt` child, if set.
+    pub fn save_through_xslt(&self) -> Option<&SaveThroughXslt> {
+        self.save_through_xslt.as_ref()
+    }
+
+    /// Set the `w:saveThroughXslt` child.
+    pub fn set_save_through_xslt(&mut self, v: Option<impl Into<SaveThroughXslt>>) {
+        self.save_through_xslt = v.map(Into::into);
+    }
+
+    /// The `w:showXMLTags` child, if set.
+    pub fn show_xml_tags(&self) -> Option<bool> {
+        self.show_xml_tags.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:showXMLTags` child.
+    pub fn set_show_xml_tags(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.show_xml_tags = v.map(Into::into);
+    }
+
+    /// The `w:alwaysMergeEmptyNamespace` child, if set.
+    pub fn always_merge_empty_namespace(&self) -> Option<bool> {
+        self.always_merge_empty_namespace.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:alwaysMergeEmptyNamespace` child.
+    pub fn set_always_merge_empty_namespace(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.always_merge_empty_namespace = v.map(Into::into);
+    }
+
+    /// The `w:updateFields` child, if set.
+    pub fn update_fields(&self) -> Option<bool> {
+        self.update_fields.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:updateFields` child.
+    pub fn set_update_fields(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.update_fields = v.map(Into::into);
+    }
+
+    /// The `w:footnotePr` child, if set.
+    pub fn footnote_pr(&self) -> Option<&FtnEdnDocProps> {
+        self.footnote_pr.as_ref()
+    }
+
+    /// Set the `w:footnotePr` child.
+    pub fn set_footnote_pr(&mut self, v: Option<impl Into<FtnEdnDocProps>>) {
+        self.footnote_pr = v.map(Into::into);
+    }
+
+    /// The `w:endnotePr` child, if set.
+    pub fn endnote_pr(&self) -> Option<&FtnEdnDocProps> {
+        self.endnote_pr.as_ref()
+    }
+
+    /// Set the `w:endnotePr` child.
+    pub fn set_endnote_pr(&mut self, v: Option<impl Into<FtnEdnDocProps>>) {
+        self.endnote_pr = v.map(Into::into);
+    }
+
+    /// The `w:compat` child, if set.
+    pub fn compat(&self) -> Option<&Compat> {
+        self.compat.as_ref()
+    }
+
+    /// Set the `w:compat` child.
+    pub fn set_compat(&mut self, v: Option<impl Into<Compat>>) {
+        self.compat = v.map(Into::into);
+    }
+
+    /// The `w:docVar` children of the `w:docVars` wrapper, in declaration order.
+    pub fn doc_vars(&self) -> &[DocVar] {
+        &self.doc_vars
+    }
+
+    /// The `w:docVar` children of the `w:docVars` wrapper, as a mutable slice.
+    pub fn doc_vars_mut(&mut self) -> &mut Vec<DocVar> {
+        &mut self.doc_vars
+    }
+
+    /// Append a `w:docVar` child.
+    pub fn push_doc_vars(&mut self, v: DocVar) {
+        self.doc_vars.push(v);
+    }
+
+    /// The `w:rsids` child, if set.
+    pub fn rsids(&self) -> Option<&DocRsids> {
+        self.rsids.as_ref()
+    }
+
+    /// Set the `w:rsids` child.
+    pub fn set_rsids(&mut self, v: Option<impl Into<DocRsids>>) {
+        self.rsids = v.map(Into::into);
+    }
+
+    /// The `w:attachedSchema*` children, in declaration order.
+    pub fn attached_schema(&self) -> &[ST_String] {
+        &self.attached_schema
+    }
+
+    /// The `w:attachedSchema*` children, as a mutable slice.
+    pub fn attached_schema_mut(&mut self) -> &mut Vec<ST_String> {
+        &mut self.attached_schema
+    }
+
+    /// Append a `w:attachedSchema` child.
+    pub fn push_attached_schema(&mut self, v: ST_String) {
+        self.attached_schema.push(v);
+    }
+
+    /// The `w:themeFontLang` child, if set.
+    pub fn theme_font_lang(&self) -> Option<&ThemeFontLang> {
+        self.theme_font_lang.as_ref()
+    }
+
+    /// Set the `w:themeFontLang` child.
+    pub fn set_theme_font_lang(&mut self, v: Option<impl Into<ThemeFontLang>>) {
+        self.theme_font_lang = v.map(Into::into);
+    }
+
+    /// The `w:clrSchemeMapping` child, if set.
+    pub fn clr_scheme_mapping(&self) -> Option<&ColorSchemeMapping> {
+        self.clr_scheme_mapping.as_ref()
+    }
+
+    /// Set the `w:clrSchemeMapping` child.
+    pub fn set_clr_scheme_mapping(&mut self, v: Option<impl Into<ColorSchemeMapping>>) {
+        self.clr_scheme_mapping = v.map(Into::into);
+    }
+
+    /// The `w:doNotIncludeSubdocsInStats` child, if set.
+    pub fn do_not_include_subdocs_in_stats(&self) -> Option<bool> {
+        self.do_not_include_subdocs_in_stats.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotIncludeSubdocsInStats` child.
+    pub fn set_do_not_include_subdocs_in_stats(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_include_subdocs_in_stats = v.map(Into::into);
+    }
+
+    /// The `w:doNotAutoCompressPictures` child, if set.
+    pub fn do_not_auto_compress_pictures(&self) -> Option<bool> {
+        self.do_not_auto_compress_pictures.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotAutoCompressPictures` child.
+    pub fn set_do_not_auto_compress_pictures(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_auto_compress_pictures = v.map(Into::into);
+    }
+
+    /// The `w:forceUpgrade` element, if present.
+    pub fn force_upgrade(&self) -> Option<bool> {
+        self.force_upgrade
+    }
+
+    /// Set the `w:forceUpgrade` element (present emits an empty element).
+    pub fn set_force_upgrade(&mut self, v: Option<bool>) {
+        self.force_upgrade = v;
+    }
+
+    /// The `w:caption` children of the `w:captions` wrapper, in declaration order.
+    pub fn captions(&self) -> &[Caption] {
+        &self.captions
+    }
+
+    /// The `w:caption` children of the `w:captions` wrapper, as a mutable slice.
+    pub fn captions_mut(&mut self) -> &mut Vec<Caption> {
+        &mut self.captions
+    }
+
+    /// Append a `w:caption` child.
+    pub fn push_captions(&mut self, v: Caption) {
+        self.captions.push(v);
+    }
+
+    /// The `w:readModeInkLockDown` child, if set.
+    pub fn read_mode_ink_lock_down(&self) -> Option<&ReadingModeInkLockDown> {
+        self.read_mode_ink_lock_down.as_ref()
+    }
+
+    /// Set the `w:readModeInkLockDown` child.
+    pub fn set_read_mode_ink_lock_down(&mut self, v: Option<impl Into<ReadingModeInkLockDown>>) {
+        self.read_mode_ink_lock_down = v.map(Into::into);
+    }
+
+    /// The `w:smartTagType*` children, in declaration order.
+    pub fn smart_tag_type(&self) -> &[SmartTagType] {
+        &self.smart_tag_type
+    }
+
+    /// The `w:smartTagType*` children, as a mutable slice.
+    pub fn smart_tag_type_mut(&mut self) -> &mut Vec<SmartTagType> {
+        &mut self.smart_tag_type
+    }
+
+    /// Append a `w:smartTagType` child.
+    pub fn push_smart_tag_type(&mut self, v: SmartTagType) {
+        self.smart_tag_type.push(v);
+    }
+
+    /// The `w:doNotEmbedSmartTags` child, if set.
+    pub fn do_not_embed_smart_tags(&self) -> Option<bool> {
+        self.do_not_embed_smart_tags.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:doNotEmbedSmartTags` child.
+    pub fn set_do_not_embed_smart_tags(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.do_not_embed_smart_tags = v.map(Into::into);
+    }
+
+    /// The `w:decimalSymbol` child, if set.
+    pub fn decimal_symbol(&self) -> Option<&ST_String> {
+        self.decimal_symbol.as_ref()
+    }
+
+    /// Set the `w:decimalSymbol` child.
+    pub fn set_decimal_symbol(&mut self, v: Option<impl Into<ST_String>>) {
+        self.decimal_symbol = v.map(Into::into);
+    }
+
+    /// The `w:listSeparator` child, if set.
+    pub fn list_separator(&self) -> Option<&ST_String> {
+        self.list_separator.as_ref()
+    }
+
+    /// Set the `w:listSeparator` child.
+    pub fn set_list_separator(&mut self, v: Option<impl Into<ST_String>>) {
+        self.list_separator = v.map(Into::into);
+    }
+}
+
+// END generated wml settings section
 
 /// A WordprocessingML main document (`w:document` element).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8134,6 +23440,7 @@ impl Paragraph {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
         let mut properties = None;
         let mut runs = Vec::new();
+        let mut tracked_changes = Vec::new();
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -8161,6 +23468,11 @@ impl Paragraph {
                     runs.push(Run::build(&child, expected_ns)?);
                     cursor = next;
                 }
+                "ins" | "del" | "moveFrom" | "moveTo" => {
+                    let next = child.next_element_sibling();
+                    tracked_changes.push(TrackedChange::build(&child, expected_ns)?);
+                    cursor = next;
+                }
                 other => {
                     return Err(unsupported(format!(
                         "run-level content <{other}> inside w:p is not supported (yet)"
@@ -8168,7 +23480,11 @@ impl Paragraph {
                 }
             }
         }
-        Ok(Self { properties, runs })
+        Ok(Self {
+            properties,
+            runs,
+            tracked_changes,
+        })
     }
 
     fn append(
@@ -8187,6 +23503,9 @@ impl Paragraph {
             let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
             Run::append(r, &mut r_el, doc, ns);
             el.append_child(r_el).expect("append w:r");
+        }
+        for tc in &p.tracked_changes {
+            tracked_change_append(tc.qname, tc, el, doc, ns);
         }
     }
 }
@@ -8365,6 +23684,19 @@ impl Run {
                     let next = child.next_element_sibling();
                     let d = drawingml::Drawing::build(&child, expected_ns)?;
                     content.push(RunContent::Drawing(d));
+                    cursor = next;
+                }
+                "ins" | "del" | "moveFrom" | "moveTo" => {
+                    let next = child.next_element_sibling();
+                    let tc = TrackedChange::build(&child, expected_ns)?;
+                    let variant = match local.as_ref() {
+                        "ins" => RunContent::Ins(tc),
+                        "del" => RunContent::Del(tc),
+                        "moveFrom" => RunContent::MoveFrom(tc),
+                        "moveTo" => RunContent::MoveTo(tc),
+                        _ => unreachable!("matched above"),
+                    };
+                    content.push(variant);
                     cursor = next;
                 }
                 other => {
@@ -8560,6 +23892,18 @@ impl Run {
                     d.append(&mut e, doc, ns);
                     el.append_child(e).expect("append w:drawing");
                 }
+                RunContent::Ins(tc) => {
+                    tracked_change_append("w:ins", tc, el, doc, ns);
+                }
+                RunContent::Del(tc) => {
+                    tracked_change_append("w:del", tc, el, doc, ns);
+                }
+                RunContent::MoveFrom(tc) => {
+                    tracked_change_append("w:moveFrom", tc, el, doc, ns);
+                }
+                RunContent::MoveTo(tc) => {
+                    tracked_change_append("w:moveTo", tc, el, doc, ns);
+                }
             }
         }
     }
@@ -8606,6 +23950,7 @@ impl RunProperties {
         let mut east_asian_layout = None;
         let mut spec_vanish = None;
         let mut o_math = None;
+        let mut rpr_change = None;
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
@@ -8775,6 +24120,10 @@ impl RunProperties {
                     o_math = Some(w_val_onoff(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
+                "rPrChange" => {
+                    rpr_change = Some(TrackedChange::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
                 other => {
                     return Err(unsupported(format!(
                         "run property <{other}> is not supported (yet)"
@@ -8822,6 +24171,7 @@ impl RunProperties {
             east_asian_layout,
             spec_vanish,
             o_math,
+            rpr_change,
         })
     }
 
@@ -9024,6 +24374,9 @@ impl RunProperties {
         }
         if let Some(om) = &p.o_math {
             append_onoff_el(doc, "w:oMath", om, el, ns);
+        }
+        if let Some(v) = &p.rpr_change {
+            tracked_change_append("w:rPrChange", v, el, doc, ns);
         }
     }
 }
@@ -9384,6 +24737,136 @@ fn set_optional_onoff(el: &mut XmlElement, ns: &str, name: &str, value: Option<S
     if let Some(flag) = value {
         el.set_attribute(name, Some(ns), Some(flag.format()))
             .expect("attr");
+    }
+}
+
+/// Parse the run-level content children of an element (the
+/// `w_EG_ContentRunContent` / `w_EG_RunLevelElts` group) into a list of
+/// [`RunContent`]. Used by the run-level tracked-change elements (`w:ins`,
+/// `w:del`, `w:moveFrom`, `w:moveTo`).
+fn build_run_content_list(
+    el: &XmlElement,
+    expected_ns: &str,
+) -> Result<Vec<RunContent>, OOXMLPartError> {
+    let mut content = Vec::new();
+    let mut cursor = el.first_element_child();
+    while let Some(child) = cursor {
+        let local = child.local_name();
+        if child.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "within tracked change: <{}> is in {:?} but the document namespace is {expected_ns}",
+                local.as_ref(),
+                child.namespace_name().as_deref()
+            )));
+        }
+        match local.as_ref() {
+            "r" => {
+                let next = child.next_element_sibling();
+                let run = Run::build(&child, expected_ns)?;
+                for item in run.content {
+                    content.push(item);
+                }
+                cursor = next;
+            }
+            other => {
+                return Err(unsupported(format!(
+                    "tracked-change content <{other}> is not supported (yet)"
+                )));
+            }
+        }
+    }
+    Ok(content)
+}
+
+/// Append a list of [`RunContent`] items onto an element, wrapping them in a
+/// single `w:r` run element as required by the schema.
+fn append_run_content_list(
+    content: &[RunContent],
+    el: &mut XmlElement,
+    doc: &anyxml::tree::Document,
+    ns: &str,
+) {
+    if content.is_empty() {
+        return;
+    }
+    let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
+    for item in content {
+        match item {
+            RunContent::Text(t) => {
+                run_content_text_append("w:t", t, &mut r_el, doc, ns);
+            }
+            RunContent::Cr => {
+                emit_empty_run_element("w:cr", &mut r_el, doc, ns);
+            }
+            RunContent::DelText(t) => {
+                run_content_text_append("w:delText", t, &mut r_el, doc, ns);
+            }
+            RunContent::Br(lb) => {
+                let mut br = doc.create_element("w:br", Some(ns.into())).expect("w:br");
+                if let Some(t_type) = lb.t_type() {
+                    br.set_attribute("w:type", Some(ns), Some(t_type.as_str()))
+                        .expect("w:type");
+                }
+                if let Some(clear) = lb.clear() {
+                    br.set_attribute("w:clear", Some(ns), Some(clear.as_str()))
+                        .expect("w:clear");
+                }
+                r_el.append_child(br).expect("append w:br");
+            }
+            RunContent::Tab => {
+                emit_empty_run_element("w:tab", &mut r_el, doc, ns);
+            }
+            RunContent::NoBreakHyphen => {
+                emit_empty_run_element("w:noBreakHyphen", &mut r_el, doc, ns);
+            }
+            RunContent::SoftHyphen => {
+                emit_empty_run_element("w:softHyphen", &mut r_el, doc, ns);
+            }
+            RunContent::InstrText(t) => {
+                run_content_text_append("w:instrText", t, &mut r_el, doc, ns);
+            }
+            RunContent::DelInstrText(t) => {
+                run_content_text_append("w:delInstrText", t, &mut r_el, doc, ns);
+            }
+            RunContent::AnnotationRef => {
+                emit_empty_run_element("w:annotationRef", &mut r_el, doc, ns);
+            }
+            RunContent::LastRenderedPageBreak => {
+                emit_empty_run_element("w:lastRenderedPageBreak", &mut r_el, doc, ns);
+            }
+            other => {
+                // The remaining run-content kinds are not expected inside a
+                // tracked change in the current model; emit nothing rather than
+                // panicking, mirroring the lenient approach used elsewhere.
+                let _ = other;
+            }
+        }
+    }
+    el.append_child(r_el).expect("append w:r");
+}
+
+/// Append a run-level tracked-change element (`w:ins`, `w:del`,
+/// `w:moveFrom`, or `w:moveTo`) with its markup attributes and content.
+fn tracked_change_append(
+    qname: &str,
+    tc: &TrackedChange,
+    el: &mut XmlElement,
+    doc: &anyxml::tree::Document,
+    ns: &str,
+) {
+    let mut e = doc.create_element(qname, Some(ns.into())).expect("tracked change");
+    tc.append(&mut e, doc, ns);
+    el.append_child(e).expect("append tracked change");
+}
+
+/// Map a tracked-change element's local name to its qualified name.
+fn tracked_change_qname(local: &str) -> &'static str {
+    match local {
+        "ins" => "w:ins",
+        "del" => "w:del",
+        "moveFrom" => "w:moveFrom",
+        "moveTo" => "w:moveTo",
+        _ => "w:ins",
     }
 }
 
@@ -11041,6 +26524,31 @@ mod tests {
     }
 
     #[test]
+    fn section_text_direction_flags_round_trip_strict() {
+        let mut props = SectionProperties::new();
+        props.set_text_direction(Some(ST_TextDirection::TopBottomVertical));
+        props.set_bidi(Some(ST_OnOff::from(true)));
+        props.set_rtl_gutter(Some(ST_OnOff::from(false)));
+        props.set_printer_settings(Some(ST_RelationshipId::new("rId1")));
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        doc.body_mut().push_paragraph(Paragraph::text("hello"));
+        doc.body_mut().set_section(Some(props));
+        let xml = doc.to_xml();
+        assert!(xml.contains("tbV"), "{xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("section flags round-trip (strict)")
+        });
+        let s = doc2.body().section().expect("section");
+        assert_eq!(s.text_direction(), Some(ST_TextDirection::TopBottomVertical));
+        assert_eq!(s.bidi(), Some(ST_OnOff::from(true)));
+        assert_eq!(s.rtl_gutter(), Some(ST_OnOff::from(false)));
+        assert_eq!(s.printer_settings().map(|v| v.format()), Some("rId1"));
+    }
+
+    #[test]
     fn section_properties_round_trip_transitional() {
         // Verify conformance is preserved through serialising to a different
         // namespace (transitional vs strict).
@@ -11824,5 +27332,956 @@ mod tests {
                 "missing w:lid should be rejected"
             );
         });
+    }
+
+    #[test]
+    fn styles_round_trip_strict() {
+        use crate::ooxml::{ST_DecimalNumber, ST_String, ST_StyleType};
+
+        let mut styles = Styles::new();
+
+        // Document defaults: a run-properties default with bold.
+        let mut r_pr = RunProperties::new();
+        r_pr.set_bold(Some(true));
+        let mut dd = DocDefaults::new();
+        dd.set_r_pr_default(Some(r_pr));
+        styles.set_doc_defaults(Some(dd));
+
+        // Latent styles with one exception.
+        let mut ls = LatentStyles::new();
+        ls.set_count(Some(ST_DecimalNumber::parse("1").unwrap()));
+        ls.set_def_q_format(Some(true));
+        let mut e = LsdException::new();
+        e.set_name(Some(ST_String::new("heading 1")));
+        e.set_q_format(Some(true));
+        ls.push_lsd_exception(e);
+        styles.set_latent_styles(Some(ls));
+
+        // A paragraph style with name, basedOn, next, link, uiPriority, rsid,
+        // and pPr/rPr.
+        let mut s = Style::with_identity(ST_StyleType::Paragraph, "MyStyle");
+        s.set_name(Some(ST_String::new("My Style")));
+        s.set_based_on(Some(ST_String::new("Normal")));
+        s.set_next(Some(ST_String::new("NextStyle")));
+        s.set_link(Some(ST_String::new("MyCharStyle")));
+        s.set_ui_priority(Some(ST_DecimalNumber::parse("7").unwrap()));
+        s.set_default(Some(true));
+        s.set_custom_style(Some(false));
+        s.set_q_format(Some(true));
+        {
+            let mut p_pr = ParagraphProperties::new();
+            p_pr.set_p_style(Some(ST_String::new("Normal")));
+            s.set_p_pr(Some(p_pr));
+        }
+        {
+            let mut r_pr = RunProperties::new();
+            r_pr.set_bold(Some(true));
+            s.set_r_pr(Some(r_pr));
+        }
+        styles.push_style(s);
+
+        // A table style with a conditional tblStylePr override.
+        let mut ts = Style::with_identity(ST_StyleType::Table, "MyTable");
+        ts.set_name(Some(ST_String::new("My Table")));
+        let mut tsp = TableStyleProperties::new();
+        tsp.set_t_type(Some(ST_TblStyleOverrideType::FirstRow));
+        let mut r_pr = RunProperties::new();
+        r_pr.set_bold(Some(true));
+        tsp.set_r_pr(Some(r_pr));
+        ts.push_tbl_style_pr(tsp);
+        styles.push_style(ts);
+
+        let xml = styles.to_xml();
+        assert!(xml.contains("w:docDefaults"), "{xml}");
+        assert!(xml.contains("w:latentStyles"), "{xml}");
+        assert!(xml.contains("w:lsdException"), "{xml}");
+        assert!(xml.contains("w:styleId=\"MyStyle\""), "{xml}");
+        assert!(xml.contains("w:styleId=\"MyTable\""), "{xml}");
+        assert!(xml.contains("w:tblStylePr"), "{xml}");
+
+        let xml2 = xml.clone();
+        let styles2 = super::super::with_large_stack(move || {
+            Styles::from_xml(&xml2, ConformanceClass::Strict).expect("styles round-trip")
+        });
+        assert_eq!(styles2.styles().len(), 2);
+        let my = styles2.style_by_id("MyStyle").expect("MyStyle");
+        assert_eq!(my.t_type(), Some(ST_StyleType::Paragraph));
+        assert_eq!(my.style_id(), Some("MyStyle"));
+        assert_eq!(my.name().map(|s| s.format()), Some("My Style"));
+        assert_eq!(my.based_on().map(|s| s.format()), Some("Normal"));
+        assert_eq!(my.next().map(|s| s.format()), Some("NextStyle"));
+        assert_eq!(my.link().map(|s| s.format()), Some("MyCharStyle"));
+        assert_eq!(
+            my.ui_priority().map(|v| v.as_i64()),
+            Some(ST_DecimalNumber::parse("7").unwrap().as_i64())
+        );
+        assert_eq!(my.default(), Some(true));
+        assert_eq!(my.custom_style(), Some(false));
+        assert!(my.p_pr().is_some());
+        assert!(my.r_pr().is_some());
+        let tbl = styles2.style_by_id("MyTable").expect("MyTable");
+        assert_eq!(tbl.t_type(), Some(ST_StyleType::Table));
+        assert_eq!(tbl.tbl_style_pr.len(), 1);
+        assert_eq!(
+            tbl.tbl_style_pr[0].t_type(),
+            Some(ST_TblStyleOverrideType::FirstRow)
+        );
+        let dd = styles2.doc_defaults().expect("docDefaults");
+        assert!(dd.r_pr_default().is_some());
+        let ls = styles2.latent_styles().expect("latentStyles");
+        assert_eq!(ls.lsd_exceptions().len(), 1);
+        assert_eq!(
+            ls.lsd_exceptions()[0].name().map(|s| s.format()),
+            Some("heading 1")
+        );
+    }
+
+    #[test]
+    fn styles_round_trip_transitional() {
+        use crate::ooxml::{ST_String, ST_StyleType};
+
+        let mut styles = Styles::with_conformance(ConformanceClass::Transitional);
+        let mut s = Style::with_identity(ST_StyleType::Character, "Emphasis");
+        s.set_name(Some(ST_String::new("Emphasis")));
+        styles.push_style(s);
+
+        let xml = styles.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional styles xml should use the 2006 namespace, got: {xml}"
+        );
+        let xml2 = xml.clone();
+        let styles2 = super::super::with_large_stack(move || {
+            Styles::from_xml(&xml2, ConformanceClass::Transitional).expect("transitional styles")
+        });
+        assert_eq!(styles2.styles().len(), 1);
+        assert_eq!(styles2.styles()[0].style_id(), Some("Emphasis"));
+    }
+
+    #[test]
+    fn styles_empty_round_trips() {
+        let styles = Styles::new();
+        let xml = styles.to_xml();
+        let xml2 = xml.clone();
+        let styles2 = super::super::with_large_stack(move || {
+            Styles::from_xml(&xml2, ConformanceClass::Strict).expect("empty styles round-trip")
+        });
+        assert_eq!(styles2.styles().len(), 0);
+        assert!(styles2.doc_defaults().is_none());
+        assert!(styles2.latent_styles().is_none());
+    }
+
+    #[test]
+    fn styles_strict_rejects_transitional_namespace() {
+        use crate::ooxml::{ST_String, ST_StyleType};
+
+        let mut transitional = Styles::with_conformance(ConformanceClass::Transitional);
+        let mut s = Style::with_identity(ST_StyleType::Paragraph, "X");
+        s.set_name(Some(ST_String::new("X")));
+        transitional.push_style(s);
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Styles::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional styles must not validate as strict");
+    }
+
+    #[test]
+    fn numbering_round_trip_strict() {
+        use crate::ooxml::{
+            ST_DecimalNumber, ST_LevelSuffix, ST_MultiLevelType, ST_NumberFormat, ST_String,
+        };
+
+        // A picture-bullet definition (strict: w:drawing child only).
+        let mut npb = NumPicBullet::with_id(ST_DecimalNumber::parse("1").unwrap());
+        {
+            let graphic = crate::ooxml::drawingml::Graphic::new(
+                "http://purl.oclc.org/ooxml/drawingml/picture",
+                test_picture_fragment(50, 50),
+            );
+            let doc_pr = crate::ooxml::drawingml::NonVisualDrawingProps::new(1, "bullet");
+            let inline = crate::ooxml::drawingml::Inline::new(50, 50, doc_pr, graphic);
+            let drawing = crate::ooxml::drawingml::Drawing::with_shape(
+                crate::ooxml::drawingml::DrawingShape::Inline(inline),
+            );
+            npb.set_drawing(Some(drawing));
+        }
+
+        // An abstract numbering definition with two levels.
+        let mut an = AbstractNum::with_id(ST_DecimalNumber::parse("7").unwrap());
+        an.set_nsid(Some(ST_LongHexNumber::parse("00A30B4E").unwrap()));
+        an.set_multi_level_type(Some(ST_MultiLevelType::MultiLevel));
+        an.set_name(Some(ST_String::new("My Numbering")));
+        {
+            let mut lvl = Lvl::with_ilvl(ST_DecimalNumber::parse("0").unwrap());
+            lvl.set_start(Some(ST_DecimalNumber::parse("1").unwrap()));
+            lvl.set_num_fmt(Some(NumFmt::with_val(ST_NumberFormat::UPPER_ROMAN)));
+            lvl.set_lvl_text(Some(LevelText::with_val(ST_String::new("%1."))));
+            lvl.set_suff(Some(ST_LevelSuffix::Tab));
+            an.push_lvl(lvl);
+            let mut lvl = Lvl::with_ilvl(ST_DecimalNumber::parse("1").unwrap());
+            lvl.set_start(Some(ST_DecimalNumber::parse("1").unwrap()));
+            lvl.set_num_fmt(Some(NumFmt::with_val(ST_NumberFormat::LOWER_LETTER)));
+            lvl.set_lvl_text(Some(LevelText::with_val(ST_String::new("(%1)"))));
+            an.push_lvl(lvl);
+        }
+
+        // A concrete numbering definition referencing the abstract numbering,
+        // with one level override.
+        let mut n = Num::with_id(ST_DecimalNumber::parse("1").unwrap());
+        n.set_abstract_num_id(Some(ST_DecimalNumber::parse("7").unwrap()));
+        {
+            let mut nl = NumLvl::with_ilvl(ST_DecimalNumber::parse("0").unwrap());
+            nl.set_start_override(Some(ST_DecimalNumber::parse("5").unwrap()));
+            n.push_lvl_override(nl);
+        }
+
+        let mut numbering = Numbering::new();
+        numbering.set_num_id_mac_at_cleanup(Some(ST_DecimalNumber::parse("100").unwrap()));
+        numbering.push_num_pic_bullet(npb);
+        numbering.push_abstract_num(an);
+        numbering.push_num(n);
+
+        let xml = numbering.to_xml();
+        assert!(xml.contains("w:numPicBullet"), "{xml}");
+        assert!(xml.contains(r#"w:numPicBulletId="1""#), "{xml}");
+        assert!(xml.contains("w:abstractNum"), "{xml}");
+        assert!(xml.contains(r#"w:abstractNumId="7""#), "{xml}");
+        assert!(xml.contains("w:lvl"), "{xml}");
+        assert!(xml.contains(r#"w:ilvl="0""#), "{xml}");
+        assert!(xml.contains(r#"w:ilvl="1""#), "{xml}");
+        assert!(xml.contains("w:numFmt"), "{xml}");
+        assert!(xml.contains(r#"w:val="upperRoman""#), "{xml}");
+        assert!(xml.contains("w:lvlText"), "{xml}");
+        assert!(xml.contains(r#"w:val="(%1)""#), "{xml}");
+        assert!(xml.contains("w:num"), "{xml}");
+        assert!(xml.contains(r#"w:numId="1""#), "{xml}");
+        assert!(xml.contains("w:lvlOverride"), "{xml}");
+        assert!(xml.contains("w:startOverride"), "{xml}");
+        assert!(xml.contains("w:numIdMacAtCleanup"), "{xml}");
+
+        let xml2 = xml.clone();
+        let numbering2 = super::super::with_large_stack(move || {
+            Numbering::from_xml(&xml2, ConformanceClass::Strict).expect("numbering round-trip")
+        });
+        assert_eq!(numbering2.num_pic_bullets().len(), 1);
+        assert_eq!(
+            numbering2.num_pic_bullets()[0]
+                .num_pic_bullet_id()
+                .map(|v| v.as_i64()),
+            Some(1)
+        );
+        assert!(numbering2.num_pic_bullets()[0].drawing().is_some());
+        assert_eq!(numbering2.abstract_nums().len(), 1);
+        let an2 = numbering2.abstract_num_by_id(7).expect("abstractNum 7");
+        assert_eq!(
+            an2.abstract_num_id().map(|v| v.as_i64()),
+            Some(ST_DecimalNumber::parse("7").unwrap().as_i64())
+        );
+        assert_eq!(an2.multi_level_type(), Some(ST_MultiLevelType::MultiLevel));
+        assert_eq!(an2.name().map(|s| s.format()), Some("My Numbering"));
+        assert_eq!(an2.lvl().len(), 2);
+        assert_eq!(an2.lvl()[0].ilvl().map(|v| v.as_i64()), Some(0));
+        assert_eq!(
+            an2.lvl()[0].num_fmt().map(|f| f.val().map(|v| v.format())),
+            Some(Some(ST_NumberFormat::UPPER_ROMAN))
+        );
+        assert_eq!(an2.lvl()[0].suff(), Some(ST_LevelSuffix::Tab));
+        assert_eq!(
+            an2.lvl()[1].num_fmt().map(|f| f.val().map(|v| v.format())),
+            Some(Some(ST_NumberFormat::LOWER_LETTER))
+        );
+        assert_eq!(
+            an2.lvl()[0].lvl_text().map(|t| t.val().map(|s| s.format())),
+            Some(Some("%1."))
+        );
+        assert_eq!(numbering2.nums().len(), 1);
+        let n2 = numbering2.num_by_id(1).expect("num 1");
+        assert_eq!(n2.num_id().map(|v| v.as_i64()), Some(1));
+        assert_eq!(
+            n2.abstract_num_id().map(|v| v.as_i64()),
+            Some(ST_DecimalNumber::parse("7").unwrap().as_i64())
+        );
+        assert_eq!(n2.lvl_override().len(), 1);
+        assert_eq!(
+            n2.lvl_override()[0].start_override().map(|v| v.as_i64()),
+            Some(5)
+        );
+        assert_eq!(
+            numbering2.num_id_mac_at_cleanup().map(|v| v.as_i64()),
+            Some(100)
+        );
+    }
+
+    #[test]
+    fn numbering_round_trip_transitional() {
+        use crate::ooxml::{ST_DecimalNumber, ST_NumberFormat, ST_String};
+
+        let mut an = AbstractNum::with_id(ST_DecimalNumber::parse("1").unwrap());
+        {
+            let mut lvl = Lvl::with_ilvl(ST_DecimalNumber::parse("0").unwrap());
+            lvl.set_num_fmt(Some(NumFmt::with_val(ST_NumberFormat::DECIMAL)));
+            lvl.set_lvl_text(Some(LevelText::with_val(ST_String::new("%1."))));
+            an.push_lvl(lvl);
+        }
+
+        let mut numbering = Numbering::with_conformance(ConformanceClass::Transitional);
+        numbering.push_abstract_num(an);
+
+        let xml = numbering.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional numbering xml should use the 2006 namespace, got: {xml}"
+        );
+        let xml2 = xml.clone();
+        let numbering2 = super::super::with_large_stack(move || {
+            Numbering::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional numbering round-trip")
+        });
+        assert_eq!(numbering2.abstract_nums().len(), 1);
+        assert_eq!(numbering2.abstract_nums()[0].lvl().len(), 1);
+    }
+
+    #[test]
+    fn numbering_empty_round_trips() {
+        let numbering = Numbering::new();
+        let xml = numbering.to_xml();
+        let xml2 = xml.clone();
+        let numbering2 = super::super::with_large_stack(move || {
+            Numbering::from_xml(&xml2, ConformanceClass::Strict)
+                .expect("empty numbering round-trip")
+        });
+        assert_eq!(numbering2.num_pic_bullets().len(), 0);
+        assert_eq!(numbering2.abstract_nums().len(), 0);
+        assert_eq!(numbering2.nums().len(), 0);
+        assert!(numbering2.num_id_mac_at_cleanup().is_none());
+    }
+
+    #[test]
+    fn numbering_strict_rejects_transitional_namespace() {
+        let mut transitional = Numbering::with_conformance(ConformanceClass::Transitional);
+        transitional.push_abstract_num(AbstractNum::with_id(ST_DecimalNumber::parse("1").unwrap()));
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Numbering::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional numbering must not validate as strict");
+    }
+
+    #[test]
+    fn numbering_strict_rejects_pict_child() {
+        // The transitional schema allows w:pict (a VML picture) in
+        // w:numPicBullet, but the strict schema does not, and the model rejects
+        // w:pict regardless.
+        let xml = "<w:numbering xmlns:w=\"http://purl.oclc.org/ooxml/wordprocessingml/main\"> \
+            <w:numPicBullet w:numPicBulletId=\"1\"> \
+            <w:pict xmlns:v=\"http://purl.oclc.org/ooxml/vml/main\"/> \
+            </w:numPicBullet> \
+            </w:numbering>";
+        let err = super::super::with_large_stack(move || {
+            Numbering::from_xml(xml, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "w:pict in w:numPicBullet must be rejected");
+    }
+
+    #[test]
+    fn footnotes_round_trip_strict() {
+        let mut note = FootnoteEndnote::with_id(ST_DecimalNumber::parse("1").unwrap(), vec![]);
+        note.push_paragraph(Paragraph::text("The note text."));
+
+        let mut separator = FootnoteEndnote::with_id(ST_DecimalNumber::parse("0").unwrap(), vec![]);
+        separator.set_t_type(Some(ST_FtnEdn::Separator));
+        separator.push_paragraph(Paragraph::text("separator"));
+
+        let mut footnotes = Footnotes::new();
+        footnotes.push_note(separator);
+        footnotes.push_note(note);
+
+        let xml = footnotes.to_xml();
+        assert!(xml.contains("w:footnotes"), "{xml}");
+        assert!(xml.contains("w:footnote"), "{xml}");
+        assert!(xml.contains(r#"w:id="1""#), "{xml}");
+        assert!(xml.contains(r#"w:type="separator""#), "{xml}");
+        assert!(xml.contains("The note text."), "{xml}");
+
+        let xml2 = xml.clone();
+        let footnotes2 = super::super::with_large_stack(move || {
+            Footnotes::from_xml(&xml2, ConformanceClass::Strict).expect("footnotes round-trip")
+        });
+        assert_eq!(footnotes2.notes().len(), 2);
+        let note2 = footnotes2.note_by_id(1).expect("note 1");
+        assert_eq!(note2.id().map(|v| v.as_i64()), Some(1));
+        assert_eq!(note2.t_type(), None);
+        assert_eq!(note2.blocks().len(), 1);
+        let p = note2.blocks()[0]
+            .as_paragraph()
+            .expect("note block is a paragraph");
+        assert_eq!(p.runs().len(), 1);
+        match &p.runs()[0].content()[0] {
+            RunContent::Text(t) => assert_eq!(t.content(), "The note text."),
+            other => panic!("expected Text in note, got {other:?}"),
+        }
+        let sep2 = footnotes2.note_by_id(0).expect("separator note 0");
+        assert_eq!(sep2.t_type(), Some(ST_FtnEdn::Separator));
+    }
+
+    #[test]
+    fn footnotes_round_trip_transitional() {
+        let note = FootnoteEndnote::with_id(ST_DecimalNumber::parse("1").unwrap(), vec![]);
+        let mut footnotes = Footnotes::with_conformance(ConformanceClass::Transitional);
+        footnotes.push_note(note);
+
+        let xml = footnotes.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional footnotes xml should use the 2006 namespace, got: {xml}"
+        );
+        let xml2 = xml.clone();
+        let footnotes2 = super::super::with_large_stack(move || {
+            Footnotes::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional footnotes round-trip")
+        });
+        assert_eq!(footnotes2.notes().len(), 1);
+    }
+
+    #[test]
+    fn endnotes_round_trip_strict() {
+        let note = FootnoteEndnote::with_id(ST_DecimalNumber::parse("42").unwrap(), vec![]);
+        let mut endnotes = Endnotes::new();
+        endnotes.push_note(note);
+
+        let xml = endnotes.to_xml();
+        assert!(xml.contains("w:endnotes"), "{xml}");
+        assert!(xml.contains("w:endnote"), "{xml}");
+        assert!(xml.contains(r#"w:id="42""#), "{xml}");
+
+        let xml2 = xml.clone();
+        let endnotes2 = super::super::with_large_stack(move || {
+            Endnotes::from_xml(&xml2, ConformanceClass::Strict).expect("endnotes round-trip")
+        });
+        assert_eq!(endnotes2.notes().len(), 1);
+        assert_eq!(
+            endnotes2.note_by_id(42).unwrap().id().map(|v| v.as_i64()),
+            Some(42)
+        );
+    }
+
+    #[test]
+    fn endnotes_empty_round_trips() {
+        let endnotes = Endnotes::new();
+        let xml = endnotes.to_xml();
+        let xml2 = xml.clone();
+        let endnotes2 = super::super::with_large_stack(move || {
+            Endnotes::from_xml(&xml2, ConformanceClass::Strict).expect("empty endnotes round-trip")
+        });
+        assert_eq!(endnotes2.notes().len(), 0);
+    }
+
+    #[test]
+    fn footnotes_strict_rejects_transitional_namespace() {
+        let mut transitional = Footnotes::with_conformance(ConformanceClass::Transitional);
+        transitional.push_note(FootnoteEndnote::with_id(
+            ST_DecimalNumber::parse("1").unwrap(),
+            vec![],
+        ));
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Footnotes::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional footnotes must not validate as strict");
+    }
+
+    #[test]
+    fn settings_round_trip_strict() {
+        use crate::ooxml::{
+            ST_CaptionPos, ST_CharacterSpacing, ST_DecimalNumber, ST_DocProtect,
+            ST_MeasurementOrPercent, ST_NumberFormat, ST_OnOff, ST_Proof, ST_String, ST_StyleSort,
+            ST_TwipsMeasure, ST_View, ST_Zoom,
+        };
+
+        let mut zoom = Zoom::new();
+        zoom.set_val(Some(ST_Zoom::FullPage));
+        zoom.set_percent(Some(ST_MeasurementOrPercent::new("50%")));
+
+        let mut write_protection = WriteProtection::new();
+        write_protection.set_recommended(Some(ST_OnOff::parse("1").unwrap()));
+
+        let mut doc_protection = DocumentProtection::new();
+        doc_protection.set_edit(Some(ST_DocProtect::ReadOnly));
+        doc_protection.set_enforcement(Some(ST_OnOff::parse("0").unwrap()));
+
+        let mut theme_font_lang = ThemeFontLang::new();
+        theme_font_lang.set_val(Some(ST_Lang::parse("en-US").unwrap()));
+
+        let mut doc_var = DocVar::new();
+        doc_var.set_name(Some(ST_String::new("MyVar")));
+        doc_var.set_val(Some(ST_String::new("MyValue")));
+
+        let mut caption = Caption::new();
+        caption.set_name(Some(ST_String::new("Figure")));
+        caption.set_pos(Some(ST_CaptionPos::parse("above").unwrap()));
+
+        let mut ftn_edn_doc_props = FtnEdnDocProps::new();
+        ftn_edn_doc_props.set_num_fmt(Some(ST_NumberFormat::new("decimal")));
+        ftn_edn_doc_props.set_num_start(Some(ST_DecimalNumber::parse("3").unwrap()));
+
+        let mut settings = Settings::with_conformance(ConformanceClass::Strict);
+        settings.set_view(Some(ST_View::Normal));
+        settings.set_zoom(Some(zoom));
+        settings.set_write_protection(Some(write_protection));
+        settings.set_document_protection(Some(doc_protection));
+        settings.set_theme_font_lang(Some(theme_font_lang));
+        settings.push_doc_vars(doc_var);
+        settings.push_captions(caption);
+        settings.set_footnote_pr(Some(ftn_edn_doc_props.clone()));
+        settings.set_hide_grammatical_errors(Some(true));
+        settings.set_default_tab_stop(Some(ST_TwipsMeasure::twips(720)));
+        settings.set_character_spacing_control(Some(ST_CharacterSpacing::CompressPunctuation));
+        settings.set_style_pane_sort_method(Some(ST_StyleSort::Name));
+        let mut proof_state = ProofState::new();
+        proof_state.set_grammar(Some(ST_Proof::Dirty));
+        settings.set_proof_state(Some(proof_state));
+
+        let xml = settings.to_xml();
+        assert!(xml.contains("w:settings"), "{xml}");
+        assert!(xml.contains(r#"w:view w:val="normal""#), "{xml}");
+        assert!(xml.contains(r#"w:zoom w:val="fullPage""#), "{xml}");
+        assert!(xml.contains(r#"w:defaultTabStop w:val="720""#), "{xml}");
+        assert!(xml.contains("w:writeProtection"), "{xml}");
+        assert!(xml.contains(r#"w:edit="readOnly""#), "{xml}");
+        assert!(
+            xml.contains(r#"w:hideGrammaticalErrors w:val="1""#),
+            "{xml}"
+        );
+        assert!(xml.contains(r#"w:name="MyVar""#), "{xml}");
+        assert!(xml.contains(r#"w:name="Figure""#), "{xml}");
+        assert!(
+            xml.contains(r#"w:characterSpacingControl w:val="compressPunctuation""#),
+            "{xml}"
+        );
+
+        let xml2 = xml.clone();
+        let settings2 = super::super::with_large_stack(move || {
+            Settings::from_xml(&xml2, ConformanceClass::Strict).expect("settings round-trip")
+        });
+        assert_eq!(settings2.view(), Some(&ST_View::Normal));
+        assert_eq!(
+            settings2.zoom().and_then(|z| z.val()),
+            Some(&ST_Zoom::FullPage)
+        );
+        assert_eq!(
+            settings2.zoom().and_then(|z| z.percent()),
+            Some(&ST_MeasurementOrPercent::new("50%"))
+        );
+        assert_eq!(
+            settings2.write_protection().and_then(|w| w.recommended()),
+            Some(&ST_OnOff::parse("1").unwrap())
+        );
+        assert_eq!(
+            settings2.document_protection().and_then(|d| d.edit()),
+            Some(&ST_DocProtect::ReadOnly)
+        );
+        assert_eq!(
+            settings2
+                .document_protection()
+                .and_then(|d| d.enforcement()),
+            Some(&ST_OnOff::parse("0").unwrap())
+        );
+        assert_eq!(
+            settings2.theme_font_lang().and_then(|t| t.val()),
+            Some(&ST_Lang::parse("en-US").unwrap())
+        );
+        assert_eq!(settings2.doc_vars().len(), 1);
+        assert_eq!(
+            settings2.doc_vars()[0].name().map(|s| s.format()),
+            Some("MyVar")
+        );
+        assert_eq!(settings2.captions().len(), 1);
+        assert_eq!(
+            settings2.captions()[0].pos(),
+            Some(&ST_CaptionPos::parse("above").unwrap())
+        );
+        assert_eq!(
+            settings2.footnote_pr().and_then(|f| f.num_fmt()),
+            Some(&ST_NumberFormat::new("decimal"))
+        );
+        assert_eq!(
+            settings2.footnote_pr().and_then(|f| f.num_start()),
+            Some(&ST_DecimalNumber::parse("3").unwrap())
+        );
+        assert_eq!(settings2.hide_grammatical_errors(), Some(true));
+        assert_eq!(
+            settings2.default_tab_stop().map(|m| m.format()),
+            Some("720")
+        );
+        assert_eq!(
+            settings2.character_spacing_control(),
+            Some(&ST_CharacterSpacing::CompressPunctuation)
+        );
+        assert_eq!(
+            settings2.style_pane_sort_method(),
+            Some(&ST_StyleSort::Name)
+        );
+        assert_eq!(
+            settings2.proof_state().and_then(|p| p.grammar()),
+            Some(&ST_Proof::Dirty)
+        );
+    }
+
+    #[test]
+    fn settings_round_trip_transitional() {
+        use crate::ooxml::{ST_MeasurementOrPercent, ST_Zoom};
+
+        let mut settings = Settings::with_conformance(ConformanceClass::Transitional);
+        settings.set_view(Some(ST_View::Outline));
+        let mut zoom = Zoom::new();
+        zoom.set_val(Some(ST_Zoom::TextFit));
+        zoom.set_percent(Some(ST_MeasurementOrPercent::new("100%")));
+        settings.set_zoom(Some(zoom));
+
+        let xml = settings.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "transitional settings xml should use the 2006 namespace, got: {xml}"
+        );
+        let xml2 = xml.clone();
+        let settings2 = super::super::with_large_stack(move || {
+            Settings::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional settings round-trip")
+        });
+        assert_eq!(settings2.view(), Some(&ST_View::Outline));
+        assert_eq!(
+            settings2.zoom().and_then(|z| z.val()),
+            Some(&ST_Zoom::TextFit)
+        );
+        assert_eq!(
+            settings2.zoom().and_then(|z| z.percent()),
+            Some(&ST_MeasurementOrPercent::new("100%"))
+        );
+    }
+
+    #[test]
+    fn settings_empty_round_trips() {
+        let settings = Settings::new();
+        let xml = settings.to_xml();
+        let xml2 = xml.clone();
+        let settings2 = super::super::with_large_stack(move || {
+            Settings::from_xml(&xml2, ConformanceClass::Strict).expect("empty settings round-trip")
+        });
+        assert_eq!(settings2.view(), None);
+        assert_eq!(settings2.zoom(), None);
+        assert_eq!(settings2.doc_vars().len(), 0);
+        assert_eq!(settings2.captions().len(), 0);
+    }
+
+    #[test]
+    fn settings_strict_rejects_transitional_namespace() {
+        let mut transitional = Settings::with_conformance(ConformanceClass::Transitional);
+        transitional.set_view(Some(ST_View::Normal));
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Settings::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional settings must not validate as strict");
+    }
+
+    #[test]
+    fn comments_part_round_trips() {
+        let mut comments = Comments::new();
+        let mut c = Comment::with_id(ST_DecimalNumber::from(1), ST_String::new("Alice"), vec![]);
+        c.set_initials(Some(ST_String::new("A")));
+        c.set_date(Some(ST_String::new("2024-01-01T00:00:00")));
+        let mut p = Paragraph::text("comment text");
+        p.push_run(Run::with_content(vec![RunContent::Text(Text::new("text"))]));
+        c.push_paragraph(p);
+        comments.push_comment(c);
+
+        let xml = comments.to_xml();
+        assert!(xml.contains("<w:comment "), "comment element: {xml}");
+        assert!(xml.contains("w:id=\"1\""), "comment id: {xml}");
+        assert!(xml.contains("w:author=\"Alice\""), "comment author: {xml}");
+        assert!(xml.contains("w:initials=\"A\""), "comment initials: {xml}");
+
+        let xml2 = xml.clone();
+        let comments2 = super::super::with_large_stack(move || {
+            Comments::from_xml(&xml2, ConformanceClass::Strict).expect("comments round-trip")
+        });
+        assert_eq!(comments2.comments().len(), 1);
+        let c2 = comments2.comment_by_id(1).expect("comment 1");
+        assert_eq!(c2.id().map(|v| v.as_i64()), Some(1));
+        assert_eq!(c2.author().map(|a| a.format()), Some("Alice"));
+        assert_eq!(c2.initials().map(|i| i.format()), Some("A"));
+        assert_eq!(c2.date().map(|d| d.format()), Some("2024-01-01T00:00:00"));
+        assert_eq!(c2.blocks().len(), 1);
+        assert!(c2.blocks()[0].as_paragraph().is_some());
+    }
+
+    #[test]
+    fn comments_part_empty_round_trips() {
+        let comments = Comments::new();
+        let xml = comments.to_xml();
+        let xml2 = xml.clone();
+        let comments2 = super::super::with_large_stack(move || {
+            Comments::from_xml(&xml2, ConformanceClass::Strict).expect("empty comments round-trip")
+        });
+        assert_eq!(comments2.comments().len(), 0);
+    }
+
+    #[test]
+    fn comments_part_strict_rejects_transitional_namespace() {
+        let mut transitional = Comments::with_conformance(ConformanceClass::Transitional);
+        transitional.push_comment(Comment::with_id(
+            ST_DecimalNumber::from(1),
+            ST_String::new("Alice"),
+            vec![],
+        ));
+        let xml = transitional.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let err = super::super::with_large_stack(move || {
+            Comments::from_xml(&xml2, ConformanceClass::Strict).is_err()
+        });
+        assert!(err, "transitional comments must not validate as strict");
+    }
+
+    fn tracked_change_test_doc(conformance: ConformanceClass) -> Document {
+        let mut doc = Document::with_conformance(conformance);
+        let mut p = Paragraph::new();
+        let mut markup = TrackChange::new();
+        markup.set_id(Some(ST_DecimalNumber::from(0)));
+        markup.set_author(Some(ST_String::new("Alice")));
+        markup.set_date(Some(ST_String::new("2024-01-01T00:00:00")));
+        p.push_tracked_change(TrackedChange::new(
+            markup,
+            vec![RunContent::Text(Text::new("inserted"))],
+        ));
+        doc.body_mut().push_paragraph(p);
+        doc
+    }
+
+    #[test]
+    fn tracked_change_round_trip_strict() {
+        let doc = tracked_change_test_doc(ConformanceClass::Strict);
+        let xml = doc.to_xml();
+        assert!(xml.contains("<w:ins"), "{xml}");
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("strict round-trip")
+        });
+        let p = &doc2.body().paragraphs()[0];
+        assert_eq!(p.tracked_changes().len(), 1);
+        let tc = &p.tracked_changes()[0];
+        assert_eq!(tc.qname, "w:ins");
+        assert_eq!(tc.markup().id(), Some(ST_DecimalNumber::from(0)));
+        assert_eq!(tc.markup().author().map(|a| a.format()), Some("Alice"));
+        assert_eq!(
+            tc.markup().date().map(|d| d.format()),
+            Some("2024-01-01T00:00:00")
+        );
+        assert_eq!(tc.content(), &[RunContent::Text(Text::new("inserted"))]);
+    }
+
+    #[test]
+    fn tracked_change_round_trip_transitional() {
+        let doc = tracked_change_test_doc(ConformanceClass::Transitional);
+        let xml = doc.to_xml();
+        assert!(
+            xml.contains("http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            "{xml}"
+        );
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Transitional)
+                .expect("transitional round-trip")
+        });
+        let p = &doc2.body().paragraphs()[0];
+        assert_eq!(p.tracked_changes().len(), 1);
+        let tc = &p.tracked_changes()[0];
+        assert_eq!(tc.qname, "w:ins");
+        assert_eq!(tc.markup().id(), Some(ST_DecimalNumber::from(0)));
+        assert_eq!(tc.markup().author().map(|a| a.format()), Some("Alice"));
+        assert_eq!(tc.content(), &[RunContent::Text(Text::new("inserted"))]);
+    }
+
+    #[test]
+    fn paragraph_properties_new_fields_round_trip_strict() {
+        use crate::ooxml::{ST_TextDirection, ST_TextAlignment, ST_TextboxTightWrap, ST_TabJc, ST_TabTlc};
+
+        let mut doc = Document::with_conformance(ConformanceClass::Strict);
+        let mut p = Paragraph::new();
+        let mut props = ParagraphProperties::new();
+
+        // Set framePr
+        let mut frame = FrameProperties::new();
+        frame.set_drop_cap(Some(ST_DropCap::Drop));
+        frame.set_wrap(Some(ST_Wrap::Around));
+        frame.set_h_anchor(Some(ST_HAnchor::Page));
+        frame.set_v_anchor(Some(ST_VAnchor::Margin));
+        frame.set_x_align(Some(ST_XAlign::parse("left").unwrap()));
+        frame.set_y_align(Some(ST_YAlign::parse("top").unwrap()));
+        frame.set_h_rule(Some(ST_HeightRule::Exact));
+        props.set_frame_pr(Some(frame));
+
+        // Set tabs
+        let mut tabs = Tabs::new();
+        let mut tab = TabStop::new();
+        tab.set_val(Some(ST_TabJc::Start));
+        tab.set_leader(Some(ST_TabTlc::Dot));
+        tab.set_pos(Some(ST_SignedTwipsMeasure::parse("1440").unwrap()));
+        tabs.push(tab);
+        props.set_tabs(Some(tabs));
+
+        // Set pBdr
+        let mut borders = ParagraphBorders::new();
+        borders.set_top(Some(Border::single()));
+        borders.set_bottom(Some(Border::thick()));
+        props.set_p_bdr(Some(borders));
+
+        // Set shd
+        let mut shd = Shading::new();
+        shd.set_val(Some(ST_Shd::parse("clear").unwrap()));
+        shd.set_color(Some(ST_HexColor::Auto));
+        shd.set_fill(Some(ST_HexColor::parse("FF0000").unwrap()));
+        props.set_shd(Some(shd));
+
+        // Set simple on/off fields
+        props.set_suppress_auto_hyphens(Some(true));
+        props.set_kinsoku(Some(false));
+        props.set_overflow_punct(Some(true));
+        props.set_top_line_punct(Some(false));
+        props.set_auto_space_de(Some(true));
+        props.set_auto_space_dn(Some(true));
+        props.set_adjust_right_ind(Some(true));
+        props.set_snap_to_grid(Some(false));
+        props.set_mirror_indents(Some(true));
+        props.set_suppress_overlap(Some(false));
+
+        // Set text direction/alignment
+        props.set_text_direction(Some(ST_TextDirection::parse("tbV").unwrap()));
+        props.set_text_alignment(Some(ST_TextAlignment::parse("center").unwrap()));
+        props.set_textbox_tight_wrap(Some(ST_TextboxTightWrap::parse("allLines").unwrap()));
+
+        // Set divId, numPr and cnfStyle
+        props.set_div_id(Some(ST_DecimalNumber::from(42)));
+        let mut num_pr = NumPr::new();
+        num_pr.set_ilvl(Some(ST_DecimalNumber::from(0)));
+        num_pr.set_num_id(Some(ST_DecimalNumber::from(3)));
+        props.set_num_pr(Some(num_pr));
+        let mut cnf = CnfStyle::new();
+        cnf.set_first_row(Some(ST_OnOff::from(true)));
+        cnf.set_last_column(Some(ST_OnOff::from(false)));
+        props.set_cnf_style(Some(cnf));
+
+        // Set the paragraph-mark run properties (`w:pPr/w:rPr`).
+        let mut r_pr = RunProperties::new();
+        r_pr.set_bold(Some(true));
+        r_pr.set_color(Some(ST_HexColor::parse("FF0000").unwrap()));
+        r_pr.set_sz(Some(ST_HpsMeasure::hps(24)));
+        props.set_r_pr(Some(r_pr));
+
+        // Set the tracked change to the paragraph properties (`w:pPrChange`).
+        let mut markup = TrackChange::new();
+        markup.set_id(Some(ST_DecimalNumber::from(7)));
+        markup.set_author(Some(ST_String::new("Alice")));
+        let mut pc = PropertyChange::new("w:pPrChange", markup);
+        pc.markup_mut().set_date(Some(ST_String::new("2026-12-13T00:00:00Z")));
+        
+        // Set the original paragraph properties that were changed
+        let mut original_ppr = ParagraphProperties::new();
+        original_ppr.set_alignment(Some(ST_Jc::Start));
+        original_ppr.set_widow_control(Some(ST_OnOff::from(true)));
+        pc.set_original_ppr(Some(original_ppr));
+        
+        props.set_ppr_change(Some(pc));
+
+        p.set_properties(Some(props));
+        doc.body_mut().push_paragraph(p);
+
+        let xml = doc.to_xml();
+        assert!(xml.contains("<w:framePr"), "{xml}");
+        assert!(xml.contains("<w:tabs"), "{xml}");
+        assert!(xml.contains("<w:pBdr"), "{xml}");
+        assert!(xml.contains("<w:shd"), "{xml}");
+        assert!(xml.contains("<w:textDirection"), "{xml}");
+        assert!(xml.contains("<w:textAlignment"), "{xml}");
+        assert!(xml.contains("<w:textboxTightWrap"), "{xml}");
+        assert!(xml.contains("<w:divId"), "{xml}");
+        assert!(xml.contains("<w:numPr"), "{xml}");
+        assert!(xml.contains("<w:cnfStyle"), "{xml}");
+
+        let xml2 = xml.clone();
+        let doc2 = super::super::with_large_stack(move || {
+            Document::from_xml(&xml2, ConformanceClass::Strict).expect("strict round-trip")
+        });
+        let p2 = &doc2.body().paragraphs()[0];
+        let props2 = p2.properties().expect("paragraph properties");
+
+        assert!(props2.frame_pr().is_some());
+        assert!(props2.tabs().is_some());
+        assert!(props2.p_bdr().is_some());
+        assert!(props2.shd().is_some());
+        assert_eq!(props2.suppress_auto_hyphens(), Some(true));
+        assert_eq!(props2.kinsoku(), Some(false));
+        assert_eq!(props2.overflow_punct(), Some(true));
+        assert_eq!(props2.top_line_punct(), Some(false));
+        assert_eq!(props2.auto_space_de(), Some(true));
+        assert_eq!(props2.auto_space_dn(), Some(true));
+        assert_eq!(props2.adjust_right_ind(), Some(true));
+        assert_eq!(props2.snap_to_grid(), Some(false));
+        assert_eq!(props2.mirror_indents(), Some(true));
+        assert_eq!(props2.suppress_overlap(), Some(false));
+        assert!(props2.text_direction().is_some());
+        assert!(props2.text_alignment().is_some());
+        assert!(props2.textbox_tight_wrap().is_some());
+        assert_eq!(props2.div_id(), Some(ST_DecimalNumber::from(42)));
+        let num_pr2 = props2.num_pr().expect("numPr");
+        assert_eq!(num_pr2.ilvl(), Some(ST_DecimalNumber::from(0)));
+        assert_eq!(num_pr2.num_id(), Some(ST_DecimalNumber::from(3)));
+        let cnf2 = props2.cnf_style().expect("cnfStyle");
+        assert_eq!(cnf2.first_row(), Some(ST_OnOff::from(true)));
+        assert_eq!(cnf2.last_column(), Some(ST_OnOff::from(false)));
+
+        // `w:pPr/w:rPr` (paragraph-mark run properties) round-trips.
+        let r_pr2 = props2.r_pr().expect("pPr rPr");
+        assert_eq!(r_pr2.bold(), Some(true));
+        assert_eq!(
+            r_pr2.color(),
+            Some(&ST_HexColor::parse("FF0000").unwrap())
+        );
+        assert_eq!(r_pr2.sz(), Some(&ST_HpsMeasure::hps(24)));
+
+        // `w:pPrChange` round-trips and is emitted last in `w:pPr`.
+        let ppr_change = props2.ppr_change().expect("pPrChange");
+        assert_eq!(ppr_change.markup().id(), Some(ST_DecimalNumber::from(7)));
+        assert_eq!(
+            ppr_change.markup().author(),
+            Some(&ST_String::new("Alice"))
+        );
+        let ppr_idx = xml.find("<w:pPrChange").expect("w:pPrChange");
+        let rpr_idx = xml.find("<w:rPr").expect("w:rPr");
+        assert!(rpr_idx < ppr_idx, "w:rPr must precede w:pPrChange: {xml}");
     }
 }

@@ -19,7 +19,29 @@ Implemented so far:
   runs with the complete `w_EG_RunInnerContent` and `w_EG_RPrBase`
   content (including DrawingML `w:drawing` shapes and pictures), and
   section properties. Both strict and transitional conformance classes
-  are supported, validated against the embedded RELAX NG schemas.
+  are supported, validated against the embedded RELAX NG schemas. The
+  styles part (`word/styles.xml`) is modelled as
+  [`Styles`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Styles.html)
+  with [`Style`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Style.html),
+  [`DocDefaults`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.DocDefaults.html),
+  and
+  [`LatentStyles`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.LatentStyles.html);
+  the numbering part (`word/numbering.xml`) is modelled as
+  [`Numbering`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Numbering.html)
+  with
+  [`AbstractNum`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.AbstractNum.html),
+  [`Lvl`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Lvl.html),
+  [`Num`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Num.html),
+  and
+  [`NumPicBullet`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.NumPicBullet.html);
+  the footnotes part (`word/footnotes.xml`) and the endnotes part
+  (`word/endnotes.xml`) are modelled as
+  [`Footnotes`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Footnotes.html)
+  and
+  [`Endnotes`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.Endnotes.html),
+  both holding
+  [`FootnoteEndnote`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.FootnoteEndnote.html)
+  definitions (`w:footnote` / `w:endnote`) of block-level content.
 - DrawingML (`w:drawing` content): the
   [Drawing](https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Drawing.html)
   model with `wp:inline` and `wp:anchor` shapes and pictures; unmodeled

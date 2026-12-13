@@ -99,6 +99,35 @@ impl From<i64> for ST_DecimalNumber {
     }
 }
 
+/// An eight-digit hexadecimal revision save ID (ECMA-376 18.18.94
+/// `w_ST_LongHexNumber`), e.g. `00A30B4E`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ST_LongHexNumber(Box<str>);
+
+impl ST_LongHexNumber {
+    /// Parse an `ST_LongHexNumber` value (exactly eight hexadecimal digits).
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s.len() == 8 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+            Ok(Self(s.into()))
+        } else {
+            err!(s)
+        }
+    }
+}
+
+impl std::fmt::Display for ST_LongHexNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<ST_LongHexNumber> for String {
+    fn from(v: ST_LongHexNumber) -> Self {
+        v.0.into_string()
+    }
+}
+
 /// An unsigned decimal integer (BPEL `xsd:unsignedLong`), e.g. `42`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ST_UnsignedDecimalNumber(u64);
@@ -1052,6 +1081,230 @@ impl From<ST_Merge> for String {
     }
 }
 
+/// Tab-stop justification (`w_ST_TabJc`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TabJc {
+    /// `clear` — clear any tab stop at the position.
+    Clear,
+    /// `start` — a left-aligned (or first-line indent) tab.
+    Start,
+    /// `center` — a centred tab.
+    Center,
+    /// `end` — a right-aligned tab.
+    End,
+    /// `decimal` — a decimal-point-aligned tab.
+    Decimal,
+    /// `bar` — a bar tab.
+    Bar,
+    /// `num` — a numeric tab.
+    Num,
+}
+
+impl ST_TabJc {
+    /// Parse an `ST_TabJc` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TabJc::*;
+        Ok(match s.trim() {
+            "clear" => Clear,
+            "start" => Start,
+            "center" => Center,
+            "end" => End,
+            "decimal" => Decimal,
+            "bar" => Bar,
+            "num" => Num,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Start => "start",
+            Self::Center => "center",
+            Self::End => "end",
+            Self::Decimal => "decimal",
+            Self::Bar => "bar",
+            Self::Num => "num",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TabJc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TabJc> for String {
+    fn from(v: ST_TabJc) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Tab-stop leader character (`w_ST_TabTlc`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TabTlc {
+    /// `none` — no leader.
+    None,
+    /// `dot` — dots fill the space up to the tab.
+    Dot,
+    /// `hyphen` — hyphens fill the space up to the tab.
+    Hyphen,
+    /// `underscore` — underscores fill the space up to the tab.
+    Underscore,
+    /// `heavy` — heavy (thick) dots fill the space up to the tab.
+    Heavy,
+    /// `middleDot` — middle dots fill the space up to the tab.
+    MiddleDot,
+}
+
+impl ST_TabTlc {
+    /// Parse an `ST_TabTlc` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TabTlc::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "dot" => Dot,
+            "hyphen" => Hyphen,
+            "underscore" => Underscore,
+            "heavy" => Heavy,
+            "middleDot" => MiddleDot,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Dot => "dot",
+            Self::Hyphen => "hyphen",
+            Self::Underscore => "underscore",
+            Self::Heavy => "heavy",
+            Self::MiddleDot => "middleDot",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TabTlc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TabTlc> for String {
+    fn from(v: ST_TabTlc) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Text alignment of a paragraph within a text box (`w_ST_TextboxTightWrap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TextboxTightWrap {
+    /// `none` — no tight wrap.
+    None,
+    /// `allLines` — all lines wrap tightly around the text box.
+    AllLines,
+    /// `firstAndLastLine` — the first and last lines wrap tightly.
+    FirstAndLastLine,
+    /// `firstLineOnly` — only the first line wraps tightly.
+    FirstLineOnly,
+    /// `lastLineOnly` — only the last line wraps tightly.
+    LastLineOnly,
+}
+
+impl ST_TextboxTightWrap {
+    /// Parse an `ST_TextboxTightWrap` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TextboxTightWrap::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "allLines" => AllLines,
+            "firstAndLastLine" => FirstAndLastLine,
+            "firstLineOnly" => FirstLineOnly,
+            "lastLineOnly" => LastLineOnly,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::AllLines => "allLines",
+            Self::FirstAndLastLine => "firstAndLastLine",
+            Self::FirstLineOnly => "firstLineOnly",
+            Self::LastLineOnly => "lastLineOnly",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TextboxTightWrap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TextboxTightWrap> for String {
+    fn from(v: ST_TextboxTightWrap) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// Text alignment of a paragraph (`w_ST_TextAlignment`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TextAlignment {
+    /// `top` — align to the top of the line.
+    Top,
+    /// `center` — centre on the line.
+    Center,
+    /// `baseline` — align to the baseline.
+    Baseline,
+    /// `bottom` — align to the bottom of the line.
+    Bottom,
+    /// `auto` — automatic alignment.
+    Auto,
+}
+
+impl ST_TextAlignment {
+    /// Parse an `ST_TextAlignment` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TextAlignment::*;
+        Ok(match s.trim() {
+            "top" => Top,
+            "center" => Center,
+            "baseline" => Baseline,
+            "bottom" => Bottom,
+            "auto" => Auto,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Center => "center",
+            Self::Baseline => "baseline",
+            Self::Bottom => "bottom",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TextAlignment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TextAlignment> for String {
+    fn from(v: ST_TextAlignment) -> Self {
+        v.format().to_string()
+    }
+}
+
 /// Text direction of a paragraph or table cell (ECMA-376 18.18.154 ST_TextDirection).
 ///
 /// The vertical variants (`tbV`, `rlV`, `lrV`) rotate the text and are
@@ -1203,6 +1456,518 @@ impl std::fmt::Display for ST_HdrFtr {
 impl From<ST_HdrFtr> for String {
     fn from(v: ST_HdrFtr) -> Self {
         v.format().to_string()
+    }
+}
+
+/// The vertical-merge annotation of a tracked cell merge
+/// (ECMA-376 18.4.9 `w_ST_AnnotationVMerge`, used by `w:cellMerge`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_AnnotationVMerge {
+    /// `cont` — the cell continues a vertical merge.
+    Cont,
+    /// `rest` — the cell is the rest of a vertical merge.
+    Rest,
+}
+
+impl ST_AnnotationVMerge {
+    /// Parse an `ST_AnnotationVMerge` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_AnnotationVMerge::*;
+        Ok(match s.trim() {
+            "cont" => Cont,
+            "rest" => Rest,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Cont => "cont",
+            Self::Rest => "rest",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_AnnotationVMerge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_AnnotationVMerge> for String {
+    fn from(v: ST_AnnotationVMerge) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// How a range markup element is displaced by custom XML
+/// (ECMA-376 18.4.55 `w_ST_DisplacedByCustomXml`, the `w:displacedByCustomXml`
+/// attribute of `w_CT_TrackChangeRange` and `w_CT_MarkupRange`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_DisplacedByCustomXml {
+    /// `next` — displaced to the next element.
+    Next,
+    /// `prev` — displaced to the previous element.
+    Prev,
+}
+
+impl ST_DisplacedByCustomXml {
+    /// Parse an `ST_DisplacedByCustomXml` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_DisplacedByCustomXml::*;
+        Ok(match s.trim() {
+            "next" => Next,
+            "prev" => Prev,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Next => "next",
+            Self::Prev => "prev",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_DisplacedByCustomXml {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_DisplacedByCustomXml> for String {
+    fn from(v: ST_DisplacedByCustomXml) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The pitch of a font in the font table (ECMA-376 18.4.6 ST_Pitch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_Pitch {
+    /// `fixed` — every character occupies the same width.
+    Fixed,
+    /// `variable` — characters may have different widths.
+    Variable,
+    /// `default` — the consumer decides.
+    Default_,
+}
+
+impl ST_Pitch {
+    /// Parse an `ST_Pitch` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Pitch::*;
+        Ok(match s.trim() {
+            "fixed" => Fixed,
+            "variable" => Variable,
+            "default" => Default_,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Variable => "variable",
+            Self::Default_ => "default",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Pitch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Pitch> for String {
+    fn from(v: ST_Pitch) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The family of a font in the font table (ECMA-376 18.4.9 ST_FontFamily).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FontFamily {
+    /// `decorative` — decorative fonts.
+    Decorative,
+    /// `modern` — modern fonts (fixed pitch and square serifs).
+    Modern,
+    /// `roman` — Roman fonts (serifed).
+    Roman,
+    /// `script` — script fonts (cursive).
+    Script,
+    /// `swiss` — Swiss fonts (sans-serif).
+    Swiss,
+    /// `auto` — the consumer decides.
+    Auto,
+}
+
+impl ST_FontFamily {
+    /// Parse an `ST_FontFamily` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FontFamily::*;
+        Ok(match s.trim() {
+            "decorative" => Decorative,
+            "modern" => Modern,
+            "roman" => Roman,
+            "script" => Script,
+            "swiss" => Swiss,
+            "auto" => Auto,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Decorative => "decorative",
+            Self::Modern => "modern",
+            Self::Roman => "roman",
+            Self::Script => "script",
+            Self::Swiss => "swiss",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FontFamily {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FontFamily> for String {
+    fn from(v: ST_FontFamily) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The scrollbar visibility of a frameset frame (ECMA-376 18.4.52
+/// ST_FrameScrollbar).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FrameScrollbar {
+    /// `on` — always show the scrollbar.
+    On,
+    /// `off` — never show the scrollbar.
+    Off,
+    /// `auto` — show the scrollbar when needed.
+    Auto,
+}
+
+impl ST_FrameScrollbar {
+    /// Parse an `ST_FrameScrollbar` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FrameScrollbar::*;
+        Ok(match s.trim() {
+            "on" => On,
+            "off" => Off,
+            "auto" => Auto,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FrameScrollbar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FrameScrollbar> for String {
+    fn from(v: ST_FrameScrollbar) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The text wrapping around a frame (`w_ST_Wrap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_Wrap {
+    /// `auto` — automatic wrapping.
+    Auto,
+    /// `notBeside` — no wrapping beside the frame.
+    NotBeside,
+    /// `around` — text wraps around the frame.
+    Around,
+    /// `tight` — text wraps tightly around the frame.
+    Tight,
+    /// `through` — text wraps through the frame.
+    Through,
+    /// `none` — no wrapping.
+    None,
+}
+
+impl ST_Wrap {
+    /// Parse an `ST_Wrap` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Wrap::*;
+        Ok(match s.trim() {
+            "auto" => Auto,
+            "notBeside" => NotBeside,
+            "around" => Around,
+            "tight" => Tight,
+            "through" => Through,
+            "none" => None,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::NotBeside => "notBeside",
+            Self::Around => "around",
+            Self::Tight => "tight",
+            Self::Through => "through",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Wrap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Wrap> for String {
+    fn from(v: ST_Wrap) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The vertical anchor of a frame (`w_ST_VAnchor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_VAnchor {
+    /// `text` — anchor to the text.
+    Text,
+    /// `margin` — anchor to the margin.
+    Margin,
+    /// `page` — anchor to the page.
+    Page,
+}
+
+impl ST_VAnchor {
+    /// Parse an `ST_VAnchor` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_VAnchor::*;
+        Ok(match s.trim() {
+            "text" => Text,
+            "margin" => Margin,
+            "page" => Page,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Margin => "margin",
+            Self::Page => "page",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_VAnchor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_VAnchor> for String {
+    fn from(v: ST_VAnchor) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The horizontal anchor of a frame (`w_ST_HAnchor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_HAnchor {
+    /// `text` — anchor to the text.
+    Text,
+    /// `margin` — anchor to the margin.
+    Margin,
+    /// `page` — anchor to the page.
+    Page,
+}
+
+impl ST_HAnchor {
+    /// Parse an `ST_HAnchor` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_HAnchor::*;
+        Ok(match s.trim() {
+            "text" => Text,
+            "margin" => Margin,
+            "page" => Page,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Margin => "margin",
+            Self::Page => "page",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_HAnchor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_HAnchor> for String {
+    fn from(v: ST_HAnchor) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The drop-cap style of a frame (`w_ST_DropCap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_DropCap {
+    /// `none` — no drop cap.
+    None,
+    /// `drop` — a dropped capital letter.
+    Drop,
+    /// `margin` — a capital letter in the margin.
+    Margin,
+}
+
+impl ST_DropCap {
+    /// Parse an `ST_DropCap` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_DropCap::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "drop" => Drop,
+            "margin" => Margin,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Drop => "drop",
+            Self::Margin => "margin",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_DropCap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_DropCap> for String {
+    fn from(v: ST_DropCap) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The layout of a frameset's frames (ECMA-376 18.4.51 ST_FrameLayout).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FrameLayout {
+    /// `rows` — the frames are laid out in rows.
+    Rows,
+    /// `cols` — the frames are laid out in columns.
+    Cols,
+    /// `none` — the frames have no particular layout.
+    None,
+}
+
+impl ST_FrameLayout {
+    /// Parse an `ST_FrameLayout` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FrameLayout::*;
+        Ok(match s.trim() {
+            "rows" => Rows,
+            "cols" => Cols,
+            "none" => None,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Rows => "rows",
+            Self::Cols => "cols",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FrameLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FrameLayout> for String {
+    fn from(v: ST_FrameLayout) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// A pixel measurement (ECMA-376 18.4.92 ST_PixelsMeasure): an unsigned
+/// decimal number of pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ST_PixelsMeasure(u64);
+
+impl ST_PixelsMeasure {
+    /// Parse an `ST_PixelsMeasure` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        let s = s.trim();
+        if s.is_empty() || !s.chars().all(|c| c.is_ascii_digit()) {
+            return err!(s);
+        }
+        match s.parse::<u64>() {
+            Ok(n) => Ok(Self(n)),
+            Err(_) => err!(s),
+        }
+    }
+
+    /// The numeric value.
+    pub fn as_u64(&self) -> u64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for ST_PixelsMeasure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.to_string())
+    }
+}
+
+impl From<ST_PixelsMeasure> for String {
+    fn from(v: ST_PixelsMeasure) -> Self {
+        v.0.to_string()
+    }
+}
+
+impl From<u64> for ST_PixelsMeasure {
+    fn from(v: u64) -> Self {
+        Self(v)
     }
 }
 
@@ -1423,6 +2188,21 @@ impl ST_NumberFormat {
     /// Create an `ST_NumberFormat` value.
     pub fn new(s: impl Into<Box<str>>) -> Self {
         Self(s.into())
+    }
+
+    /// Parse an `ST_NumberFormat` value, validating the literal against the
+    /// enumerated values of ECMA-376 18.18.88 `w_ST_NumberFormat`.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        match s.trim() {
+            Self::DECIMAL
+            | Self::UPPER_ROMAN
+            | Self::LOWER_ROMAN
+            | Self::UPPER_LETTER
+            | Self::LOWER_LETTER
+            | Self::ORDINAL_TEXT
+            | Self::CARDINAL_TEXT => Ok(Self(s.trim().into())),
+            other => err!(other),
+        }
     }
 
     /// The literal form of this value.
@@ -2171,6 +2951,1159 @@ impl From<ST_Highlight> for String {
         v.format().to_string()
     }
 }
+
+/// The type of a style (ECMA-376 18.18.107 `ST_StyleType`, used by
+/// `w:style@w:type`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_StyleType {
+    /// `paragraph` — a paragraph style (`w:pStyle`).
+    Paragraph,
+    /// `character` — a character style (`w:rStyle`).
+    Character,
+    /// `table` — a table style (`w:tblStyle`).
+    Table,
+    /// `numbering` — a numbering definition style.
+    Numbering,
+}
+
+impl ST_StyleType {
+    /// Parse an `ST_StyleType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_StyleType::*;
+        Ok(match s.trim() {
+            "paragraph" => Paragraph,
+            "character" => Character,
+            "table" => Table,
+            "numbering" => Numbering,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Paragraph => "paragraph",
+            Self::Character => "character",
+            Self::Table => "table",
+            Self::Numbering => "numbering",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_StyleType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_StyleType> for String {
+    fn from(v: ST_StyleType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The kind of table style override (ECMA-376 18.18.108
+/// `ST_TblStyleOverrideType`, used by `w:tblStylePr@w:type`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TblStyleOverrideType {
+    /// `wholeTable` — applies to the entire table.
+    WholeTable,
+    /// `firstRow` — applies to the first row.
+    FirstRow,
+    /// `lastRow` — applies to the last row.
+    LastRow,
+    /// `firstCol` — applies to the first column.
+    FirstCol,
+    /// `lastCol` — applies to the last column.
+    LastCol,
+    /// `band1Vert` — applies to odd vertical bands.
+    Band1Vert,
+    /// `band2Vert` — applies to even vertical bands.
+    Band2Vert,
+    /// `band1Horz` — applies to odd horizontal bands.
+    Band1Horz,
+    /// `band2Horz` — applies to even horizontal bands.
+    Band2Horz,
+    /// `neCell` — applies to the north-east cell.
+    NeCell,
+    /// `nwCell` — applies to the north-west cell.
+    NwCell,
+    /// `seCell` — applies to the south-east cell.
+    SeCell,
+    /// `swCell` — applies to the south-west cell.
+    SwCell,
+}
+
+impl ST_TblStyleOverrideType {
+    /// Parse an `ST_TblStyleOverrideType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TblStyleOverrideType::*;
+        Ok(match s.trim() {
+            "wholeTable" => WholeTable,
+            "firstRow" => FirstRow,
+            "lastRow" => LastRow,
+            "firstCol" => FirstCol,
+            "lastCol" => LastCol,
+            "band1Vert" => Band1Vert,
+            "band2Vert" => Band2Vert,
+            "band1Horz" => Band1Horz,
+            "band2Horz" => Band2Horz,
+            "neCell" => NeCell,
+            "nwCell" => NwCell,
+            "seCell" => SeCell,
+            "swCell" => SwCell,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::WholeTable => "wholeTable",
+            Self::FirstRow => "firstRow",
+            Self::LastRow => "lastRow",
+            Self::FirstCol => "firstCol",
+            Self::LastCol => "lastCol",
+            Self::Band1Vert => "band1Vert",
+            Self::Band2Vert => "band2Vert",
+            Self::Band1Horz => "band1Horz",
+            Self::Band2Horz => "band2Horz",
+            Self::NeCell => "neCell",
+            Self::NwCell => "nwCell",
+            Self::SeCell => "seCell",
+            Self::SwCell => "swCell",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TblStyleOverrideType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TblStyleOverrideType> for String {
+    fn from(v: ST_TblStyleOverrideType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The multi-level type of an abstract numbering definition (ECMA-376
+/// 18.18.96 `w_ST_MultiLevelType`, used by `w:multiLevelType`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_MultiLevelType {
+    /// `singleLevel` — a single-level list.
+    SingleLevel,
+    /// `multilevel` — a multi-level list.
+    MultiLevel,
+    /// `hybridMultilevel` — a hybrid multi-level list.
+    HybridMultiLevel,
+}
+
+impl ST_MultiLevelType {
+    /// Parse an `ST_MultiLevelType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_MultiLevelType::*;
+        Ok(match s.trim() {
+            "singleLevel" => SingleLevel,
+            "multilevel" => MultiLevel,
+            "hybridMultilevel" => HybridMultiLevel,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::SingleLevel => "singleLevel",
+            Self::MultiLevel => "multilevel",
+            Self::HybridMultiLevel => "hybridMultilevel",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_MultiLevelType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_MultiLevelType> for String {
+    fn from(v: ST_MultiLevelType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The suffix that follows the number in a numbering level
+/// (ECMA-376 18.18.104 `w_ST_LevelSuffix`, used by `w:suff`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_LevelSuffix {
+    /// `tab` — a tab character.
+    Tab,
+    /// `space` — a space character.
+    Space,
+    /// `nothing` — no character.
+    Nothing,
+}
+
+impl ST_LevelSuffix {
+    /// Parse an `ST_LevelSuffix` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_LevelSuffix::*;
+        Ok(match s.trim() {
+            "tab" => Tab,
+            "space" => Space,
+            "nothing" => Nothing,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Tab => "tab",
+            Self::Space => "space",
+            Self::Nothing => "nothing",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_LevelSuffix {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_LevelSuffix> for String {
+    fn from(v: ST_LevelSuffix) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The position of a footnote (`w_ST_FtnPos`, used by the `w:val` attribute of
+/// the `w:pos` child of footnote properties).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FtnPos {
+    /// `pageBottom` — the note is at the bottom of the page.
+    PageBottom,
+    /// `beneathText` — the note is beneath the text that references it.
+    BeneathText,
+    /// `sectEnd` — the note is at the end of the section.
+    SectEnd,
+    /// `docEnd` — the note is at the end of the document.
+    DocEnd,
+}
+
+impl ST_FtnPos {
+    /// Parse an `ST_FtnPos` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FtnPos::*;
+        Ok(match s.trim() {
+            "pageBottom" => PageBottom,
+            "beneathText" => BeneathText,
+            "sectEnd" => SectEnd,
+            "docEnd" => DocEnd,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::PageBottom => "pageBottom",
+            Self::BeneathText => "beneathText",
+            Self::SectEnd => "sectEnd",
+            Self::DocEnd => "docEnd",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FtnPos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FtnPos> for String {
+    fn from(v: ST_FtnPos) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The position of an endnote (`w_ST_EdnPos`, used by the `w:val` attribute of
+/// the `w:pos` child of endnote properties).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_EdnPos {
+    /// `sectEnd` — the note is at the end of the section.
+    SectEnd,
+    /// `docEnd` — the note is at the end of the document.
+    DocEnd,
+}
+
+impl ST_EdnPos {
+    /// Parse an `ST_EdnPos` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_EdnPos::*;
+        Ok(match s.trim() {
+            "sectEnd" => SectEnd,
+            "docEnd" => DocEnd,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::SectEnd => "sectEnd",
+            Self::DocEnd => "docEnd",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_EdnPos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_EdnPos> for String {
+    fn from(v: ST_EdnPos) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The restart behavior of a footnote/endnote numbering sequence
+/// (`w_ST_RestartNumber`, used by the `w:val` attribute of the `w:numRestart`
+/// child of note properties).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_RestartNumber {
+    /// `continuous` — the numbering is continuous across sections/pages.
+    Continuous,
+    /// `eachSect` — the numbering restarts at each section.
+    EachSect,
+    /// `eachPage` — the numbering restarts at each page.
+    EachPage,
+}
+
+impl ST_RestartNumber {
+    /// Parse an `ST_RestartNumber` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_RestartNumber::*;
+        Ok(match s.trim() {
+            "continuous" => Continuous,
+            "eachSect" => EachSect,
+            "eachPage" => EachPage,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Continuous => "continuous",
+            Self::EachSect => "eachSect",
+            Self::EachPage => "eachPage",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_RestartNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_RestartNumber> for String {
+    fn from(v: ST_RestartNumber) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The type of a footnote or endnote (`w_ST_FtnEdn`, used by the `w:type`
+/// attribute of `w:footnote` and `w:endnote`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_FtnEdn {
+    /// `normal` — a regular (user-supplied) note.
+    Normal,
+    /// `separator` — the separator note between the body and the notes.
+    Separator,
+    /// `continuationSeparator` — the continuation separator between note
+    /// continuations.
+    ContinuationSeparator,
+    /// `continuationNotice` — the notice that the note content continues onto
+    /// the next page.
+    ContinuationNotice,
+}
+
+impl ST_FtnEdn {
+    /// Parse an `ST_FtnEdn` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_FtnEdn::*;
+        Ok(match s.trim() {
+            "normal" => Normal,
+            "separator" => Separator,
+            "continuationSeparator" => ContinuationSeparator,
+            "continuationNotice" => ContinuationNotice,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Separator => "separator",
+            Self::ContinuationSeparator => "continuationSeparator",
+            Self::ContinuationNotice => "continuationNotice",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_FtnEdn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_FtnEdn> for String {
+    fn from(v: ST_FtnEdn) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The view mode of a document (`w_ST_View`, used by the `w:val` attribute of
+/// the `w:view` child of document settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_View {
+    /// `none` — hide the document content.
+    None,
+    /// `print` — show page-printing layout.
+    Print,
+    /// `outline` — show the outline view.
+    Outline,
+    /// `masterPages` — show master pages (deprecated).
+    MasterPages,
+    /// `normal` — show the normal (draft) view.
+    Normal,
+    /// `web` — show the web layout view.
+    Web,
+}
+
+impl ST_View {
+    /// Parse an `ST_View` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_View::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "print" => Print,
+            "outline" => Outline,
+            "masterPages" => MasterPages,
+            "normal" => Normal,
+            "web" => Web,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Print => "print",
+            Self::Outline => "outline",
+            Self::MasterPages => "masterPages",
+            Self::Normal => "normal",
+            Self::Web => "web",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_View {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_View> for String {
+    fn from(v: ST_View) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The zoom behavior of a document view (`w_ST_Zoom`, used by the `w:val`
+/// attribute of the `w:zoom` child of document settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_Zoom {
+    /// `none` — no zoom adjustment.
+    None,
+    /// `fullPage` — display a full page.
+    FullPage,
+    /// `bestFit` — fit the page width to the window.
+    BestFit,
+    /// `textFit` — fit the text to the window width.
+    TextFit,
+}
+
+impl ST_Zoom {
+    /// Parse an `ST_Zoom` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Zoom::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "fullPage" => FullPage,
+            "bestFit" => BestFit,
+            "textFit" => TextFit,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::FullPage => "fullPage",
+            Self::BestFit => "bestFit",
+            Self::TextFit => "textFit",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Zoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Zoom> for String {
+    fn from(v: ST_Zoom) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The proofreading state of a region (`w_ST_Proof`, used by the `w:spelling`
+/// and `w:grammar` attributes of the `w:proofState` child of document settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_Proof {
+    /// `clean` — the region is free of errors.
+    Clean,
+    /// `dirty` — the region contains errors.
+    Dirty,
+}
+
+impl ST_Proof {
+    /// Parse an `ST_Proof` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_Proof::*;
+        Ok(match s.trim() {
+            "clean" => Clean,
+            "dirty" => Dirty,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::Dirty => "dirty",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_Proof {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_Proof> for String {
+    fn from(v: ST_Proof) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The type of protection applied to a document (`w_ST_DocProtect`, used by the
+/// `w:edit` attribute of the `w:documentProtection` child of document settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_DocProtect {
+    /// `none` — no protection.
+    None,
+    /// `readOnly` — read-only protection.
+    ReadOnly,
+    /// `comments` — only comments are allowed.
+    Comments,
+    /// `trackedChanges` — only tracked changes are allowed.
+    TrackedChanges,
+    /// `forms` — form fields protection.
+    Forms,
+}
+
+impl ST_DocProtect {
+    /// Parse an `ST_DocProtect` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_DocProtect::*;
+        Ok(match s.trim() {
+            "none" => None,
+            "readOnly" => ReadOnly,
+            "comments" => Comments,
+            "trackedChanges" => TrackedChanges,
+            "forms" => Forms,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::ReadOnly => "readOnly",
+            Self::Comments => "comments",
+            Self::TrackedChanges => "trackedChanges",
+            Self::Forms => "forms",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_DocProtect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_DocProtect> for String {
+    fn from(v: ST_DocProtect) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The mail merge document type (`w_ST_MailMergeDocType`, used by the `w:val`
+/// attribute of the `w:doctype` child of mail merge settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_MailMergeDocType {
+    /// `catalog` — a catalog document.
+    Catalog,
+    /// `envelopes` — an envelopes document.
+    Envelopes,
+    /// `mailingLabels` — a mailing labels document.
+    MailingLabels,
+    /// `formLetters` — a form letters document.
+    FormLetters,
+    /// `email` — an email document.
+    Email,
+    /// `fax` — a fax document.
+    Fax,
+}
+
+impl ST_MailMergeDocType {
+    /// Parse an `ST_MailMergeDocType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_MailMergeDocType::*;
+        Ok(match s.trim() {
+            "catalog" => Catalog,
+            "envelopes" => Envelopes,
+            "mailingLabels" => MailingLabels,
+            "formLetters" => FormLetters,
+            "email" => Email,
+            "fax" => Fax,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Catalog => "catalog",
+            Self::Envelopes => "envelopes",
+            Self::MailingLabels => "mailingLabels",
+            Self::FormLetters => "formLetters",
+            Self::Email => "email",
+            Self::Fax => "fax",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_MailMergeDocType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_MailMergeDocType> for String {
+    fn from(v: ST_MailMergeDocType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The mail merge destination (`w_ST_MailMergeDest`, used by the `w:val`
+/// attribute of the `w:dest` child of mail merge settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_MailMergeDest {
+    /// `newDocument` — merge into a new document.
+    NewDocument,
+    /// `printer` — merge to a printer.
+    Printer,
+    /// `email` — merge to email addresses.
+    Email,
+    /// `fax` — merge to fax numbers.
+    Fax,
+}
+
+impl ST_MailMergeDest {
+    /// Parse an `ST_MailMergeDest` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_MailMergeDest::*;
+        Ok(match s.trim() {
+            "newDocument" => NewDocument,
+            "printer" => Printer,
+            "email" => Email,
+            "fax" => Fax,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::NewDocument => "newDocument",
+            Self::Printer => "printer",
+            Self::Email => "email",
+            Self::Fax => "fax",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_MailMergeDest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_MailMergeDest> for String {
+    fn from(v: ST_MailMergeDest) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The field type of an ODSO mail merge field (`w_ST_MailMergeOdsoFMDFieldType`,
+/// used by the `w:val` attribute of the `w:fieldData` child of an ODSO field
+/// mapping).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_MailMergeOdsoFMDFieldType {
+    /// `null` — the field is empty.
+    Null,
+    /// `dbColumn` — the field maps to a database column.
+    DbColumn,
+}
+
+impl ST_MailMergeOdsoFMDFieldType {
+    /// Parse an `ST_MailMergeOdsoFMDFieldType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_MailMergeOdsoFMDFieldType::*;
+        Ok(match s.trim() {
+            "null" => Null,
+            "dbColumn" => DbColumn,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Null => "null",
+            Self::DbColumn => "dbColumn",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_MailMergeOdsoFMDFieldType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_MailMergeOdsoFMDFieldType> for String {
+    fn from(v: ST_MailMergeOdsoFMDFieldType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The mail merge data source type (`w_ST_MailMergeSourceType`, used by the
+/// `w:val` attribute of the `w:sourceType` child of mail merge settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_MailMergeSourceType {
+    /// `database` — a database data source.
+    Database,
+    /// `addressBook` — an address book data source.
+    AddressBook,
+    /// `document1` — a first document data source.
+    Document1,
+    /// `document2` — a second document data source.
+    Document2,
+    /// `text` — a plain text data source.
+    Text,
+    /// `email` — an email data source.
+    Email,
+    /// `native` — a native data source.
+    Native,
+    /// `legacy` — a legacy data source.
+    Legacy,
+    /// `master` — a master data source.
+    Master,
+}
+
+impl ST_MailMergeSourceType {
+    /// Parse an `ST_MailMergeSourceType` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_MailMergeSourceType::*;
+        Ok(match s.trim() {
+            "database" => Database,
+            "addressBook" => AddressBook,
+            "document1" => Document1,
+            "document2" => Document2,
+            "text" => Text,
+            "email" => Email,
+            "native" => Native,
+            "legacy" => Legacy,
+            "master" => Master,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Database => "database",
+            Self::AddressBook => "addressBook",
+            Self::Document1 => "document1",
+            Self::Document2 => "document2",
+            Self::Text => "text",
+            Self::Email => "email",
+            Self::Native => "native",
+            Self::Legacy => "legacy",
+            Self::Master => "master",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_MailMergeSourceType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_MailMergeSourceType> for String {
+    fn from(v: ST_MailMergeSourceType) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// A target screen size for mail merge (`w_ST_TargetScreenSz`, used by the
+/// `w:val` attribute of the `w:targetScreenSz` child of mail merge settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_TargetScreenSz {
+    /// `544x376`.
+    Size544x376,
+    /// `640x480`.
+    Size640x480,
+    /// `720x512`.
+    Size720x512,
+    /// `800x600`.
+    Size800x600,
+    /// `1024x768`.
+    Size1024x768,
+    /// `1152x882`.
+    Size1152x882,
+    /// `1152x900`.
+    Size1152x900,
+    /// `1280x1024`.
+    Size1280x1024,
+    /// `1600x1200`.
+    Size1600x1200,
+    /// `1800x1440`.
+    Size1800x1440,
+    /// `1920x1200`.
+    Size1920x1200,
+}
+
+impl ST_TargetScreenSz {
+    /// Parse an `ST_TargetScreenSz` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_TargetScreenSz::*;
+        Ok(match s.trim() {
+            "544x376" => Size544x376,
+            "640x480" => Size640x480,
+            "720x512" => Size720x512,
+            "800x600" => Size800x600,
+            "1024x768" => Size1024x768,
+            "1152x882" => Size1152x882,
+            "1152x900" => Size1152x900,
+            "1280x1024" => Size1280x1024,
+            "1600x1200" => Size1600x1200,
+            "1800x1440" => Size1800x1440,
+            "1920x1200" => Size1920x1200,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Size544x376 => "544x376",
+            Self::Size640x480 => "640x480",
+            Self::Size720x512 => "720x512",
+            Self::Size800x600 => "800x600",
+            Self::Size1024x768 => "1024x768",
+            Self::Size1152x882 => "1152x882",
+            Self::Size1152x900 => "1152x900",
+            Self::Size1280x1024 => "1280x1024",
+            Self::Size1600x1200 => "1600x1200",
+            Self::Size1800x1440 => "1800x1440",
+            Self::Size1920x1200 => "1920x1200",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_TargetScreenSz {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_TargetScreenSz> for String {
+    fn from(v: ST_TargetScreenSz) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The character spacing compression mode (`w_ST_CharacterSpacing`, used by the
+/// `w:val` attribute of the `w:characterSpacingControl` child of document
+/// settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_CharacterSpacing {
+    /// `doNotCompress` — do not compress punctuation.
+    DoNotCompress,
+    /// `compressPunctuation` — compress punctuation.
+    CompressPunctuation,
+    /// `compressPunctuationAndJapaneseKana` — compress punctuation and
+    /// Japanese kana.
+    CompressPunctuationAndJapaneseKana,
+}
+
+impl ST_CharacterSpacing {
+    /// Parse an `ST_CharacterSpacing` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_CharacterSpacing::*;
+        Ok(match s.trim() {
+            "doNotCompress" => DoNotCompress,
+            "compressPunctuation" => CompressPunctuation,
+            "compressPunctuationAndJapaneseKana" => CompressPunctuationAndJapaneseKana,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::DoNotCompress => "doNotCompress",
+            Self::CompressPunctuation => "compressPunctuation",
+            Self::CompressPunctuationAndJapaneseKana => "compressPunctuationAndJapaneseKana",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_CharacterSpacing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_CharacterSpacing> for String {
+    fn from(v: ST_CharacterSpacing) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// An index into the document color scheme (`w_ST_WmlColorSchemeIndex`, used by
+/// the attributes of the `w:clrSchemeMapping` child of document settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_WmlColorSchemeIndex {
+    /// `dark1`.
+    Dark1,
+    /// `light1`.
+    Light1,
+    /// `dark2`.
+    Dark2,
+    /// `light2`.
+    Light2,
+    /// `accent1`.
+    Accent1,
+    /// `accent2`.
+    Accent2,
+    /// `accent3`.
+    Accent3,
+    /// `accent4`.
+    Accent4,
+    /// `accent5`.
+    Accent5,
+    /// `accent6`.
+    Accent6,
+    /// `hyperlink`.
+    Hyperlink,
+    /// `followedHyperlink`.
+    FollowedHyperlink,
+}
+
+impl ST_WmlColorSchemeIndex {
+    /// Parse an `ST_WmlColorSchemeIndex` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_WmlColorSchemeIndex::*;
+        Ok(match s.trim() {
+            "dark1" => Dark1,
+            "light1" => Light1,
+            "dark2" => Dark2,
+            "light2" => Light2,
+            "accent1" => Accent1,
+            "accent2" => Accent2,
+            "accent3" => Accent3,
+            "accent4" => Accent4,
+            "accent5" => Accent5,
+            "accent6" => Accent6,
+            "hyperlink" => Hyperlink,
+            "followedHyperlink" => FollowedHyperlink,
+            other => return err!(other),
+        })
+    }
+
+    /// The canonical literal form.
+    pub const fn format(self) -> &'static str {
+        match self {
+            Self::Dark1 => "dark1",
+            Self::Light1 => "light1",
+            Self::Dark2 => "dark2",
+            Self::Light2 => "light2",
+            Self::Accent1 => "accent1",
+            Self::Accent2 => "accent2",
+            Self::Accent3 => "accent3",
+            Self::Accent4 => "accent4",
+            Self::Accent5 => "accent5",
+            Self::Accent6 => "accent6",
+            Self::Hyperlink => "hyperlink",
+            Self::FollowedHyperlink => "followedHyperlink",
+        }
+    }
+}
+
+impl std::fmt::Display for ST_WmlColorSchemeIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_WmlColorSchemeIndex> for String {
+    fn from(v: ST_WmlColorSchemeIndex) -> Self {
+        v.format().to_string()
+    }
+}
+
+/// The sort order of styles in the style pane (`w_ST_StyleSort`, used by the
+/// `w:val` attribute of the `w:stylePaneSortMethod` child of document settings).
+///
+/// The transitional schema additionally allows the values `0000`–`0005`, which
+/// are accepted by [`parse`](Self::parse) and preserved as-is via
+/// [`format`](Self::format).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ST_StyleSort {
+    /// `name`.
+    Name,
+    /// `priority`.
+    Priority,
+    /// `default`.
+    Default,
+    /// `font`.
+    Font,
+    /// `basedOn`.
+    BasedOn,
+    /// `type`.
+    Type,
+    /// A transitional-only numeric sort key (`0000`–`0005`).
+    Other(Box<str>),
+}
+
+impl ST_StyleSort {
+    /// Parse an `ST_StyleSort` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        use ST_StyleSort::*;
+        let s = s.trim();
+        Ok(match s {
+            "name" => Name,
+            "priority" => Priority,
+            "default" => Default,
+            "font" => Font,
+            "basedOn" => BasedOn,
+            "type" => Type,
+            "0000" | "0001" | "0002" | "0003" | "0004" | "0005" => Other(s.into()),
+            other => return err!(other),
+        })
+    }
+
+    /// The literal form of this value.
+    pub fn format(&self) -> &str {
+        match self {
+            Self::Name => "name",
+            Self::Priority => "priority",
+            Self::Default => "default",
+            Self::Font => "font",
+            Self::BasedOn => "basedOn",
+            Self::Type => "type",
+            Self::Other(s) => s,
+        }
+    }
+}
+
+impl std::fmt::Display for ST_StyleSort {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.format())
+    }
+}
+
+impl From<ST_StyleSort> for String {
+    fn from(v: ST_StyleSort) -> Self {
+        v.format().to_string()
+    }
+}
+
+literal_type!(
+    /// The mail merge data type (`w_ST_MailMergeDataType`, used by the `w:val`
+    /// attribute of the `w:dataType` child of mail merge settings).
+    ///
+    /// The specification defines this as `xsd:string`, so the value is stored
+    /// verbatim; the boundary (RELAX NG / XSD validation) enforces the set.
+    ST_MailMergeDataType
+);
+
+impl ST_MailMergeDataType {
+    /// Parse an `ST_MailMergeDataType` value (any string — the schema is
+    /// `xsd:string`).
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        Ok(Self(s.trim().into()))
+    }
+}
+
+literal_type!(
+    /// The caption position (`w_ST_CaptionPos`, used by the `w:pos` attribute
+    /// of the `w:caption` child of the caption settings).
+    ST_CaptionPos
+);
+
+impl ST_CaptionPos {
+    /// Parse an `ST_CaptionPos` value.
+    pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
+        match s.trim() {
+            "above" | "below" | "left" | "right" => Ok(Self(s.trim().into())),
+            other => err!(other),
+        }
+    }
+}
+
 literal_type!(
     /// Horizontal alignment: `left`, `center`, `right`, `inside`, or `outside`.
     ST_XAlign
@@ -3020,5 +4953,240 @@ mod tests {
         );
         assert_eq!(ST_CombineBrackets::Round.format(), "round");
         assert!(ST_CombineBrackets::parse("paren").is_err());
+    }
+
+    #[test]
+    fn view() {
+        for (v, expect) in [
+            ("none", ST_View::None),
+            ("print", ST_View::Print),
+            ("outline", ST_View::Outline),
+            ("masterPages", ST_View::MasterPages),
+            ("normal", ST_View::Normal),
+            ("web", ST_View::Web),
+        ] {
+            let got = ST_View::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_View::parse("draft").is_err());
+        assert!(ST_View::parse("").is_err());
+    }
+
+    #[test]
+    fn zoom() {
+        for (v, expect) in [
+            ("none", ST_Zoom::None),
+            ("fullPage", ST_Zoom::FullPage),
+            ("bestFit", ST_Zoom::BestFit),
+            ("textFit", ST_Zoom::TextFit),
+        ] {
+            let got = ST_Zoom::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_Zoom::parse("fit").is_err());
+        assert!(ST_Zoom::parse("").is_err());
+    }
+
+    #[test]
+    fn proof() {
+        for (v, expect) in [("clean", ST_Proof::Clean), ("dirty", ST_Proof::Dirty)] {
+            let got = ST_Proof::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_Proof::parse("cleanish").is_err());
+    }
+
+    #[test]
+    fn doc_protect() {
+        for (v, expect) in [
+            ("none", ST_DocProtect::None),
+            ("readOnly", ST_DocProtect::ReadOnly),
+            ("comments", ST_DocProtect::Comments),
+            ("trackedChanges", ST_DocProtect::TrackedChanges),
+            ("forms", ST_DocProtect::Forms),
+        ] {
+            let got = ST_DocProtect::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_DocProtect::parse("encrypted").is_err());
+        assert!(ST_DocProtect::parse("").is_err());
+    }
+
+    #[test]
+    fn mail_merge_types() {
+        for (v, expect) in [
+            ("catalog", ST_MailMergeDocType::Catalog),
+            ("envelopes", ST_MailMergeDocType::Envelopes),
+            ("mailingLabels", ST_MailMergeDocType::MailingLabels),
+            ("formLetters", ST_MailMergeDocType::FormLetters),
+            ("email", ST_MailMergeDocType::Email),
+            ("fax", ST_MailMergeDocType::Fax),
+        ] {
+            let got = ST_MailMergeDocType::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_MailMergeDocType::parse("letter").is_err());
+
+        for (v, expect) in [
+            ("newDocument", ST_MailMergeDest::NewDocument),
+            ("printer", ST_MailMergeDest::Printer),
+            ("email", ST_MailMergeDest::Email),
+            ("fax", ST_MailMergeDest::Fax),
+        ] {
+            let got = ST_MailMergeDest::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_MailMergeDest::parse("screen").is_err());
+
+        for (v, expect) in [
+            ("null", ST_MailMergeOdsoFMDFieldType::Null),
+            ("dbColumn", ST_MailMergeOdsoFMDFieldType::DbColumn),
+        ] {
+            let got = ST_MailMergeOdsoFMDFieldType::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_MailMergeOdsoFMDFieldType::parse("column").is_err());
+
+        for (v, expect) in [
+            ("database", ST_MailMergeSourceType::Database),
+            ("addressBook", ST_MailMergeSourceType::AddressBook),
+            ("document1", ST_MailMergeSourceType::Document1),
+            ("document2", ST_MailMergeSourceType::Document2),
+            ("text", ST_MailMergeSourceType::Text),
+            ("email", ST_MailMergeSourceType::Email),
+            ("native", ST_MailMergeSourceType::Native),
+            ("legacy", ST_MailMergeSourceType::Legacy),
+            ("master", ST_MailMergeSourceType::Master),
+        ] {
+            let got = ST_MailMergeSourceType::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_MailMergeSourceType::parse("spreadsheet").is_err());
+    }
+
+    #[test]
+    fn target_screen_sz() {
+        for (v, expect) in [
+            ("544x376", ST_TargetScreenSz::Size544x376),
+            ("640x480", ST_TargetScreenSz::Size640x480),
+            ("720x512", ST_TargetScreenSz::Size720x512),
+            ("800x600", ST_TargetScreenSz::Size800x600),
+            ("1024x768", ST_TargetScreenSz::Size1024x768),
+            ("1152x882", ST_TargetScreenSz::Size1152x882),
+            ("1152x900", ST_TargetScreenSz::Size1152x900),
+            ("1280x1024", ST_TargetScreenSz::Size1280x1024),
+            ("1600x1200", ST_TargetScreenSz::Size1600x1200),
+            ("1800x1440", ST_TargetScreenSz::Size1800x1440),
+            ("1920x1200", ST_TargetScreenSz::Size1920x1200),
+        ] {
+            let got = ST_TargetScreenSz::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_TargetScreenSz::parse("3840x2160").is_err());
+        assert!(ST_TargetScreenSz::parse("").is_err());
+    }
+
+    #[test]
+    fn character_spacing() {
+        for (v, expect) in [
+            ("doNotCompress", ST_CharacterSpacing::DoNotCompress),
+            (
+                "compressPunctuation",
+                ST_CharacterSpacing::CompressPunctuation,
+            ),
+            (
+                "compressPunctuationAndJapaneseKana",
+                ST_CharacterSpacing::CompressPunctuationAndJapaneseKana,
+            ),
+        ] {
+            let got = ST_CharacterSpacing::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_CharacterSpacing::parse("compress").is_err());
+    }
+
+    #[test]
+    fn wml_color_scheme_index() {
+        for (v, expect) in [
+            ("dark1", ST_WmlColorSchemeIndex::Dark1),
+            ("light1", ST_WmlColorSchemeIndex::Light1),
+            ("dark2", ST_WmlColorSchemeIndex::Dark2),
+            ("light2", ST_WmlColorSchemeIndex::Light2),
+            ("accent1", ST_WmlColorSchemeIndex::Accent1),
+            ("accent2", ST_WmlColorSchemeIndex::Accent2),
+            ("accent3", ST_WmlColorSchemeIndex::Accent3),
+            ("accent4", ST_WmlColorSchemeIndex::Accent4),
+            ("accent5", ST_WmlColorSchemeIndex::Accent5),
+            ("accent6", ST_WmlColorSchemeIndex::Accent6),
+            ("hyperlink", ST_WmlColorSchemeIndex::Hyperlink),
+            (
+                "followedHyperlink",
+                ST_WmlColorSchemeIndex::FollowedHyperlink,
+            ),
+        ] {
+            let got = ST_WmlColorSchemeIndex::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_WmlColorSchemeIndex::parse("accent7").is_err());
+    }
+
+    #[test]
+    fn style_sort() {
+        for (v, expect) in [
+            ("name", ST_StyleSort::Name),
+            ("priority", ST_StyleSort::Priority),
+            ("default", ST_StyleSort::Default),
+            ("font", ST_StyleSort::Font),
+            ("basedOn", ST_StyleSort::BasedOn),
+            ("type", ST_StyleSort::Type),
+        ] {
+            let got = ST_StyleSort::parse(v).unwrap();
+            assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        // The transitional schema additionally allows `0000`–`0005`, which are
+        // preserved as-is.
+        for v in ["0000", "0001", "0002", "0003", "0004", "0005"] {
+            let got = ST_StyleSort::parse(v).unwrap();
+            assert_eq!(got, ST_StyleSort::Other(v.into()), "{v}");
+            assert_eq!(got.format(), v);
+        }
+        assert!(ST_StyleSort::parse("0006").is_err());
+        assert!(ST_StyleSort::parse("").is_err());
+    }
+
+    #[test]
+    fn mail_merge_data_type() {
+        let got = ST_MailMergeDataType::parse("native").unwrap();
+        assert_eq!(got.format(), "native");
+        assert_eq!(got, ST_MailMergeDataType::from("native".to_string()));
+        let _ = ST_MailMergeDataType::from("native".to_owned());
+        assert_eq!(String::from(got), "native");
+    }
+
+    #[test]
+    fn caption_pos() {
+        for (v, expect) in [
+            ("above", "above"),
+            ("below", "below"),
+            ("left", "left"),
+            ("right", "right"),
+        ] {
+            let got = ST_CaptionPos::parse(v).unwrap();
+            assert_eq!(got.format(), expect);
+            assert_eq!(got.to_string(), expect);
+        }
+        assert!(ST_CaptionPos::parse("center").is_err());
     }
 }

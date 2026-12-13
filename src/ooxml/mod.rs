@@ -30,17 +30,36 @@ pub use error::OOXMLPartError;
 pub use part_name::{ConformanceClass, PartName};
 pub use schema::{parse_schema, validate_xml};
 pub use shared_types::{
-    ST_Border, ST_CalendarType, ST_ChapterSep, ST_CombineBrackets, ST_ConformanceClass,
-    ST_DecimalNumber, ST_DocGrid, ST_Em, ST_FixedPercentage, ST_Guid, ST_HdrFtr, ST_HeightRule,
-    ST_HexColor, ST_HexColorRGB, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang,
-    ST_LineNumberRestart, ST_LineSpacingRule, ST_MeasurementOrPercent, ST_Merge, ST_NumberFormat,
-    ST_OnOff, ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
-    ST_Panose, ST_Percentage, ST_PositiveFixedPercentage, ST_PositivePercentage,
-    ST_PositiveUniversalMeasure, ST_RelationshipId, ST_SectionMark, ST_Shd, ST_ShortHexNumber,
-    ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_TblLayoutType, ST_TblWidthType,
-    ST_TextDirection, ST_TextEffect, ST_TextScale, ST_Theme, ST_TwipsMeasure, ST_Underline,
-    ST_UniversalMeasure, ST_UnsignedDecimalNumber, ST_VerticalAlignRun, ST_VerticalJc, ST_XAlign,
-    ST_XmlName, ST_YAlign,
+    ST_AnnotationVMerge, ST_Border, ST_CalendarType, ST_CaptionPos, ST_ChapterSep,
+    ST_CharacterSpacing, ST_CombineBrackets, ST_ConformanceClass, ST_DecimalNumber,
+    ST_DisplacedByCustomXml, ST_DocGrid, ST_DocProtect, ST_DropCap, ST_EdnPos, ST_Em,
+    ST_FixedPercentage, ST_FrameLayout, ST_FrameScrollbar, ST_FtnEdn, ST_FtnPos, ST_FontFamily,
+    ST_Guid, ST_HAnchor, ST_HdrFtr, ST_HeightRule, ST_HexColor, ST_HexColorRGB, ST_Highlight,
+    ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix, ST_LineNumberRestart,
+    ST_LineSpacingRule, ST_LongHexNumber, ST_MailMergeDataType, ST_MailMergeDest,
+    ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
+    ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
+    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
+    ST_Panose, ST_PixelsMeasure, ST_Percentage, ST_Pitch, ST_PositiveFixedPercentage,
+    ST_PositivePercentage, ST_PositiveUniversalMeasure, ST_Proof, ST_RelationshipId,
+    ST_RestartNumber, ST_SectionMark, ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure,
+    ST_SignedTwipsMeasure, ST_String, ST_StyleSort, ST_StyleType, ST_TabJc, ST_TabTlc,
+    ST_TargetScreenSz, ST_TblLayoutType, ST_TblStyleOverrideType, ST_TblWidthType,
+    ST_TextAlignment, ST_TextDirection, ST_TextEffect, ST_TextScale, ST_TextboxTightWrap,
+    ST_Theme, ST_TwipsMeasure, ST_Underline, ST_UniversalMeasure, ST_UnsignedDecimalNumber,
+    ST_VAnchor, ST_VerticalAlignRun, ST_VerticalJc, ST_View, ST_WmlColorSchemeIndex, ST_Wrap,
+    ST_XAlign, ST_XmlName, ST_YAlign, ST_Zoom,
+};
+pub use wordprocessingml::{
+    AbstractNum, Caption, ColorSchemeMapping, Comment, Comments, Compat, CompatSetting,
+    DocDefaults, DocRsids, DocVar, DocumentProtection, Div, DivBorders, Divs, Endnotes, Font,
+    FontRel, FontSig, FontTable, FootnoteEndnote, Footnotes, Frame, Frameset, FramesetSplitbar,
+    FtnEdnDocProps, FtnEdnSepRef, HeaderFooter, HeaderFooterReference, Kinsoku, LatentStyles,
+    LevelText, LsdException, Lvl, LvlLegacy, MailMerge, Num, NumFmt, NumLvl, NumPicBullet,
+    NumPr, Numbering, Odso, OdsoFieldMapData, OptimizeForBrowser, PropertyChange, ProofState,
+    ReadingModeInkLockDown, SaveThroughXslt, Settings, SmartTagType, Style, StylePaneFormatFilter,
+    Styles, TableStyleProperties, ThemeFontLang, TrackChange, TrackChangesView, TrackedChange,
+    WebSettings, WriteProtection, WritingStyle, Zoom,
 };
 
 /// Content-part default namespaces for each conformance class, as specified by
@@ -88,37 +107,34 @@ pub fn validate_part(
 /// Size of the stack an OOXML schema validator may need. Transitional
 /// grammars (WordprocessingML main document and its VML/DrawingML includes)
 /// are deep enough that the RELAX NG validator recurses well past the
-/// default libtest worker-thread stack, so validation that can be deep is
-/// run on a thread with a generous stack.
-#[cfg(test)]
+/// default thread stack, so validation that can be deep is run on a thread
+/// with a generous stack.
 const VALIDATION_STACK: usize = 64 * 1024 * 1024;
 
 /// Run `f` on a dedicated thread with an enlarged stack, propagating its
 /// result back to the caller. A panic in the worker is re-raised here so the
 /// real failure reaches the test runner.
-#[cfg(test)]
-pub(crate) fn with_large_stack<T>(f: impl FnOnce() -> T + Send + 'static) -> T
-where
-    T: Send + 'static,
-{
-    let handle = std::thread::Builder::new()
-        .stack_size(VALIDATION_STACK)
-        .spawn(f)
-        .expect("could not spawn validation thread");
-    match handle.join() {
-        Ok(result) => result,
-        Err(payload) => {
-            if let Some(message) = payload.downcast_ref::<String>() {
-                panic!("{}", message);
+pub(crate) fn with_large_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .stack_size(VALIDATION_STACK)
+            .spawn_scoped(scope, f)
+            .expect("could not spawn validation thread");
+        match handle.join() {
+            Ok(result) => result,
+            Err(payload) => {
+                if let Some(message) = payload.downcast_ref::<String>() {
+                    panic!("{}", message);
+                }
+                let payload = if let Some(message) = payload.downcast_ref::<&str>() {
+                    (*message).to_string()
+                } else {
+                    "panic in validation thread".to_string()
+                };
+                panic!("{payload}");
             }
-            let payload = if let Some(message) = payload.downcast_ref::<&str>() {
-                (*message).to_string()
-            } else {
-                "panic in validation thread".to_string()
-            };
-            panic!("{payload}");
         }
-    }
+    })
 }
 
 #[cfg(test)]
