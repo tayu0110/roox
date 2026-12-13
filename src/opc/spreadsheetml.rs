@@ -1,0 +1,390 @@
+//! SpreadsheetML (an Excel workbook, the `.xlsx` family) part support.
+//!
+//! This bridges the OPC [`Package`](super::Package) to the SpreadsheetML
+//! workbook model in [`crate::ooxml::spreadsheetml`]. A SpreadsheetML
+//! workbook is stored in the package as:
+//!
+//! - the workbook part `xl/workbook.xml`, whose media type is the
+//!   well-known `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml`;
+//! - a relationship of type
+//!   `http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument`
+//!   (strict) or
+//!   `http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument`
+//!   (transitional) from the package to that part;
+//! - one worksheet part per sheet declared by the workbook, whose media type
+//!   is `application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml`,
+//!   referenced from the workbook part through the relationship `Id` recorded
+//!   in each sheet's `r:id` attribute.
+//!
+//! [`SpreadsheetML::from_package`] resolves the workbook part through the
+//! `officeDocument` relationship, validates it against the correct schema for
+//! the conformance class, and maps it to the model. [`SpreadsheetML::to_package`]
+//! performs the inverse: it writes the workbook part, records its media type,
+//! records the `officeDocument` relationship, and writes a placeholder part for
+//! every sheet the workbook declares.
+//!
+//! # Reference
+//! - ISO/IEC 29500-2:2021 (Open Packaging Conventions)
+//! - ISO/IEC 29500-1:2021, Clause 18 (SpreadsheetML)
+
+use anyxml::uri::URIString;
+
+use crate::ooxml::ConformanceClass;
+use crate::ooxml::spreadsheetml::{Sheet, Workbook};
+use crate::opc::{
+    content_types::ContentTypes,
+    error::PackageError,
+    part::Part,
+    relationships::{Relationship, RelationshipMode, Relationships},
+};
+
+/// The workbook part name of a SpreadsheetML package.
+pub const SPREADSHEETML_WORKBOOK_PART_NAME: &str = "xl/workbook.xml";
+
+/// The media type of a SpreadsheetML workbook part.
+pub const SPREADSHEETML_SHEET_MAIN_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+
+/// The media type of a SpreadsheetML worksheet part.
+pub const SPREADSHEETML_WORKSHEET_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+
+/// The office-document relationship type that names the workbook part (strict).
+pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument";
+
+/// The office-document relationship type that names the workbook part
+/// (transitional).
+pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+
+/// The worksheet relationship type that names a worksheet part (strict).
+pub const WORKSHEET_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/worksheet";
+
+/// The worksheet relationship type that names a worksheet part
+/// (transitional).
+pub const WORKSHEET_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet";
+
+/// An Office Open XML SpreadsheetML workbook (an Excel workbook).
+///
+/// Hold one to build, read, and write SpreadsheetML content from and to an
+/// OPC package. The workbook part carries the sheet table; the worksheet
+/// parts themselves are not yet modelled — writing a package inserts a
+/// placeholder worksheet for every declared sheet so the package's
+/// relationships remain resolvable.
+#[derive(Debug)]
+pub struct SpreadsheetML {
+    /// The workbook model.
+    workbook: Workbook,
+    /// The conformance class, mirroring `workbook.conformance`.
+    conformance: ConformanceClass,
+    /// The relationship `Id` used to reference the workbook part from the
+    /// package when writing.
+    workbook_rid: String,
+    /// The relationship `Id` used to reference each worksheet part from the
+    /// workbook part when writing. Keys are the sheet table `r:id` values.
+    worksheet_rids: Vec<String>,
+}
+
+impl SpreadsheetML {
+    /// Create a new, empty workbook with the given conformance class.
+    pub fn new(conformance: ConformanceClass) -> Self {
+        Self {
+            workbook: Workbook::with_conformance(conformance),
+            conformance,
+            workbook_rid: "rId1".into(),
+            worksheet_rids: Vec::new(),
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// The underlying SpreadsheetML workbook model.
+    pub fn workbook(&self) -> &Workbook {
+        &self.workbook
+    }
+
+    /// The underlying SpreadsheetML workbook model, mutably.
+    pub fn workbook_mut(&mut self) -> &mut Workbook {
+        &mut self.workbook
+    }
+
+    /// Declare a sheet on the workbook and assign the relationship `Id` that
+    /// will reference its worksheet part. Returns the assigned `Id`.
+    ///
+    /// `sheet_id` is the sheet table's `sheetId` attribute; the worksheet part
+    /// is written as `xl/worksheets/sheet{n}.xml`, where `n` is the 1-based
+    /// position of the sheet in the sheet table.
+    pub fn push_sheet(&mut self, name: impl Into<String>, sheet_id: u64) -> String {
+        let r_id = format!("rId{}", self.workbook.sheets().sheets().len() + 2);
+        let sheet = Sheet::new(name.into(), sheet_id, r_id.clone());
+        self.workbook.sheets_mut().push(sheet);
+        self.worksheet_rids.push(r_id.clone());
+        r_id
+    }
+
+    /// Write this workbook to an OPC package, producing a fully-populated
+    /// package (Media Types, root relationships, the workbook part, and a
+    /// placeholder part for every declared sheet).
+    ///
+    /// The returned package's `base_uri` is `base_uri`, its Media Types stream
+    /// declares the workbook part's media type, and its root relationships name
+    /// the workbook part with the `officeDocument` relationship type.
+    ///
+    /// # Errors
+    /// Returns [`PackageError`] if the package base URI is not absolute, if an
+    /// XML or ZIP operation fails, or if any underlying OOXML operation fails.
+    pub fn to_package(&self, base_uri: &URIString) -> Result<crate::opc::Package, PackageError> {
+        use crate::opc::Package;
+
+        if !base_uri.is_absolute() {
+            return Err(PackageError::BaseURINotAbsolute);
+        }
+
+        let workbook_xml = self.workbook.to_xml();
+
+        let mut package = Package::new(base_uri)?;
+
+        let mut content_types = ContentTypes::default();
+        content_types.set_default(
+            "rels",
+            "application/vnd.openxmlformats-package.relationships+xml",
+        );
+        content_types.set_override(
+            SPREADSHEETML_WORKBOOK_PART_NAME,
+            SPREADSHEETML_SHEET_MAIN_MEDIA_TYPE,
+        );
+        package.replace_content_types(content_types);
+
+        let relationship_type = match self.conformance {
+            ConformanceClass::Strict => OFFICE_DOCUMENT_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let worksheet_relationship_type = match self.conformance {
+            ConformanceClass::Strict => WORKSHEET_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => WORKSHEET_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+
+        let mut root = Relationships::new(base_uri, "")?;
+        root.insert(Relationship::new(
+            self.workbook_rid.clone(),
+            relationship_type,
+            SPREADSHEETML_WORKBOOK_PART_NAME,
+            RelationshipMode::Internal,
+        )?);
+        package.replace_root_relationships(root);
+
+        // The worksheet parts are referenced from the workbook part through
+        // their relationships, written in `xl/_rels/workbook.xml.rels`.
+        let mut workbook_rels = Relationships::new(base_uri, SPREADSHEETML_WORKBOOK_PART_NAME)?;
+        for (index, r_id) in self.worksheet_rids.iter().enumerate() {
+            let part_name = format!("worksheets/sheet{}.xml", index + 1);
+            workbook_rels.insert(Relationship::new(
+                r_id.clone(),
+                worksheet_relationship_type,
+                &part_name,
+                RelationshipMode::Internal,
+            )?);
+        }
+        package.insert_relationships(SPREADSHEETML_WORKBOOK_PART_NAME, workbook_rels);
+
+        let workbook_part = Part::new(
+            SPREADSHEETML_WORKBOOK_PART_NAME,
+            Some(SPREADSHEETML_SHEET_MAIN_MEDIA_TYPE),
+            workbook_xml,
+        );
+        package.insert_part(workbook_part);
+
+        for index in 0..self.worksheet_rids.len() {
+            let part_name = format!("xl/worksheets/sheet{}.xml", index + 1);
+            let worksheet_part = Part::new(
+                &part_name,
+                Some(SPREADSHEETML_WORKSHEET_MEDIA_TYPE),
+                empty_worksheet_xml(self.conformance),
+            );
+            package.insert_part(worksheet_part);
+        }
+
+        Ok(package)
+    }
+
+    /// Read a SpreadsheetML workbook from an OPC package.
+    ///
+    /// The workbook part is resolved via the package's `officeDocument`
+    /// relationship, validated against the schema for the specified
+    /// conformance class, and mapped to the model.
+    ///
+    /// # Errors
+    /// Returns [`PackageError`] if the package is malformed, the workbook part
+    /// is not present or cannot be resolved, or the part's XML does not
+    /// validate.
+    pub fn from_package(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Self, PackageError> {
+        let part = Self::resolve_workbook_part(package).ok_or_else(|| {
+            PackageError::MissingRequiredPart(
+                "officeDocument relationship to the workbook part".to_string(),
+            )
+        })?;
+        let xml = part.text()?;
+        let workbook = Workbook::from_xml(xml, conformance)?;
+        let worksheet_rids = workbook
+            .sheets()
+            .sheets()
+            .iter()
+            .map(|s| s.r_id().format().to_string())
+            .collect();
+        Ok(Self {
+            workbook,
+            conformance,
+            workbook_rid: "rId1".into(),
+            worksheet_rids,
+        })
+    }
+
+    /// Resolve the workbook part of a SpreadsheetML package, using the
+    /// package's `officeDocument` relationship to find its part name.
+    fn resolve_workbook_part(package: &crate::opc::Package) -> Option<&Part> {
+        let part_name = Self::workbook_part_name(package)?;
+        package.part(&part_name)
+    }
+
+    /// The resolved part name of the workbook part, if the package's root
+    /// relationships name one through an `officeDocument` relationship.
+    fn workbook_part_name(package: &crate::opc::Package) -> Option<String> {
+        let root = package.root_relationships()?;
+        let is_office = |r: &Relationship| {
+            r.r#type() == OFFICE_DOCUMENT_RELATIONSHIP_TYPE
+                || r.r#type() == OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let rel = root.iter().find(|r| is_office(r))?;
+        root.resolved(rel).ok()
+    }
+}
+
+/// A schema-valid, empty worksheet placeholder for the given conformance class.
+///
+/// The worksheet content model is not yet implemented; this placeholder keeps
+/// the package's relationships resolvable until worksheet modelling lands.
+fn empty_worksheet_xml(conformance: ConformanceClass) -> String {
+    let (default_ns, r_ns) = match conformance {
+        ConformanceClass::Strict => (
+            "http://purl.oclc.org/ooxml/spreadsheetml/main",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships",
+        ),
+        ConformanceClass::Transitional => (
+            "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        ),
+    };
+    format!(
+        "<sml:worksheet xmlns:sml=\"{default_ns}\" xmlns:r=\"{r_ns}\"><sml:sheetData/></sml:worksheet>"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::opc::Package;
+
+    #[test]
+    fn relationship_types_are_distinct() {
+        assert_ne!(
+            OFFICE_DOCUMENT_RELATIONSHIP_TYPE,
+            OFFICE_DOCUMENT_RELATIONSHIP_TYPE_TRANSITIONAL
+        );
+        assert_ne!(
+            WORKSHEET_RELATIONSHIP_TYPE,
+            WORKSHEET_RELATIONSHIP_TYPE_TRANSITIONAL
+        );
+        assert!(OFFICE_DOCUMENT_RELATIONSHIP_TYPE.starts_with("http://"));
+        assert!(WORKSHEET_RELATIONSHIP_TYPE.starts_with("http://"));
+    }
+
+    #[test]
+    fn workbook_round_trip_strict() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(SPREADSHEETML_WORKBOOK_PART_NAME).is_some());
+        assert!(
+            package.content_types().media_type_of(SPREADSHEETML_WORKBOOK_PART_NAME)
+                == Some(SPREADSHEETML_SHEET_MAIN_MEDIA_TYPE)
+        );
+        assert!(package.part("xl/worksheets/sheet1.xml").is_some());
+
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.conformance(), ConformanceClass::Strict);
+        assert_eq!(doc2.workbook().sheets().sheets().len(), 1);
+        let sheet = &doc2.workbook().sheets().sheets()[0];
+        assert_eq!(sheet.name().format(), "Sheet1");
+        assert_eq!(sheet.sheet_id(), 1);
+        assert_eq!(sheet.r_id().format(), "rId2");
+    }
+
+    #[test]
+    fn workbook_round_trip_transitional() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Transitional);
+        doc.push_sheet("Sheet1", 1);
+        doc.push_sheet("Sheet2", 2);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(SPREADSHEETML_WORKBOOK_PART_NAME).is_some());
+        assert!(package.part("xl/worksheets/sheet1.xml").is_some());
+        assert!(package.part("xl/worksheets/sheet2.xml").is_some());
+
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert_eq!(doc2.conformance(), ConformanceClass::Transitional);
+        assert_eq!(doc2.workbook().sheets().sheets().len(), 2);
+        assert_eq!(
+            doc2.workbook().sheets().sheets()[0].name().format(),
+            "Sheet1"
+        );
+        assert_eq!(
+            doc2.workbook().sheets().sheets()[1].name().format(),
+            "Sheet2"
+        );
+    }
+
+    #[test]
+    fn worksheet_relationship_resolves() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+
+        let package = doc.to_package(&base).unwrap();
+        let rels = package
+            .relationships_of(SPREADSHEETML_WORKBOOK_PART_NAME)
+            .expect("workbook part must have relationships");
+        let worksheet_rel = rels
+            .iter()
+            .find(|r| r.r#type() == WORKSHEET_RELATIONSHIP_TYPE)
+            .expect("worksheet relationship must exist");
+        assert_eq!(rels.resolved(worksheet_rel).unwrap(), "xl/worksheets/sheet1.xml");
+    }
+
+    #[test]
+    fn missing_office_document_relationship_rejected() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let package = Package::new(&base).unwrap();
+        let result = SpreadsheetML::from_package(&package, ConformanceClass::Strict);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn non_absolute_base_uri_rejected() {
+        let base = URIString::parse("w.xlsx").unwrap();
+        let doc = SpreadsheetML::new(ConformanceClass::Strict);
+        let result = doc.to_package(&base);
+        assert!(matches!(result, Err(PackageError::BaseURINotAbsolute)));
+    }
+}
