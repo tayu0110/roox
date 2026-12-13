@@ -56,7 +56,7 @@ pub use wordprocessingml::{
     FontRel, FontSig, FontTable, FootnoteEndnote, Footnotes, Frame, Frameset, FramesetSplitbar,
     FtnEdnDocProps, FtnEdnSepRef, HeaderFooter, HeaderFooterReference, Kinsoku, LatentStyles,
     LevelText, LsdException, Lvl, LvlLegacy, MailMerge, Num, NumFmt, NumLvl, NumPicBullet,
-    Numbering, Odso, OdsoFieldMapData, OptimizeForBrowser, ProofState, ReadingModeInkLockDown,
+    NumPr, Numbering, Odso, OdsoFieldMapData, OptimizeForBrowser, ProofState, ReadingModeInkLockDown,
     SaveThroughXslt, Settings, SmartTagType, Style, StylePaneFormatFilter, Styles,
     TableStyleProperties, ThemeFontLang, TrackChange, TrackChangesView, TrackedChange, WebSettings,
     WriteProtection, WritingStyle, Zoom,
