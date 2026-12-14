@@ -30,7 +30,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::spreadsheetml::{Sheet, SharedStringTable, Workbook};
+use crate::ooxml::spreadsheetml::{Sheet, SharedStringTable, Worksheet, Workbook};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -100,9 +100,13 @@ pub struct SpreadsheetML {
     /// The relationship `Id` used to reference the workbook part from the
     /// package when writing.
     workbook_rid: String,
-    /// The relationship `Id` used to reference each worksheet part from the
-    /// workbook part when writing. Keys are the sheet table `r:id` values.
-    worksheet_rids: Vec<String>,
+    /// The relationship `Id` of each sheet entry in the workbook's sheet
+    /// table, in order. Each `rId{index + 2}` references the sheet's
+    /// worksheet part `xl/worksheets/sheet{index + 1}.xml`.
+    sheet_rids: Vec<String>,
+    /// The worksheet models, one per entry of the workbook's sheet table, in
+    /// order.
+    worksheets: Vec<Worksheet>,
     /// The shared string table, if the workbook declares string cells.
     shared_strings: SharedStringTable,
 }
@@ -114,7 +118,8 @@ impl SpreadsheetML {
             workbook: Workbook::with_conformance(conformance),
             conformance,
             workbook_rid: "rId1".into(),
-            worksheet_rids: Vec::new(),
+            sheet_rids: Vec::new(),
+            worksheets: Vec::new(),
             shared_strings: SharedStringTable::with_conformance(conformance),
         }
     }
@@ -151,11 +156,28 @@ impl SpreadsheetML {
     /// is written as `xl/worksheets/sheet{n}.xml`, where `n` is the 1-based
     /// position of the sheet in the sheet table.
     pub fn push_sheet(&mut self, name: impl Into<String>, sheet_id: u64) -> String {
-        let r_id = format!("rId{}", self.workbook.sheets().sheets().len() + 2);
+        let r_id = format!("rId{}", self.sheet_rids.len() + 2);
         let sheet = Sheet::new(name.into(), sheet_id, r_id.clone());
         self.workbook.sheets_mut().push(sheet);
-        self.worksheet_rids.push(r_id.clone());
+        self.sheet_rids.push(r_id.clone());
+        self.worksheets.push(Worksheet::with_conformance(self.conformance));
         r_id
+    }
+
+    /// The worksheet of the sheet at `index` in the workbook's sheet table.
+    pub fn worksheet(&self, index: usize) -> Option<&Worksheet> {
+        self.worksheets.get(index)
+    }
+
+    /// The worksheet of the sheet at `index` in the workbook's sheet table,
+    /// mutably.
+    pub fn worksheet_mut(&mut self, index: usize) -> Option<&mut Worksheet> {
+        self.worksheets.get_mut(index)
+    }
+
+    /// The worksheet models, one per entry of the workbook's sheet table.
+    pub fn worksheets(&self) -> &[Worksheet] {
+        &self.worksheets
     }
 
     /// Write this workbook to an OPC package, producing a fully-populated
@@ -218,7 +240,7 @@ impl SpreadsheetML {
         // The worksheet parts are referenced from the workbook part through
         // their relationships, written in `xl/_rels/workbook.xml.rels`.
         let mut workbook_rels = Relationships::new(base_uri, SPREADSHEETML_WORKBOOK_PART_NAME)?;
-        for (index, r_id) in self.worksheet_rids.iter().enumerate() {
+        for (index, r_id) in self.sheet_rids.iter().enumerate() {
             let part_name = format!("worksheets/sheet{}.xml", index + 1);
             workbook_rels.insert(Relationship::new(
                 r_id.clone(),
@@ -232,7 +254,7 @@ impl SpreadsheetML {
             ConformanceClass::Transitional => SHARED_STRINGS_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         if !self.shared_strings.strings().is_empty() {
-            let shared_strings_rid = format!("rId{}", self.worksheet_rids.len() + 2);
+            let shared_strings_rid = format!("rId{}", self.sheet_rids.len() + 2);
             workbook_rels.insert(Relationship::new(
                 shared_strings_rid,
                 shared_strings_relationship_type,
@@ -249,12 +271,12 @@ impl SpreadsheetML {
         );
         package.insert_part(workbook_part);
 
-        for index in 0..self.worksheet_rids.len() {
+        for (index, worksheet) in self.worksheets.iter().enumerate() {
             let part_name = format!("xl/worksheets/sheet{}.xml", index + 1);
             let worksheet_part = Part::new(
                 &part_name,
                 Some(SPREADSHEETML_WORKSHEET_MEDIA_TYPE),
-                empty_worksheet_xml(self.conformance),
+                worksheet.to_xml(),
             );
             package.insert_part(worksheet_part);
         }
@@ -292,18 +314,20 @@ impl SpreadsheetML {
         })?;
         let xml = part.text()?;
         let workbook = Workbook::from_xml(xml, conformance)?;
-        let worksheet_rids = workbook
+        let sheet_rids = workbook
             .sheets()
             .sheets()
             .iter()
             .map(|s| s.r_id().format().to_string())
             .collect();
+        let worksheets = Self::resolve_worksheets(package, &workbook, conformance)?;
         let shared_strings = Self::resolve_shared_strings(package, conformance)?;
         Ok(Self {
             workbook,
             conformance,
             workbook_rid: "rId1".into(),
-            worksheet_rids,
+            sheet_rids,
+            worksheets,
             shared_strings,
         })
     }
@@ -313,6 +337,43 @@ impl SpreadsheetML {
     fn resolve_workbook_part(package: &crate::opc::Package) -> Option<&Part> {
         let part_name = Self::workbook_part_name(package)?;
         package.part(&part_name)
+    }
+
+    /// Resolve one worksheet model per entry of the workbook's sheet table, in
+    /// order, through the workbook part's `worksheet` relationships (matched
+    /// by each sheet's `r:id`).
+    fn resolve_worksheets(
+        package: &crate::opc::Package,
+        workbook: &Workbook,
+        conformance: ConformanceClass,
+    ) -> Result<Vec<Worksheet>, PackageError> {
+        let Some(workbook_part_name) = Self::workbook_part_name(package) else {
+            return Ok(Vec::new());
+        };
+        let Some(rels) = package.relationships_of(&workbook_part_name) else {
+            return Ok(Vec::new());
+        };
+        let is_worksheet = |r: &&Relationship| {
+            r.r#type() == WORKSHEET_RELATIONSHIP_TYPE
+                || r.r#type() == WORKSHEET_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let mut worksheets = Vec::new();
+        for sheet in workbook.sheets().sheets() {
+            let r_id: &str = sheet.r_id().format();
+            let Some(rel) = rels.iter().find(|r| r.id() == r_id && is_worksheet(r)) else {
+                return Err(PackageError::MissingRequiredPart(format!(
+                    "worksheet relationship {r_id} of sheet {}",
+                    sheet.name().format()
+                )));
+            };
+            let part_name = rels.resolved(rel)?;
+            let Some(part) = package.part(&part_name) else {
+                return Err(PackageError::MissingRequiredPart(part_name));
+            };
+            let xml = part.text()?;
+            worksheets.push(Worksheet::from_xml(xml, conformance)?);
+        }
+        Ok(worksheets)
     }
 
     /// Resolve the shared string table part of a SpreadsheetML package, using
@@ -354,26 +415,6 @@ impl SpreadsheetML {
         let rel = root.iter().find(|r| is_office(r))?;
         root.resolved(rel).ok()
     }
-}
-
-/// A schema-valid, empty worksheet placeholder for the given conformance class.
-///
-/// The worksheet content model is not yet implemented; this placeholder keeps
-/// the package's relationships resolvable until worksheet modelling lands.
-fn empty_worksheet_xml(conformance: ConformanceClass) -> String {
-    let (default_ns, r_ns) = match conformance {
-        ConformanceClass::Strict => (
-            "http://purl.oclc.org/ooxml/spreadsheetml/main",
-            "http://purl.oclc.org/ooxml/officeDocument/relationships",
-        ),
-        ConformanceClass::Transitional => (
-            "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
-            "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
-        ),
-    };
-    format!(
-        "<sml:worksheet xmlns:sml=\"{default_ns}\" xmlns:r=\"{r_ns}\"><sml:sheetData/></sml:worksheet>"
-    )
 }
 
 #[cfg(test)]
@@ -521,5 +562,55 @@ mod tests {
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(SPREADSHEETML_SHARED_STRINGS_PART_NAME).is_none());
+    }
+
+    #[test]
+    fn worksheet_content_round_trip_strict() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+        {
+            let mut row = crate::ooxml::spreadsheetml::Row::new();
+            row.set_r(Some(1));
+            let mut cell = crate::ooxml::spreadsheetml::Cell::new();
+            cell.set_r(Some(ST_Xstring::new("A1")));
+            cell.set_t(Some(ST_Xstring::new("inlineStr")));
+            cell.set_is(Some(ST_Xstring::new("hello")));
+            row.push_cell(cell);
+            doc.worksheet_mut(0).expect("worksheet").sheet_data_mut().push(row);
+        }
+
+        let package = doc.to_package(&base).unwrap();
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Strict).unwrap();
+        let rows = doc2.worksheet(0).expect("worksheet").sheet_data().rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].r(), Some(1));
+        assert_eq!(rows[0].cells().len(), 1);
+        let cell = &rows[0].cells()[0];
+        assert_eq!(cell.r().map(|r| r.format()), Some("A1"));
+        assert_eq!(cell.is().map(|v| v.format()), Some("hello"));
+    }
+
+    #[test]
+    fn worksheet_content_round_trip_transitional() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Transitional);
+        doc.push_sheet("Sheet1", 1);
+        doc.push_sheet("Sheet2", 2);
+        {
+            let mut row = crate::ooxml::spreadsheetml::Row::new();
+            let mut cell = crate::ooxml::spreadsheetml::Cell::new();
+            cell.set_r(Some(ST_Xstring::new("A1")));
+            cell.set_v(Some(ST_Xstring::new("42")));
+            row.push_cell(cell);
+            doc.worksheet_mut(1).expect("worksheet").sheet_data_mut().push(row);
+        }
+
+        let package = doc.to_package(&base).unwrap();
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert!(doc2.worksheet(0).expect("worksheet").sheet_data().rows().is_empty());
+        let rows = doc2.worksheet(1).expect("worksheet").sheet_data().rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].cells()[0].v().map(|v| v.format()), Some("42"));
     }
 }
