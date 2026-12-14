@@ -2621,6 +2621,204 @@ impl Worksheet {
     }
 }
 
+/// The shared string table part (`sml:sst`): the workbook's string pool.
+///
+/// A cell whose type is `s` stores its value as an index into this table; the
+/// table's `count`/`uniqueCount` attributes record how many times the strings
+/// were referenced and how many distinct strings there are.
+///
+/// Each `sml:si` entry is a rich-text container (`sml_CT_Rst`); the current
+/// model keeps only the plain-text `sml:t` child of each entry and drops any
+/// rich runs (`sml:r`), phonetic runs (`sml:rPh`), and extension lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedStringTable {
+    conformance: ConformanceClass,
+    count: Option<u64>,
+    unique_count: Option<u64>,
+    strings: Vec<ST_Xstring>,
+}
+
+impl Default for SharedStringTable {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl SharedStringTable {
+    /// Create a new empty shared string table with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            count: None,
+            unique_count: None,
+            strings: Vec::new(),
+        }
+    }
+
+    /// The conformance class this table targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The declared total reference count (`count`).
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared total reference count.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The declared number of distinct strings (`uniqueCount`).
+    pub fn unique_count(&self) -> Option<u64> {
+        self.unique_count
+    }
+
+    /// Set the declared number of distinct strings.
+    pub fn set_unique_count(&mut self, v: Option<u64>) {
+        self.unique_count = v;
+    }
+
+    /// The strings in the table, in order.
+    pub fn strings(&self) -> &[ST_Xstring] {
+        &self.strings
+    }
+
+    /// The strings in the table, mutably.
+    pub fn strings_mut(&mut self) -> &mut Vec<ST_Xstring> {
+        &mut self.strings
+    }
+
+    /// Append a string to the table.
+    pub fn push(&mut self, s: impl Into<ST_Xstring>) {
+        self.strings.push(s.into());
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            SML_NS
+        } else {
+            SML_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a SpreadsheetML shared string table from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the current model. Rich-text runs
+    /// within each `sml:si` entry are dropped.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        crate::ooxml::with_large_stack(move || {
+            let root = validate_xml(PartName::SpreadsheetMLSharedStringTable, conformance, xml)?;
+            Self::build(&root, conformance)
+        })
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "sst" {
+            return Err(unsupported(format!(
+                "expected <sst> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sst root namespace does not match conformance {conformance:?} (expected {expected_ns})"
+            )));
+        }
+        let mut count = attr_unsigned_int(root, "count")?;
+        let mut unique_count = attr_unsigned_int(root, "uniqueCount")?;
+        let mut strings = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "si"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                let mut t = None;
+                let mut si_cursor = child.first_element_child();
+                while let Some(si_child) = si_cursor {
+                    si_cursor = si_child.next_element_sibling();
+                    if si_child.local_name().as_ref() == "t"
+                        && si_child.namespace_name().as_deref() == Some(expected_ns)
+                    {
+                        t = Some(ST_Xstring::new(si_child.text_content().to_string()));
+                        break;
+                    }
+                }
+                if let Some(t) = t {
+                    strings.push(t);
+                }
+            }
+        }
+        if count.is_none() {
+            count = Some(strings.len() as u64);
+        }
+        if unique_count.is_none() {
+            unique_count = Some(strings.len() as u64);
+        }
+        Ok(Self {
+            conformance,
+            count,
+            unique_count,
+            strings,
+        })
+    }
+
+    /// Serialize the shared string table to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("sml:sst", Some(ns.into()))
+            .expect("sml:sst");
+        root.declare_namespace(Some("sml"), ns).expect("xmlns:sml");
+        set_unsigned_attr(&mut root, "count", self.count);
+        set_unsigned_attr(&mut root, "uniqueCount", self.unique_count);
+        for s in &self.strings {
+            let mut si_el = doc
+                .create_element("sml:si", Some(ns.into()))
+                .expect("sml:si");
+            let mut t_el = doc
+                .create_element("sml:t", Some(ns.into()))
+                .expect("sml:t");
+            t_el.append_child(doc.create_text(s.format()).expect("text")).expect("append text");
+            si_el.append_child(t_el).expect("append sml:t");
+            root.append_child(si_el).expect("append sml:si");
+        }
+        doc.append_child(root).expect("append sml:sst");
+        doc.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2842,5 +3040,101 @@ mod tests {
     fn worksheet_wrong_root_is_rejected() {
         let xml = "<sml:totallyBogus xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\"/>";
         assert!(Worksheet::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn parse_minimal_sst_strict() {
+        let xml = concat!(
+            "<sml:sst xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\" count=\"2\" uniqueCount=\"2\">",
+            "<sml:si><sml:t>hello</sml:t></sml:si>",
+            "<sml:si><sml:t>world</sml:t></sml:si>",
+            "</sml:sst>",
+        );
+        let sst = SharedStringTable::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict sst must parse");
+        assert_eq!(sst.conformance(), ConformanceClass::Strict);
+        assert_eq!(sst.count(), Some(2));
+        assert_eq!(sst.unique_count(), Some(2));
+        assert_eq!(sst.strings().len(), 2);
+        assert_eq!(sst.strings()[0].format(), "hello");
+        assert_eq!(sst.strings()[1].format(), "world");
+    }
+
+    #[test]
+    fn parse_minimal_sst_transitional() {
+        let xml = concat!(
+            "<sml:sst xmlns:sml=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">",
+            "<sml:si><sml:t>hello</sml:t></sml:si>",
+            "</sml:sst>",
+        );
+        let sst = SharedStringTable::from_xml(xml, ConformanceClass::Transitional)
+            .expect("transitional sst must parse");
+        assert_eq!(sst.conformance(), ConformanceClass::Transitional);
+        assert_eq!(sst.strings().len(), 1);
+        assert_eq!(sst.strings()[0].format(), "hello");
+    }
+
+    #[test]
+    fn sst_counts_default_to_string_count() {
+        let xml = concat!(
+            "<sml:sst xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\">",
+            "<sml:si><sml:t>a</sml:t></sml:si>",
+            "<sml:si><sml:t>b</sml:t></sml:si>",
+            "<sml:si><sml:t>c</sml:t></sml:si>",
+            "</sml:sst>",
+        );
+        let sst = SharedStringTable::from_xml(xml, ConformanceClass::Strict)
+            .expect("sst must parse");
+        assert_eq!(sst.count(), Some(3));
+        assert_eq!(sst.unique_count(), Some(3));
+    }
+
+    #[test]
+    fn sst_rich_text_runs_are_dropped() {
+        let xml = concat!(
+            "<sml:sst xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\">",
+            "<sml:si><sml:t>plain</sml:t><sml:r><sml:rPr><sml:b/></sml:rPr><sml:t>bold</sml:t></sml:r></sml:si>",
+            "</sml:sst>",
+        );
+        let sst = SharedStringTable::from_xml(xml, ConformanceClass::Strict)
+            .expect("sst must parse");
+        assert_eq!(sst.strings().len(), 1);
+        assert_eq!(sst.strings()[0].format(), "plain");
+    }
+
+    #[test]
+    fn round_trip_sst_strict() {
+        let mut sst = SharedStringTable::with_conformance(ConformanceClass::Strict);
+        sst.push(ST_Xstring::new("hello"));
+        sst.push(ST_Xstring::new("world"));
+        sst.set_count(Some(2));
+        sst.set_unique_count(Some(2));
+
+        let xml = sst.to_xml();
+        assert!(xml.contains("<sml:si>"), "xml: {xml}");
+        let reparsed = SharedStringTable::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped sst must validate and parse");
+        assert_eq!(reparsed.strings().len(), 2);
+        assert_eq!(reparsed.strings()[0].format(), "hello");
+        assert_eq!(reparsed.strings()[1].format(), "world");
+    }
+
+    #[test]
+    fn round_trip_sst_transitional() {
+        let mut sst = SharedStringTable::with_conformance(ConformanceClass::Transitional);
+        sst.push(ST_Xstring::new("hello"));
+
+        let xml = sst.to_xml();
+        let reparsed = SharedStringTable::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("round-tripped transitional sst must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+        assert_eq!(reparsed.strings().len(), 1);
+        assert_eq!(reparsed.strings()[0].format(), "hello");
+    }
+
+    #[test]
+    fn sst_wrong_root_is_rejected() {
+        let xml = "<sml:totallyBogus xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\"/>";
+        assert!(SharedStringTable::from_xml(xml, ConformanceClass::Strict).is_err());
     }
 }
