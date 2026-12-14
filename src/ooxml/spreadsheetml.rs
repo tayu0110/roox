@@ -2876,6 +2876,20 @@ impl Styles {
         self.conformance = v;
     }
 
+    /// Whether this styles part carries any content at all.
+    pub fn is_empty(&self) -> bool {
+        self.num_fmts.is_none()
+            && self.fonts.is_none()
+            && self.fills.is_none()
+            && self.borders.is_none()
+            && self.cell_style_xfs.is_none()
+            && self.cell_xfs.is_none()
+            && self.cell_styles.is_none()
+            && self.dxfs.is_none()
+            && self.table_styles.is_none()
+            && self.colors.is_none()
+    }
+
     /// The custom number formats (`numFmts`).
     pub fn num_fmts(&self) -> Option<&NumFmts> {
         self.num_fmts.as_ref()
