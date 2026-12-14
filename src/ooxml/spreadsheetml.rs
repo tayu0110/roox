@@ -2819,6 +2819,2731 @@ impl SharedStringTable {
     }
 }
 
+/// The SpreadsheetML styles part (`sml:styleSheet` element, the package's
+/// `xl/styles.xml`): the workbook's style definitions.
+///
+/// The model mirrors `sml_CT_Stylesheet`: optional custom number formats
+/// (`numFmts`), fonts (`fonts`), fills (`fills`), borders (`borders`), the
+/// cell-format tables (`cellStyleXfs`, `cellXfs`, `cellStyles`), differential
+/// formats (`dxfs`), table styles (`tableStyles`), and colors (`colors`).
+/// Children the current model does not implement are dropped on read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Styles {
+    conformance: ConformanceClass,
+    num_fmts: Option<NumFmts>,
+    fonts: Option<Fonts>,
+    fills: Option<Fills>,
+    borders: Option<Borders>,
+    cell_style_xfs: Option<CellXfs>,
+    cell_xfs: Option<CellXfs>,
+    cell_styles: Option<CellStyles>,
+    dxfs: Option<Dxfs>,
+    table_styles: Option<TableStyles>,
+    colors: Option<Colors>,
+}
+
+impl Default for Styles {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl Styles {
+    /// Create an empty styles part with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            num_fmts: None,
+            fonts: None,
+            fills: None,
+            borders: None,
+            cell_style_xfs: None,
+            cell_xfs: None,
+            cell_styles: None,
+            dxfs: None,
+            table_styles: None,
+            colors: None,
+        }
+    }
+
+    /// The conformance class this styles part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The custom number formats (`numFmts`).
+    pub fn num_fmts(&self) -> Option<&NumFmts> {
+        self.num_fmts.as_ref()
+    }
+
+    /// Set the custom number formats, or `None` to clear.
+    pub fn set_num_fmts(&mut self, v: Option<NumFmts>) {
+        self.num_fmts = v;
+    }
+
+    /// The fonts (`fonts`).
+    pub fn fonts(&self) -> Option<&Fonts> {
+        self.fonts.as_ref()
+    }
+
+    /// Set the fonts, or `None` to clear.
+    pub fn set_fonts(&mut self, v: Option<Fonts>) {
+        self.fonts = v;
+    }
+
+    /// The fills (`fills`).
+    pub fn fills(&self) -> Option<&Fills> {
+        self.fills.as_ref()
+    }
+
+    /// Set the fills, or `None` to clear.
+    pub fn set_fills(&mut self, v: Option<Fills>) {
+        self.fills = v;
+    }
+
+    /// The borders (`borders`).
+    pub fn borders(&self) -> Option<&Borders> {
+        self.borders.as_ref()
+    }
+
+    /// Set the borders, or `None` to clear.
+    pub fn set_borders(&mut self, v: Option<Borders>) {
+        self.borders = v;
+    }
+
+    /// The named-style format table (`cellStyleXfs`).
+    pub fn cell_style_xfs(&self) -> Option<&CellXfs> {
+        self.cell_style_xfs.as_ref()
+    }
+
+    /// Set the named-style format table, or `None` to clear.
+    pub fn set_cell_style_xfs(&mut self, v: Option<CellXfs>) {
+        self.cell_style_xfs = v;
+    }
+
+    /// The cell format table (`cellXfs`), indexed by each cell's `s`
+    /// attribute.
+    pub fn cell_xfs(&self) -> Option<&CellXfs> {
+        self.cell_xfs.as_ref()
+    }
+
+    /// Set the cell format table, or `None` to clear.
+    pub fn set_cell_xfs(&mut self, v: Option<CellXfs>) {
+        self.cell_xfs = v;
+    }
+
+    /// The named cell styles (`cellStyles`).
+    pub fn cell_styles(&self) -> Option<&CellStyles> {
+        self.cell_styles.as_ref()
+    }
+
+    /// Set the named cell styles, or `None` to clear.
+    pub fn set_cell_styles(&mut self, v: Option<CellStyles>) {
+        self.cell_styles = v;
+    }
+
+    /// The differential formats (`dxfs`), used by conditional formatting.
+    pub fn dxfs(&self) -> Option<&Dxfs> {
+        self.dxfs.as_ref()
+    }
+
+    /// Set the differential formats, or `None` to clear.
+    pub fn set_dxfs(&mut self, v: Option<Dxfs>) {
+        self.dxfs = v;
+    }
+
+    /// The table styles (`tableStyles`).
+    pub fn table_styles(&self) -> Option<&TableStyles> {
+        self.table_styles.as_ref()
+    }
+
+    /// Set the table styles, or `None` to clear.
+    pub fn set_table_styles(&mut self, v: Option<TableStyles>) {
+        self.table_styles = v;
+    }
+
+    /// The color palettes (`colors`).
+    pub fn colors(&self) -> Option<&Colors> {
+        self.colors.as_ref()
+    }
+
+    /// Set the color palettes, or `None` to clear.
+    pub fn set_colors(&mut self, v: Option<Colors>) {
+        self.colors = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            SML_NS
+        } else {
+            SML_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a SpreadsheetML styles part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the current model. Children the
+    /// current model does not implement are dropped.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        crate::ooxml::with_large_stack(move || {
+            let root = validate_xml(PartName::SpreadsheetMLStyles, conformance, xml)?;
+            Self::build(&root, conformance)
+        })
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "styleSheet" {
+            return Err(unsupported(format!(
+                "expected <styleSheet> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "styleSheet root namespace does not match conformance {conformance:?} (expected {expected_ns})"
+            )));
+        }
+        let mut num_fmts = None;
+        let mut fonts = None;
+        let mut fills = None;
+        let mut borders = None;
+        let mut cell_style_xfs = None;
+        let mut cell_xfs = None;
+        let mut cell_styles = None;
+        let mut dxfs = None;
+        let mut table_styles = None;
+        let mut colors = None;
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "numFmts" if num_fmts.is_none() => {
+                    num_fmts = Some(NumFmts::build(&child, expected_ns)?);
+                }
+                "fonts" if fonts.is_none() => {
+                    fonts = Some(Fonts::build(&child, expected_ns)?);
+                }
+                "fills" if fills.is_none() => {
+                    fills = Some(Fills::build(&child, expected_ns)?);
+                }
+                "borders" if borders.is_none() => {
+                    borders = Some(Borders::build(&child, expected_ns)?);
+                }
+                "cellStyleXfs" if cell_style_xfs.is_none() => {
+                    cell_style_xfs = Some(CellXfs::build(&child, expected_ns)?);
+                }
+                "cellXfs" if cell_xfs.is_none() => {
+                    cell_xfs = Some(CellXfs::build(&child, expected_ns)?);
+                }
+                "cellStyles" if cell_styles.is_none() => {
+                    cell_styles = Some(CellStyles::build(&child, expected_ns)?);
+                }
+                "dxfs" if dxfs.is_none() => {
+                    dxfs = Some(Dxfs::build(&child, expected_ns)?);
+                }
+                "tableStyles" if table_styles.is_none() => {
+                    table_styles = Some(TableStyles::build(&child, expected_ns)?);
+                }
+                "colors" if colors.is_none() => {
+                    colors = Some(Colors::build(&child, expected_ns)?);
+                }
+                _ => {}
+            }
+        }
+        Ok(Self {
+            conformance,
+            num_fmts,
+            fonts,
+            fills,
+            borders,
+            cell_style_xfs,
+            cell_xfs,
+            cell_styles,
+            dxfs,
+            table_styles,
+            colors,
+        })
+    }
+
+    /// Serialize the styles part to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("sml:styleSheet", Some(ns.into()))
+            .expect("sml:styleSheet");
+        root.declare_namespace(Some("sml"), ns).expect("xmlns:sml");
+        if let Some(v) = &self.num_fmts {
+            let mut el = doc
+                .create_element("sml:numFmts", Some(ns.into()))
+                .expect("sml:numFmts");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:numFmts");
+        }
+        if let Some(v) = &self.fonts {
+            let mut el = doc
+                .create_element("sml:fonts", Some(ns.into()))
+                .expect("sml:fonts");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:fonts");
+        }
+        if let Some(v) = &self.fills {
+            let mut el = doc
+                .create_element("sml:fills", Some(ns.into()))
+                .expect("sml:fills");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:fills");
+        }
+        if let Some(v) = &self.borders {
+            let mut el = doc
+                .create_element("sml:borders", Some(ns.into()))
+                .expect("sml:borders");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:borders");
+        }
+        if let Some(v) = &self.cell_style_xfs {
+            let mut el = doc
+                .create_element("sml:cellStyleXfs", Some(ns.into()))
+                .expect("sml:cellStyleXfs");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:cellStyleXfs");
+        }
+        if let Some(v) = &self.cell_xfs {
+            let mut el = doc
+                .create_element("sml:cellXfs", Some(ns.into()))
+                .expect("sml:cellXfs");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:cellXfs");
+        }
+        if let Some(v) = &self.cell_styles {
+            let mut el = doc
+                .create_element("sml:cellStyles", Some(ns.into()))
+                .expect("sml:cellStyles");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:cellStyles");
+        }
+        if let Some(v) = &self.dxfs {
+            let mut el = doc
+                .create_element("sml:dxfs", Some(ns.into()))
+                .expect("sml:dxfs");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:dxfs");
+        }
+        if let Some(v) = &self.table_styles {
+            let mut el = doc
+                .create_element("sml:tableStyles", Some(ns.into()))
+                .expect("sml:tableStyles");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:tableStyles");
+        }
+        if let Some(v) = &self.colors {
+            let mut el = doc
+                .create_element("sml:colors", Some(ns.into()))
+                .expect("sml:colors");
+            v.append(&mut el, &doc, ns);
+            root.append_child(el).expect("append sml:colors");
+        }
+        doc.append_child(root).expect("append sml:styleSheet");
+        doc.to_string()
+    }
+}
+
+/// The custom number formats of a styles part (`sml:numFmts`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NumFmts {
+    count: Option<u64>,
+    num_fmts: Vec<NumFmt>,
+}
+
+impl NumFmts {
+    /// Create an empty custom number formats container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The number formats, in declaration order.
+    pub fn num_fmts(&self) -> &[NumFmt] {
+        &self.num_fmts
+    }
+
+    /// The number formats, mutably.
+    pub fn num_fmts_mut(&mut self) -> &mut Vec<NumFmt> {
+        &mut self.num_fmts
+    }
+
+    /// Append a number format.
+    pub fn push(&mut self, v: NumFmt) {
+        self.num_fmts.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:numFmts is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let count = attr_unsigned_int(el, "count")?;
+        let mut num_fmts = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "numFmt"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                num_fmts.push(NumFmt::build(&child)?);
+            }
+        }
+        Ok(Self { count, num_fmts })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "count", self.count);
+        for v in &self.num_fmts {
+            let mut fmt_el = doc
+                .create_element("sml:numFmt", Some(ns.into()))
+                .expect("sml:numFmt");
+            v.append(&mut fmt_el);
+            el.append_child(fmt_el).expect("append sml:numFmt");
+        }
+    }
+}
+
+/// One custom number format (`sml:numFmt`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NumFmt {
+    num_fmt_id: u64,
+    format_code: ST_Xstring,
+}
+
+impl NumFmt {
+    /// Create a number format with the given id and format code.
+    pub fn new(num_fmt_id: u64, format_code: impl Into<ST_Xstring>) -> Self {
+        Self {
+            num_fmt_id,
+            format_code: format_code.into(),
+        }
+    }
+
+    /// The format id (`numFmtId`).
+    pub fn num_fmt_id(&self) -> u64 {
+        self.num_fmt_id
+    }
+
+    /// Set the format id.
+    pub fn set_num_fmt_id(&mut self, v: u64) {
+        self.num_fmt_id = v;
+    }
+
+    /// The format code (`formatCode`).
+    pub fn format_code(&self) -> &ST_Xstring {
+        &self.format_code
+    }
+
+    /// Set the format code.
+    pub fn set_format_code(&mut self, v: impl Into<ST_Xstring>) {
+        self.format_code = v.into();
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let num_fmt_id = attr_unsigned_int(el, "numFmtId")?
+            .ok_or_else(|| unsupported("missing numFmtId attribute on sml:numFmt"))?;
+        let format_code = attr(el, "formatCode")
+            .map(ST_Xstring::new)
+            .ok_or_else(|| unsupported("missing formatCode attribute on sml:numFmt"))?;
+        Ok(Self {
+            num_fmt_id,
+            format_code,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement) {
+        set_unsigned_attr(el, "numFmtId", Some(self.num_fmt_id));
+        el.set_attribute("formatCode", None, Some(self.format_code.format()))
+            .expect("set formatCode attribute");
+    }
+}
+
+/// The fonts of a styles part (`sml:fonts`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Fonts {
+    count: Option<u64>,
+    fonts: Vec<Font>,
+}
+
+impl Fonts {
+    /// Create an empty fonts container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The fonts, in declaration order.
+    pub fn fonts(&self) -> &[Font] {
+        &self.fonts
+    }
+
+    /// The fonts, mutably.
+    pub fn fonts_mut(&mut self) -> &mut Vec<Font> {
+        &mut self.fonts
+    }
+
+    /// Append a font.
+    pub fn push(&mut self, v: Font) {
+        self.fonts.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:fonts is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let count = attr_unsigned_int(el, "count")?;
+        let mut fonts = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "font"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                fonts.push(Font::build(&child, expected_ns)?);
+            }
+        }
+        Ok(Self { count, fonts })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "count", self.count);
+        for v in &self.fonts {
+            let mut font_el = doc
+                .create_element("sml:font", Some(ns.into()))
+                .expect("sml:font");
+            v.append(&mut font_el, doc, ns);
+            el.append_child(font_el).expect("append sml:font");
+        }
+    }
+}
+
+/// One font definition (`sml:font`).
+///
+/// The schema models the font as an unordered choice of property elements;
+/// the model keeps the properties this crate exposes and drops the rest.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Font {
+    name: Option<ST_Xstring>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    strike: Option<bool>,
+    size: Option<f64>,
+    color: Option<FontColor>,
+    underline: Option<ST_Xstring>,
+    vert_align: Option<ST_Xstring>,
+    scheme: Option<ST_Xstring>,
+    family: Option<i64>,
+    charset: Option<i64>,
+}
+
+impl Font {
+    /// Create an empty font.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The font name (`name`).
+    pub fn name(&self) -> Option<&ST_Xstring> {
+        self.name.as_ref()
+    }
+
+    /// Set the font name.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// Whether the font is bold (`b`).
+    pub fn bold(&self) -> Option<bool> {
+        self.bold
+    }
+
+    /// Set the bold flag.
+    pub fn set_bold(&mut self, v: Option<bool>) {
+        self.bold = v;
+    }
+
+    /// Whether the font is italic (`i`).
+    pub fn italic(&self) -> Option<bool> {
+        self.italic
+    }
+
+    /// Set the italic flag.
+    pub fn set_italic(&mut self, v: Option<bool>) {
+        self.italic = v;
+    }
+
+    /// Whether the font is struck out (`strike`).
+    pub fn strike(&self) -> Option<bool> {
+        self.strike
+    }
+
+    /// Set the strike flag.
+    pub fn set_strike(&mut self, v: Option<bool>) {
+        self.strike = v;
+    }
+
+    /// The font size in points (`sz`).
+    pub fn size(&self) -> Option<f64> {
+        self.size
+    }
+
+    /// Set the font size.
+    pub fn set_size(&mut self, v: Option<f64>) {
+        self.size = v;
+    }
+
+    /// The font color (`color`).
+    pub fn color(&self) -> Option<&FontColor> {
+        self.color.as_ref()
+    }
+
+    /// Set the font color, or `None` to clear.
+    pub fn set_color(&mut self, v: Option<FontColor>) {
+        self.color = v;
+    }
+
+    /// The underline style (`u`).
+    pub fn underline(&self) -> Option<&ST_Xstring> {
+        self.underline.as_ref()
+    }
+
+    /// Set the underline style.
+    pub fn set_underline(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.underline = v.map(Into::into);
+    }
+
+    /// The vertical alignment of the font (`vertAlign`).
+    pub fn vert_align(&self) -> Option<&ST_Xstring> {
+        self.vert_align.as_ref()
+    }
+
+    /// Set the vertical alignment.
+    pub fn set_vert_align(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.vert_align = v.map(Into::into);
+    }
+
+    /// The font scheme (`scheme`): `none`, `major`, or `minor`.
+    pub fn scheme(&self) -> Option<&ST_Xstring> {
+        self.scheme.as_ref()
+    }
+
+    /// Set the font scheme.
+    pub fn set_scheme(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.scheme = v.map(Into::into);
+    }
+
+    /// The font family (`family`).
+    pub fn family(&self) -> Option<i64> {
+        self.family
+    }
+
+    /// Set the font family.
+    pub fn set_family(&mut self, v: Option<i64>) {
+        self.family = v;
+    }
+
+    /// The font charset (`charset`).
+    pub fn charset(&self) -> Option<i64> {
+        self.charset
+    }
+
+    /// Set the font charset.
+    pub fn set_charset(&mut self, v: Option<i64>) {
+        self.charset = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:font is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut font = Self::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "name" => {
+                    font.name = attr(&child, "val").map(ST_Xstring::new);
+                }
+                "b" | "i" | "strike" => {
+                    let v = parse_bool(&child, "val")?;
+                    match child.local_name().as_ref() {
+                        "b" => font.bold = v,
+                        "i" => font.italic = v,
+                        _ => font.strike = v,
+                    }
+                }
+                "sz" => {
+                    font.size = attr_double(&child, "val")?;
+                }
+                "color" => {
+                    font.color = FontColor::build(&child)?;
+                }
+                "u" => {
+                    font.underline = attr(&child, "val").map(ST_Xstring::new);
+                }
+                "vertAlign" => {
+                    font.vert_align = attr(&child, "val").map(ST_Xstring::new);
+                }
+                "scheme" => {
+                    font.scheme = attr(&child, "val").map(ST_Xstring::new);
+                }
+                "family" => {
+                    font.family = attr_int(&child, "val")?;
+                }
+                "charset" => {
+                    font.charset = attr_int(&child, "val")?;
+                }
+                _ => {}
+            }
+        }
+        Ok(font)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.name {
+            let mut name_el = doc
+                .create_element("sml:name", Some(ns.into()))
+                .expect("sml:name");
+            name_el
+                .set_attribute("val", None, Some(v.format()))
+                .expect("set val attribute");
+            el.append_child(name_el).expect("append sml:name");
+        }
+        if let Some(v) = &self.color {
+            let mut color_el = doc
+                .create_element("sml:color", Some(ns.into()))
+                .expect("sml:color");
+            v.append(&mut color_el, doc, ns);
+            el.append_child(color_el).expect("append sml:color");
+        }
+        for (name, value) in [
+            ("b", self.bold),
+            ("i", self.italic),
+            ("strike", self.strike),
+        ] {
+            if let Some(v) = value {
+                let mut prop_el = doc
+                    .create_element(format!("sml:{name}").as_str(), Some(ns.into()))
+                    .expect("sml boolean property");
+                set_bool_attr(&mut prop_el, "val", Some(v));
+                el.append_child(prop_el).expect("append boolean property");
+            }
+        }
+        if let Some(v) = self.size {
+            let mut sz_el = doc
+                .create_element("sml:sz", Some(ns.into()))
+                .expect("sml:sz");
+            sz_el
+                .set_attribute("val", None, Some(&v.to_string()))
+                .expect("set val attribute");
+            el.append_child(sz_el).expect("append sml:sz");
+        }
+        for (name, value) in [
+            ("u", self.underline.as_ref()),
+            ("vertAlign", self.vert_align.as_ref()),
+            ("scheme", self.scheme.as_ref()),
+        ] {
+            if let Some(v) = value {
+                let mut prop_el = doc
+                    .create_element(format!("sml:{name}").as_str(), Some(ns.into()))
+                    .expect("sml string property");
+                prop_el
+                    .set_attribute("val", None, Some(v.format()))
+                    .expect("set val attribute");
+                el.append_child(prop_el).expect("append string property");
+            }
+        }
+        for (name, value) in [("family", self.family), ("charset", self.charset)] {
+            if let Some(v) = value {
+                let mut prop_el = doc
+                    .create_element(format!("sml:{name}").as_str(), Some(ns.into()))
+                    .expect("sml int property");
+                set_int_attr(&mut prop_el, "val", Some(v));
+                el.append_child(prop_el).expect("append int property");
+            }
+        }
+    }
+}
+
+/// A color reference (`sml_CT_Color`), shared by fonts, fills, and borders.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FontColor {
+    auto: Option<bool>,
+    indexed: Option<u64>,
+    rgb: Option<String>,
+    theme: Option<u64>,
+    tint: Option<f64>,
+}
+
+impl FontColor {
+    /// Create an empty color.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether the color is automatic (`auto`).
+    pub fn auto(&self) -> Option<bool> {
+        self.auto
+    }
+
+    /// Set the automatic flag.
+    pub fn set_auto(&mut self, v: Option<bool>) {
+        self.auto = v;
+    }
+
+    /// The indexed color (`indexed`).
+    pub fn indexed(&self) -> Option<u64> {
+        self.indexed
+    }
+
+    /// Set the indexed color.
+    pub fn set_indexed(&mut self, v: Option<u64>) {
+        self.indexed = v;
+    }
+
+    /// The RGB color (`rgb`), an 8-digit hex string.
+    pub fn rgb(&self) -> Option<&str> {
+        self.rgb.as_deref()
+    }
+
+    /// Set the RGB color.
+    pub fn set_rgb(&mut self, v: Option<impl Into<String>>) {
+        self.rgb = v.map(Into::into);
+    }
+
+    /// The theme color index (`theme`).
+    pub fn theme(&self) -> Option<u64> {
+        self.theme
+    }
+
+    /// Set the theme color index.
+    pub fn set_theme(&mut self, v: Option<u64>) {
+        self.theme = v;
+    }
+
+    /// The tint adjustment (`tint`).
+    pub fn tint(&self) -> Option<f64> {
+        self.tint
+    }
+
+    /// Set the tint adjustment.
+    pub fn set_tint(&mut self, v: Option<f64>) {
+        self.tint = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Option<Self>, OOXMLPartError> {
+        let mut color = Self::new();
+        color.auto = parse_bool(el, "auto")?;
+        color.indexed = attr_unsigned_int(el, "indexed")?;
+        color.rgb = attr(el, "rgb");
+        color.theme = attr_unsigned_int(el, "theme")?;
+        color.tint = attr_double(el, "tint")?;
+        Ok(Some(color))
+    }
+
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, _ns: &str) {
+        set_bool_attr(el, "auto", self.auto);
+        set_unsigned_attr(el, "indexed", self.indexed);
+        set_str_attr(el, "rgb", self.rgb.as_deref());
+        set_unsigned_attr(el, "theme", self.theme);
+        if let Some(v) = self.tint {
+            el.set_attribute("tint", None, Some(&v.to_string()))
+                .expect("set tint attribute");
+        }
+    }
+}
+
+/// The fills of a styles part (`sml:fills`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Fills {
+    count: Option<u64>,
+    fills: Vec<Fill>,
+}
+
+impl Fills {
+    /// Create an empty fills container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The fills, in declaration order.
+    pub fn fills(&self) -> &[Fill] {
+        &self.fills
+    }
+
+    /// The fills, mutably.
+    pub fn fills_mut(&mut self) -> &mut Vec<Fill> {
+        &mut self.fills
+    }
+
+    /// Append a fill.
+    pub fn push(&mut self, v: Fill) {
+        self.fills.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:fills is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let count = attr_unsigned_int(el, "count")?;
+        let mut fills = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "fill"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                fills.push(Fill::build(&child, expected_ns)?);
+            }
+        }
+        Ok(Self { count, fills })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "count", self.count);
+        for v in &self.fills {
+            let mut fill_el = doc
+                .create_element("sml:fill", Some(ns.into()))
+                .expect("sml:fill");
+            v.append(&mut fill_el, doc, ns);
+            el.append_child(fill_el).expect("append sml:fill");
+        }
+    }
+}
+
+/// One fill definition (`sml:fill`): a pattern fill or a gradient fill.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Fill {
+    pattern_type: Option<ST_Xstring>,
+    fg_color: Option<FontColor>,
+    bg_color: Option<FontColor>,
+}
+
+impl Fill {
+    /// Create an empty fill.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The pattern type (`patternType`).
+    pub fn pattern_type(&self) -> Option<&ST_Xstring> {
+        self.pattern_type.as_ref()
+    }
+
+    /// Set the pattern type.
+    pub fn set_pattern_type(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.pattern_type = v.map(Into::into);
+    }
+
+    /// The foreground color (`fgColor`).
+    pub fn fg_color(&self) -> Option<&FontColor> {
+        self.fg_color.as_ref()
+    }
+
+    /// Set the foreground color, or `None` to clear.
+    pub fn set_fg_color(&mut self, v: Option<FontColor>) {
+        self.fg_color = v;
+    }
+
+    /// The background color (`bgColor`).
+    pub fn bg_color(&self) -> Option<&FontColor> {
+        self.bg_color.as_ref()
+    }
+
+    /// Set the background color, or `None` to clear.
+    pub fn set_bg_color(&mut self, v: Option<FontColor>) {
+        self.bg_color = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:fill is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut fill = Self::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            if child.local_name().as_ref() == "patternFill" {
+                fill.pattern_type = attr(&child, "patternType").map(ST_Xstring::new);
+                let mut pf_cursor = child.first_element_child();
+                while let Some(pf_child) = pf_cursor {
+                    pf_cursor = pf_child.next_element_sibling();
+                    if pf_child.local_name().as_ref() == "fgColor" {
+                        fill.fg_color = FontColor::build(&pf_child)?;
+                    } else if pf_child.local_name().as_ref() == "bgColor" {
+                        fill.bg_color = FontColor::build(&pf_child)?;
+                    }
+                }
+            }
+        }
+        Ok(fill)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        let mut pf_el = doc
+            .create_element("sml:patternFill", Some(ns.into()))
+            .expect("sml:patternFill");
+        set_literal_attr(&mut pf_el, "patternType", self.pattern_type.as_ref());
+        if let Some(v) = &self.fg_color {
+            let mut color_el = doc
+                .create_element("sml:fgColor", Some(ns.into()))
+                .expect("sml:fgColor");
+            v.append(&mut color_el, doc, ns);
+            pf_el.append_child(color_el).expect("append sml:fgColor");
+        }
+        if let Some(v) = &self.bg_color {
+            let mut color_el = doc
+                .create_element("sml:bgColor", Some(ns.into()))
+                .expect("sml:bgColor");
+            v.append(&mut color_el, doc, ns);
+            pf_el.append_child(color_el).expect("append sml:bgColor");
+        }
+        el.append_child(pf_el).expect("append sml:patternFill");
+    }
+}
+
+/// The borders of a styles part (`sml:borders`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Borders {
+    count: Option<u64>,
+    borders: Vec<Border>,
+}
+
+impl Borders {
+    /// Create an empty borders container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The borders, in declaration order.
+    pub fn borders(&self) -> &[Border] {
+        &self.borders
+    }
+
+    /// The borders, mutably.
+    pub fn borders_mut(&mut self) -> &mut Vec<Border> {
+        &mut self.borders
+    }
+
+    /// Append a border.
+    pub fn push(&mut self, v: Border) {
+        self.borders.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:borders is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let count = attr_unsigned_int(el, "count")?;
+        let mut borders = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "border"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                borders.push(Border::build(&child, expected_ns)?);
+            }
+        }
+        Ok(Self { count, borders })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "count", self.count);
+        for v in &self.borders {
+            let mut border_el = doc
+                .create_element("sml:border", Some(ns.into()))
+                .expect("sml:border");
+            v.append(&mut border_el, doc, ns);
+            el.append_child(border_el).expect("append sml:border");
+        }
+    }
+}
+
+/// One border definition (`sml:border`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Border {
+    left: Option<BorderPr>,
+    right: Option<BorderPr>,
+    top: Option<BorderPr>,
+    bottom: Option<BorderPr>,
+    diagonal: Option<BorderPr>,
+    vertical: Option<BorderPr>,
+    horizontal: Option<BorderPr>,
+}
+
+impl Border {
+    /// Create an empty border.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The left border line.
+    pub fn left(&self) -> Option<&BorderPr> {
+        self.left.as_ref()
+    }
+
+    /// Set the left border line, or `None` to clear.
+    pub fn set_left(&mut self, v: Option<BorderPr>) {
+        self.left = v;
+    }
+
+    /// The right border line.
+    pub fn right(&self) -> Option<&BorderPr> {
+        self.right.as_ref()
+    }
+
+    /// Set the right border line, or `None` to clear.
+    pub fn set_right(&mut self, v: Option<BorderPr>) {
+        self.right = v;
+    }
+
+    /// The top border line.
+    pub fn top(&self) -> Option<&BorderPr> {
+        self.top.as_ref()
+    }
+
+    /// Set the top border line, or `None` to clear.
+    pub fn set_top(&mut self, v: Option<BorderPr>) {
+        self.top = v;
+    }
+
+    /// The bottom border line.
+    pub fn bottom(&self) -> Option<&BorderPr> {
+        self.bottom.as_ref()
+    }
+
+    /// Set the bottom border line, or `None` to clear.
+    pub fn set_bottom(&mut self, v: Option<BorderPr>) {
+        self.bottom = v;
+    }
+
+    /// The diagonal border line.
+    pub fn diagonal(&self) -> Option<&BorderPr> {
+        self.diagonal.as_ref()
+    }
+
+    /// Set the diagonal border line, or `None` to clear.
+    pub fn set_diagonal(&mut self, v: Option<BorderPr>) {
+        self.diagonal = v;
+    }
+
+    /// The vertical border line.
+    pub fn vertical(&self) -> Option<&BorderPr> {
+        self.vertical.as_ref()
+    }
+
+    /// Set the vertical border line, or `None` to clear.
+    pub fn set_vertical(&mut self, v: Option<BorderPr>) {
+        self.vertical = v;
+    }
+
+    /// The horizontal border line.
+    pub fn horizontal(&self) -> Option<&BorderPr> {
+        self.horizontal.as_ref()
+    }
+
+    /// Set the horizontal border line, or `None` to clear.
+    pub fn set_horizontal(&mut self, v: Option<BorderPr>) {
+        self.horizontal = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:border is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut border = Self::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "start" | "left" => border.left = BorderPr::build(&child)?,
+                "end" | "right" => border.right = BorderPr::build(&child)?,
+                "top" => border.top = BorderPr::build(&child)?,
+                "bottom" => border.bottom = BorderPr::build(&child)?,
+                "diagonal" => border.diagonal = BorderPr::build(&child)?,
+                "vertical" => border.vertical = BorderPr::build(&child)?,
+                "horizontal" => border.horizontal = BorderPr::build(&child)?,
+                _ => {}
+            }
+        }
+        Ok(border)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for (name, value) in [
+            ("start", self.left.as_ref()),
+            ("end", self.right.as_ref()),
+            ("top", self.top.as_ref()),
+            ("bottom", self.bottom.as_ref()),
+            ("diagonal", self.diagonal.as_ref()),
+            ("vertical", self.vertical.as_ref()),
+            ("horizontal", self.horizontal.as_ref()),
+        ] {
+            if let Some(v) = value {
+                let mut pr_el = doc
+                    .create_element(format!("sml:{name}").as_str(), Some(ns.into()))
+                    .expect("sml border property");
+                v.append(&mut pr_el, doc, ns);
+                el.append_child(pr_el).expect("append border property");
+            }
+        }
+    }
+}
+
+/// One border line (`sml_CT_BorderPr`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BorderPr {
+    style: Option<ST_Xstring>,
+    color: Option<FontColor>,
+}
+
+impl BorderPr {
+    /// Create an empty border line.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The border style (`style`).
+    pub fn style(&self) -> Option<&ST_Xstring> {
+        self.style.as_ref()
+    }
+
+    /// Set the border style.
+    pub fn set_style(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.style = v.map(Into::into);
+    }
+
+    /// The border color.
+    pub fn color(&self) -> Option<&FontColor> {
+        self.color.as_ref()
+    }
+
+    /// Set the border color, or `None` to clear.
+    pub fn set_color(&mut self, v: Option<FontColor>) {
+        self.color = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Option<Self>, OOXMLPartError> {
+        let mut pr = Self::new();
+        pr.style = attr(el, "style").map(ST_Xstring::new);
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "color" {
+                pr.color = FontColor::build(&child)?;
+                break;
+            }
+        }
+        Ok(Some(pr))
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_literal_attr(el, "style", self.style.as_ref());
+        if let Some(v) = &self.color {
+            let mut color_el = doc
+                .create_element("sml:color", Some(ns.into()))
+                .expect("sml:color");
+            v.append(&mut color_el, doc, ns);
+            el.append_child(color_el).expect("append sml:color");
+        }
+    }
+}
+
+/// A cell format table (`sml:cellStyleXfs` or `sml:cellXfs`): an ordered list
+/// of [`Xf`] formats.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CellXfs {
+    count: Option<u64>,
+    xfs: Vec<Xf>,
+}
+
+impl CellXfs {
+    /// Create an empty cell format table.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The formats, in declaration order.
+    pub fn xfs(&self) -> &[Xf] {
+        &self.xfs
+    }
+
+    /// The formats, mutably.
+    pub fn xfs_mut(&mut self) -> &mut Vec<Xf> {
+        &mut self.xfs
+    }
+
+    /// Append a format.
+    pub fn push(&mut self, v: Xf) {
+        self.xfs.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "cell format table is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let count = attr_unsigned_int(el, "count")?;
+        let mut xfs = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "xf"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                xfs.push(Xf::build(&child)?);
+            }
+        }
+        Ok(Self { count, xfs })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "count", self.count);
+        for v in &self.xfs {
+            let mut xf_el = doc
+                .create_element("sml:xf", Some(ns.into()))
+                .expect("sml:xf");
+            v.append(&mut xf_el, doc, ns);
+            el.append_child(xf_el).expect("append sml:xf");
+        }
+    }
+}
+
+/// One cell format (`sml_CT_Xf`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Xf {
+    num_fmt_id: Option<u64>,
+    font_id: Option<u64>,
+    fill_id: Option<u64>,
+    border_id: Option<u64>,
+    xf_id: Option<u64>,
+    quote_prefix: Option<bool>,
+    pivot_button: Option<bool>,
+    apply_number_format: Option<bool>,
+    apply_font: Option<bool>,
+    apply_fill: Option<bool>,
+    apply_border: Option<bool>,
+    apply_alignment: Option<bool>,
+    apply_protection: Option<bool>,
+    alignment: Option<CellAlignment>,
+    protection: Option<CellProtection>,
+}
+
+impl Xf {
+    /// Create an empty cell format.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The number format id (`numFmtId`).
+    pub fn num_fmt_id(&self) -> Option<u64> {
+        self.num_fmt_id
+    }
+
+    /// Set the number format id.
+    pub fn set_num_fmt_id(&mut self, v: Option<u64>) {
+        self.num_fmt_id = v;
+    }
+
+    /// The font id (`fontId`).
+    pub fn font_id(&self) -> Option<u64> {
+        self.font_id
+    }
+
+    /// Set the font id.
+    pub fn set_font_id(&mut self, v: Option<u64>) {
+        self.font_id = v;
+    }
+
+    /// The fill id (`fillId`).
+    pub fn fill_id(&self) -> Option<u64> {
+        self.fill_id
+    }
+
+    /// Set the fill id.
+    pub fn set_fill_id(&mut self, v: Option<u64>) {
+        self.fill_id = v;
+    }
+
+    /// The border id (`borderId`).
+    pub fn border_id(&self) -> Option<u64> {
+        self.border_id
+    }
+
+    /// Set the border id.
+    pub fn set_border_id(&mut self, v: Option<u64>) {
+        self.border_id = v;
+    }
+
+    /// The cell style xf id (`xfId`).
+    pub fn xf_id(&self) -> Option<u64> {
+        self.xf_id
+    }
+
+    /// Set the cell style xf id.
+    pub fn set_xf_id(&mut self, v: Option<u64>) {
+        self.xf_id = v;
+    }
+
+    /// Whether the cell format applies a quote prefix (`quotePrefix`).
+    pub fn quote_prefix(&self) -> Option<bool> {
+        self.quote_prefix
+    }
+
+    /// Set the quote-prefix flag.
+    pub fn set_quote_prefix(&mut self, v: Option<bool>) {
+        self.quote_prefix = v;
+    }
+
+    /// Whether the cell format is a pivot button (`pivotButton`).
+    pub fn pivot_button(&self) -> Option<bool> {
+        self.pivot_button
+    }
+
+    /// Set the pivot-button flag.
+    pub fn set_pivot_button(&mut self, v: Option<bool>) {
+        self.pivot_button = v;
+    }
+
+    /// Whether the number format is applied (`applyNumberFormat`).
+    pub fn apply_number_format(&self) -> Option<bool> {
+        self.apply_number_format
+    }
+
+    /// Set the apply-number-format flag.
+    pub fn set_apply_number_format(&mut self, v: Option<bool>) {
+        self.apply_number_format = v;
+    }
+
+    /// Whether the font is applied (`applyFont`).
+    pub fn apply_font(&self) -> Option<bool> {
+        self.apply_font
+    }
+
+    /// Set the apply-font flag.
+    pub fn set_apply_font(&mut self, v: Option<bool>) {
+        self.apply_font = v;
+    }
+
+    /// Whether the fill is applied (`applyFill`).
+    pub fn apply_fill(&self) -> Option<bool> {
+        self.apply_fill
+    }
+
+    /// Set the apply-fill flag.
+    pub fn set_apply_fill(&mut self, v: Option<bool>) {
+        self.apply_fill = v;
+    }
+
+    /// Whether the border is applied (`applyBorder`).
+    pub fn apply_border(&self) -> Option<bool> {
+        self.apply_border
+    }
+
+    /// Set the apply-border flag.
+    pub fn set_apply_border(&mut self, v: Option<bool>) {
+        self.apply_border = v;
+    }
+
+    /// Whether the alignment is applied (`applyAlignment`).
+    pub fn apply_alignment(&self) -> Option<bool> {
+        self.apply_alignment
+    }
+
+    /// Set the apply-alignment flag.
+    pub fn set_apply_alignment(&mut self, v: Option<bool>) {
+        self.apply_alignment = v;
+    }
+
+    /// Whether the protection is applied (`applyProtection`).
+    pub fn apply_protection(&self) -> Option<bool> {
+        self.apply_protection
+    }
+
+    /// Set the apply-protection flag.
+    pub fn set_apply_protection(&mut self, v: Option<bool>) {
+        self.apply_protection = v;
+    }
+
+    /// The cell alignment.
+    pub fn alignment(&self) -> Option<&CellAlignment> {
+        self.alignment.as_ref()
+    }
+
+    /// Set the cell alignment, or `None` to clear.
+    pub fn set_alignment(&mut self, v: Option<CellAlignment>) {
+        self.alignment = v;
+    }
+
+    /// The cell protection.
+    pub fn protection(&self) -> Option<&CellProtection> {
+        self.protection.as_ref()
+    }
+
+    /// Set the cell protection, or `None` to clear.
+    pub fn set_protection(&mut self, v: Option<CellProtection>) {
+        self.protection = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let mut xf = Self::new();
+        xf.num_fmt_id = attr_unsigned_int(el, "numFmtId")?;
+        xf.font_id = attr_unsigned_int(el, "fontId")?;
+        xf.fill_id = attr_unsigned_int(el, "fillId")?;
+        xf.border_id = attr_unsigned_int(el, "borderId")?;
+        xf.xf_id = attr_unsigned_int(el, "xfId")?;
+        xf.quote_prefix = parse_bool(el, "quotePrefix")?;
+        xf.pivot_button = parse_bool(el, "pivotButton")?;
+        xf.apply_number_format = parse_bool(el, "applyNumberFormat")?;
+        xf.apply_font = parse_bool(el, "applyFont")?;
+        xf.apply_fill = parse_bool(el, "applyFill")?;
+        xf.apply_border = parse_bool(el, "applyBorder")?;
+        xf.apply_alignment = parse_bool(el, "applyAlignment")?;
+        xf.apply_protection = parse_bool(el, "applyProtection")?;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            match child.local_name().as_ref() {
+                "alignment" => xf.alignment = CellAlignment::build(&child)?,
+                "protection" => xf.protection = CellProtection::build(&child)?,
+                _ => {}
+            }
+        }
+        Ok(xf)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "numFmtId", self.num_fmt_id);
+        set_unsigned_attr(el, "fontId", self.font_id);
+        set_unsigned_attr(el, "fillId", self.fill_id);
+        set_unsigned_attr(el, "borderId", self.border_id);
+        set_unsigned_attr(el, "xfId", self.xf_id);
+        set_bool_attr(el, "quotePrefix", self.quote_prefix);
+        set_bool_attr(el, "pivotButton", self.pivot_button);
+        set_bool_attr(el, "applyNumberFormat", self.apply_number_format);
+        set_bool_attr(el, "applyFont", self.apply_font);
+        set_bool_attr(el, "applyFill", self.apply_fill);
+        set_bool_attr(el, "applyBorder", self.apply_border);
+        set_bool_attr(el, "applyAlignment", self.apply_alignment);
+        set_bool_attr(el, "applyProtection", self.apply_protection);
+        if let Some(v) = &self.alignment {
+            let mut el2 = doc
+                .create_element("sml:alignment", Some(ns.into()))
+                .expect("sml:alignment");
+            v.append(&mut el2);
+            el.append_child(el2).expect("append sml:alignment");
+        }
+        if let Some(v) = &self.protection {
+            let mut el2 = doc
+                .create_element("sml:protection", Some(ns.into()))
+                .expect("sml:protection");
+            v.append(&mut el2);
+            el.append_child(el2).expect("append sml:protection");
+        }
+    }
+}
+
+/// The cell alignment of a cell format (`sml_CT_CellAlignment`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CellAlignment {
+    horizontal: Option<ST_Xstring>,
+    vertical: Option<ST_Xstring>,
+    text_rotation: Option<u64>,
+    wrap_text: Option<bool>,
+    indent: Option<u64>,
+    relative_indent: Option<i64>,
+    justify_last_line: Option<bool>,
+    shrink_to_fit: Option<bool>,
+    reading_order: Option<u64>,
+}
+
+impl CellAlignment {
+    /// Create an empty cell alignment.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The horizontal alignment.
+    pub fn horizontal(&self) -> Option<&ST_Xstring> {
+        self.horizontal.as_ref()
+    }
+
+    /// Set the horizontal alignment.
+    pub fn set_horizontal(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.horizontal = v.map(Into::into);
+    }
+
+    /// The vertical alignment.
+    pub fn vertical(&self) -> Option<&ST_Xstring> {
+        self.vertical.as_ref()
+    }
+
+    /// Set the vertical alignment.
+    pub fn set_vertical(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.vertical = v.map(Into::into);
+    }
+
+    /// The text rotation.
+    pub fn text_rotation(&self) -> Option<u64> {
+        self.text_rotation
+    }
+
+    /// Set the text rotation.
+    pub fn set_text_rotation(&mut self, v: Option<u64>) {
+        self.text_rotation = v;
+    }
+
+    /// Whether the text wraps (`wrapText`).
+    pub fn wrap_text(&self) -> Option<bool> {
+        self.wrap_text
+    }
+
+    /// Set the wrap-text flag.
+    pub fn set_wrap_text(&mut self, v: Option<bool>) {
+        self.wrap_text = v;
+    }
+
+    /// The indent.
+    pub fn indent(&self) -> Option<u64> {
+        self.indent
+    }
+
+    /// Set the indent.
+    pub fn set_indent(&mut self, v: Option<u64>) {
+        self.indent = v;
+    }
+
+    /// The relative indent.
+    pub fn relative_indent(&self) -> Option<i64> {
+        self.relative_indent
+    }
+
+    /// Set the relative indent.
+    pub fn set_relative_indent(&mut self, v: Option<i64>) {
+        self.relative_indent = v;
+    }
+
+    /// Whether the last line is justified (`justifyLastLine`).
+    pub fn justify_last_line(&self) -> Option<bool> {
+        self.justify_last_line
+    }
+
+    /// Set the justify-last-line flag.
+    pub fn set_justify_last_line(&mut self, v: Option<bool>) {
+        self.justify_last_line = v;
+    }
+
+    /// Whether the cell shrinks to fit (`shrinkToFit`).
+    pub fn shrink_to_fit(&self) -> Option<bool> {
+        self.shrink_to_fit
+    }
+
+    /// Set the shrink-to-fit flag.
+    pub fn set_shrink_to_fit(&mut self, v: Option<bool>) {
+        self.shrink_to_fit = v;
+    }
+
+    /// The reading order.
+    pub fn reading_order(&self) -> Option<u64> {
+        self.reading_order
+    }
+
+    /// Set the reading order.
+    pub fn set_reading_order(&mut self, v: Option<u64>) {
+        self.reading_order = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Option<Self>, OOXMLPartError> {
+        let mut a = Self::new();
+        a.horizontal = attr(el, "horizontal").map(ST_Xstring::new);
+        a.vertical = attr(el, "vertical").map(ST_Xstring::new);
+        a.text_rotation = attr_unsigned_int(el, "textRotation")?;
+        a.wrap_text = parse_bool(el, "wrapText")?;
+        a.indent = attr_unsigned_int(el, "indent")?;
+        a.relative_indent = attr_int(el, "relativeIndent")?;
+        a.justify_last_line = parse_bool(el, "justifyLastLine")?;
+        a.shrink_to_fit = parse_bool(el, "shrinkToFit")?;
+        a.reading_order = attr_unsigned_int(el, "readingOrder")?;
+        Ok(Some(a))
+    }
+
+    fn append(&self, el: &mut XmlElement) {
+        set_literal_attr(el, "horizontal", self.horizontal.as_ref());
+        set_literal_attr(el, "vertical", self.vertical.as_ref());
+        set_unsigned_attr(el, "textRotation", self.text_rotation);
+        set_bool_attr(el, "wrapText", self.wrap_text);
+        set_unsigned_attr(el, "indent", self.indent);
+        set_int_attr(el, "relativeIndent", self.relative_indent);
+        set_bool_attr(el, "justifyLastLine", self.justify_last_line);
+        set_bool_attr(el, "shrinkToFit", self.shrink_to_fit);
+        set_unsigned_attr(el, "readingOrder", self.reading_order);
+    }
+}
+
+/// The cell protection of a cell format (`sml_CT_CellProtection`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CellProtection {
+    locked: Option<bool>,
+    hidden: Option<bool>,
+}
+
+impl CellProtection {
+    /// Create an empty cell protection.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether the cell is locked (`locked`).
+    pub fn locked(&self) -> Option<bool> {
+        self.locked
+    }
+
+    /// Set the locked flag.
+    pub fn set_locked(&mut self, v: Option<bool>) {
+        self.locked = v;
+    }
+
+    /// Whether the cell is hidden (`hidden`).
+    pub fn hidden(&self) -> Option<bool> {
+        self.hidden
+    }
+
+    /// Set the hidden flag.
+    pub fn set_hidden(&mut self, v: Option<bool>) {
+        self.hidden = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Option<Self>, OOXMLPartError> {
+        let mut p = Self::new();
+        p.locked = parse_bool(el, "locked")?;
+        p.hidden = parse_bool(el, "hidden")?;
+        Ok(Some(p))
+    }
+
+    fn append(&self, el: &mut XmlElement) {
+        set_bool_attr(el, "locked", self.locked);
+        set_bool_attr(el, "hidden", self.hidden);
+    }
+}
+
+/// The named cell styles of a styles part (`sml:cellStyles`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CellStyles {
+    count: Option<u64>,
+    cell_styles: Vec<CellStyle>,
+}
+
+impl CellStyles {
+    /// Create an empty named cell styles container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The named cell styles, in declaration order.
+    pub fn cell_styles(&self) -> &[CellStyle] {
+        &self.cell_styles
+    }
+
+    /// The named cell styles, mutably.
+    pub fn cell_styles_mut(&mut self) -> &mut Vec<CellStyle> {
+        &mut self.cell_styles
+    }
+
+    /// Append a named cell style.
+    pub fn push(&mut self, v: CellStyle) {
+        self.cell_styles.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:cellStyles is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let count = attr_unsigned_int(el, "count")?;
+        let mut cell_styles = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "cellStyle"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                cell_styles.push(CellStyle::build(&child)?);
+            }
+        }
+        Ok(Self { count, cell_styles })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "count", self.count);
+        for v in &self.cell_styles {
+            let mut cs_el = doc
+                .create_element("sml:cellStyle", Some(ns.into()))
+                .expect("sml:cellStyle");
+            v.append(&mut cs_el);
+            el.append_child(cs_el).expect("append sml:cellStyle");
+        }
+    }
+}
+
+/// One named cell style (`sml_CT_CellStyle`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CellStyle {
+    name: Option<ST_Xstring>,
+    xf_id: u64,
+    builtin_id: Option<u64>,
+    i_level: Option<u64>,
+    hidden: Option<bool>,
+    custom_builtin: Option<bool>,
+}
+
+impl CellStyle {
+    /// Create an empty named cell style.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The style name.
+    pub fn name(&self) -> Option<&ST_Xstring> {
+        self.name.as_ref()
+    }
+
+    /// Set the style name.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The cell format xf id (`xfId`).
+    pub fn xf_id(&self) -> u64 {
+        self.xf_id
+    }
+
+    /// Set the cell format xf id.
+    pub fn set_xf_id(&mut self, v: u64) {
+        self.xf_id = v;
+    }
+
+    /// The builtin id (`builtinId`).
+    pub fn builtin_id(&self) -> Option<u64> {
+        self.builtin_id
+    }
+
+    /// Set the builtin id.
+    pub fn set_builtin_id(&mut self, v: Option<u64>) {
+        self.builtin_id = v;
+    }
+
+    /// The outline iLevel (`iLevel`).
+    pub fn i_level(&self) -> Option<u64> {
+        self.i_level
+    }
+
+    /// Set the outline iLevel.
+    pub fn set_i_level(&mut self, v: Option<u64>) {
+        self.i_level = v;
+    }
+
+    /// Whether the style is hidden (`hidden`).
+    pub fn hidden(&self) -> Option<bool> {
+        self.hidden
+    }
+
+    /// Set the hidden flag.
+    pub fn set_hidden(&mut self, v: Option<bool>) {
+        self.hidden = v;
+    }
+
+    /// Whether the style is a custom builtin (`customBuiltin`).
+    pub fn custom_builtin(&self) -> Option<bool> {
+        self.custom_builtin
+    }
+
+    /// Set the custom-builtin flag.
+    pub fn set_custom_builtin(&mut self, v: Option<bool>) {
+        self.custom_builtin = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let name = attr(el, "name").map(ST_Xstring::new);
+        let xf_id = attr_unsigned_int(el, "xfId")?
+            .ok_or_else(|| unsupported("missing xfId attribute on sml:cellStyle"))?;
+        let builtin_id = attr_unsigned_int(el, "builtinId")?;
+        let i_level = attr_unsigned_int(el, "iLevel")?;
+        let hidden = parse_bool(el, "hidden")?;
+        let custom_builtin = parse_bool(el, "customBuiltin")?;
+        Ok(Self {
+            name,
+            xf_id,
+            builtin_id,
+            i_level,
+            hidden,
+            custom_builtin,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement) {
+        set_literal_attr(el, "name", self.name.as_ref());
+        set_unsigned_attr(el, "xfId", Some(self.xf_id));
+        set_unsigned_attr(el, "builtinId", self.builtin_id);
+        set_unsigned_attr(el, "iLevel", self.i_level);
+        set_bool_attr(el, "hidden", self.hidden);
+        set_bool_attr(el, "customBuiltin", self.custom_builtin);
+    }
+}
+
+/// The differential formats of a styles part (`sml:dxfs`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Dxfs {
+    count: Option<u64>,
+    dxfs: Vec<Dxf>,
+}
+
+impl Dxfs {
+    /// Create an empty differential formats container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The differential formats, in declaration order.
+    pub fn dxfs(&self) -> &[Dxf] {
+        &self.dxfs
+    }
+
+    /// The differential formats, mutably.
+    pub fn dxfs_mut(&mut self) -> &mut Vec<Dxf> {
+        &mut self.dxfs
+    }
+
+    /// Append a differential format.
+    pub fn push(&mut self, v: Dxf) {
+        self.dxfs.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:dxfs is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let count = attr_unsigned_int(el, "count")?;
+        let mut dxfs = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "dxf"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                dxfs.push(Dxf::build(&child, expected_ns)?);
+            }
+        }
+        Ok(Self { count, dxfs })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "count", self.count);
+        for v in &self.dxfs {
+            let mut dxf_el = doc
+                .create_element("sml:dxf", Some(ns.into()))
+                .expect("sml:dxf");
+            v.append(&mut dxf_el, doc, ns);
+            el.append_child(dxf_el).expect("append sml:dxf");
+        }
+    }
+}
+
+/// One differential format (`sml_CT_Dxf`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Dxf {
+    font: Option<Font>,
+    num_fmt: Option<NumFmt>,
+    fill: Option<Fill>,
+    alignment: Option<CellAlignment>,
+    border: Option<Border>,
+    protection: Option<CellProtection>,
+}
+
+impl Dxf {
+    /// Create an empty differential format.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The font override.
+    pub fn font(&self) -> Option<&Font> {
+        self.font.as_ref()
+    }
+
+    /// Set the font override, or `None` to clear.
+    pub fn set_font(&mut self, v: Option<Font>) {
+        self.font = v;
+    }
+
+    /// The number format override.
+    pub fn num_fmt(&self) -> Option<&NumFmt> {
+        self.num_fmt.as_ref()
+    }
+
+    /// Set the number format override, or `None` to clear.
+    pub fn set_num_fmt(&mut self, v: Option<NumFmt>) {
+        self.num_fmt = v;
+    }
+
+    /// The fill override.
+    pub fn fill(&self) -> Option<&Fill> {
+        self.fill.as_ref()
+    }
+
+    /// Set the fill override, or `None` to clear.
+    pub fn set_fill(&mut self, v: Option<Fill>) {
+        self.fill = v;
+    }
+
+    /// The alignment override.
+    pub fn alignment(&self) -> Option<&CellAlignment> {
+        self.alignment.as_ref()
+    }
+
+    /// Set the alignment override, or `None` to clear.
+    pub fn set_alignment(&mut self, v: Option<CellAlignment>) {
+        self.alignment = v;
+    }
+
+    /// The border override.
+    pub fn border(&self) -> Option<&Border> {
+        self.border.as_ref()
+    }
+
+    /// Set the border override, or `None` to clear.
+    pub fn set_border(&mut self, v: Option<Border>) {
+        self.border = v;
+    }
+
+    /// The protection override.
+    pub fn protection(&self) -> Option<&CellProtection> {
+        self.protection.as_ref()
+    }
+
+    /// Set the protection override, or `None` to clear.
+    pub fn set_protection(&mut self, v: Option<CellProtection>) {
+        self.protection = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:dxf is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut dxf = Self::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "font" => dxf.font = Some(Font::build(&child, expected_ns)?),
+                "numFmt" => dxf.num_fmt = Some(NumFmt::build(&child)?),
+                "fill" => dxf.fill = Some(Fill::build(&child, expected_ns)?),
+                "alignment" => dxf.alignment = CellAlignment::build(&child)?,
+                "border" => dxf.border = Some(Border::build(&child, expected_ns)?),
+                "protection" => dxf.protection = CellProtection::build(&child)?,
+                _ => {}
+            }
+        }
+        Ok(dxf)
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.font {
+            let mut font_el = doc
+                .create_element("sml:font", Some(ns.into()))
+                .expect("sml:font");
+            v.append(&mut font_el, doc, ns);
+            el.append_child(font_el).expect("append sml:font");
+        }
+        if let Some(v) = &self.num_fmt {
+            let mut fmt_el = doc
+                .create_element("sml:numFmt", Some(ns.into()))
+                .expect("sml:numFmt");
+            v.append(&mut fmt_el);
+            el.append_child(fmt_el).expect("append sml:numFmt");
+        }
+        if let Some(v) = &self.fill {
+            let mut fill_el = doc
+                .create_element("sml:fill", Some(ns.into()))
+                .expect("sml:fill");
+            v.append(&mut fill_el, doc, ns);
+            el.append_child(fill_el).expect("append sml:fill");
+        }
+        if let Some(v) = &self.alignment {
+            let mut a_el = doc
+                .create_element("sml:alignment", Some(ns.into()))
+                .expect("sml:alignment");
+            v.append(&mut a_el);
+            el.append_child(a_el).expect("append sml:alignment");
+        }
+        if let Some(v) = &self.border {
+            let mut border_el = doc
+                .create_element("sml:border", Some(ns.into()))
+                .expect("sml:border");
+            v.append(&mut border_el, doc, ns);
+            el.append_child(border_el).expect("append sml:border");
+        }
+        if let Some(v) = &self.protection {
+            let mut p_el = doc
+                .create_element("sml:protection", Some(ns.into()))
+                .expect("sml:protection");
+            v.append(&mut p_el);
+            el.append_child(p_el).expect("append sml:protection");
+        }
+    }
+}
+
+/// The table styles of a styles part (`sml:tableStyles`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableStyles {
+    count: Option<u64>,
+    default_table_style: Option<String>,
+    default_pivot_style: Option<String>,
+    table_styles: Vec<TableStyle>,
+}
+
+impl TableStyles {
+    /// Create an empty table styles container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The default table style name.
+    pub fn default_table_style(&self) -> Option<&str> {
+        self.default_table_style.as_deref()
+    }
+
+    /// Set the default table style name.
+    pub fn set_default_table_style(&mut self, v: Option<impl Into<String>>) {
+        self.default_table_style = v.map(Into::into);
+    }
+
+    /// The default pivot style name.
+    pub fn default_pivot_style(&self) -> Option<&str> {
+        self.default_pivot_style.as_deref()
+    }
+
+    /// Set the default pivot style name.
+    pub fn set_default_pivot_style(&mut self, v: Option<impl Into<String>>) {
+        self.default_pivot_style = v.map(Into::into);
+    }
+
+    /// The table styles, in declaration order.
+    pub fn table_styles(&self) -> &[TableStyle] {
+        &self.table_styles
+    }
+
+    /// The table styles, mutably.
+    pub fn table_styles_mut(&mut self) -> &mut Vec<TableStyle> {
+        &mut self.table_styles
+    }
+
+    /// Append a table style.
+    pub fn push(&mut self, v: TableStyle) {
+        self.table_styles.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:tableStyles is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let count = attr_unsigned_int(el, "count")?;
+        let default_table_style = attr(el, "defaultTableStyle");
+        let default_pivot_style = attr(el, "defaultPivotStyle");
+        let mut table_styles = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "tableStyle"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                table_styles.push(TableStyle::build(&child, expected_ns)?);
+            }
+        }
+        Ok(Self {
+            count,
+            default_table_style,
+            default_pivot_style,
+            table_styles,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        set_unsigned_attr(el, "count", self.count);
+        set_str_attr(el, "defaultTableStyle", self.default_table_style.as_deref());
+        set_str_attr(el, "defaultPivotStyle", self.default_pivot_style.as_deref());
+        for v in &self.table_styles {
+            let mut ts_el = doc
+                .create_element("sml:tableStyle", Some(ns.into()))
+                .expect("sml:tableStyle");
+            v.append(&mut ts_el, doc, ns);
+            el.append_child(ts_el).expect("append sml:tableStyle");
+        }
+    }
+}
+
+/// One table style (`sml_CT_TableStyle`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableStyle {
+    name: String,
+    pivot: Option<bool>,
+    table: Option<bool>,
+    count: Option<u64>,
+    table_style_elements: Vec<TableStyleElement>,
+}
+
+impl TableStyle {
+    /// Create an empty table style with the given name.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    /// The style name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Set the style name.
+    pub fn set_name(&mut self, v: impl Into<String>) {
+        self.name = v.into();
+    }
+
+    /// Whether the style applies to pivot tables (`pivot`).
+    pub fn pivot(&self) -> Option<bool> {
+        self.pivot
+    }
+
+    /// Set the pivot flag.
+    pub fn set_pivot(&mut self, v: Option<bool>) {
+        self.pivot = v;
+    }
+
+    /// Whether the style applies to tables (`table`).
+    pub fn table(&self) -> Option<bool> {
+        self.table
+    }
+
+    /// Set the table flag.
+    pub fn set_table(&mut self, v: Option<bool>) {
+        self.table = v;
+    }
+
+    /// The declared count attribute.
+    pub fn count(&self) -> Option<u64> {
+        self.count
+    }
+
+    /// Set the declared count attribute.
+    pub fn set_count(&mut self, v: Option<u64>) {
+        self.count = v;
+    }
+
+    /// The table style elements, in declaration order.
+    pub fn table_style_elements(&self) -> &[TableStyleElement] {
+        &self.table_style_elements
+    }
+
+    /// The table style elements, mutably.
+    pub fn table_style_elements_mut(&mut self) -> &mut Vec<TableStyleElement> {
+        &mut self.table_style_elements
+    }
+
+    /// Append a table style element.
+    pub fn push_table_style_element(&mut self, v: TableStyleElement) {
+        self.table_style_elements.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:tableStyle is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let name = attr(el, "name").ok_or_else(|| {
+            unsupported("missing name attribute on sml:tableStyle")
+        })?;
+        let pivot = parse_bool(el, "pivot")?;
+        let table = parse_bool(el, "table")?;
+        let count = attr_unsigned_int(el, "count")?;
+        let mut table_style_elements = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "tableStyleElement"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                table_style_elements.push(TableStyleElement::build(&child)?);
+            }
+        }
+        Ok(Self {
+            name,
+            pivot,
+            table,
+            count,
+            table_style_elements,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        el.set_attribute("name", None, Some(&self.name))
+            .expect("set name attribute");
+        set_bool_attr(el, "pivot", self.pivot);
+        set_bool_attr(el, "table", self.table);
+        set_unsigned_attr(el, "count", self.count);
+        for v in &self.table_style_elements {
+            let mut tse_el = doc
+                .create_element("sml:tableStyleElement", Some(ns.into()))
+                .expect("sml:tableStyleElement");
+            v.append(&mut tse_el);
+            el.append_child(tse_el).expect("append sml:tableStyleElement");
+        }
+    }
+}
+
+/// One table style element (`sml_CT_TableStyleElement`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableStyleElement {
+    style_type: ST_Xstring,
+    size: Option<u64>,
+    dxf_id: Option<u64>,
+}
+
+impl Default for TableStyleElement {
+    fn default() -> Self {
+        Self {
+            style_type: ST_Xstring::new(String::new()),
+            size: None,
+            dxf_id: None,
+        }
+    }
+}
+
+impl TableStyleElement {
+    /// Create an empty table style element.
+    pub fn new(style_type: impl Into<ST_Xstring>) -> Self {
+        Self {
+            style_type: style_type.into(),
+            size: None,
+            dxf_id: None,
+        }
+    }
+
+    /// The element type (`type`).
+    pub fn style_type(&self) -> &ST_Xstring {
+        &self.style_type
+    }
+
+    /// Set the element type.
+    pub fn set_style_type(&mut self, v: impl Into<ST_Xstring>) {
+        self.style_type = v.into();
+    }
+
+    /// The size (`size`).
+    pub fn size(&self) -> Option<u64> {
+        self.size
+    }
+
+    /// Set the size.
+    pub fn set_size(&mut self, v: Option<u64>) {
+        self.size = v;
+    }
+
+    /// The differential format id (`dxfId`).
+    pub fn dxf_id(&self) -> Option<u64> {
+        self.dxf_id
+    }
+
+    /// Set the differential format id.
+    pub fn set_dxf_id(&mut self, v: Option<u64>) {
+        self.dxf_id = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let style_type = attr(el, "type")
+            .map(ST_Xstring::new)
+            .ok_or_else(|| unsupported("missing type attribute on sml:tableStyleElement"))?;
+        let size = attr_unsigned_int(el, "size")?;
+        let dxf_id = attr_unsigned_int(el, "dxfId")?;
+        Ok(Self {
+            style_type,
+            size,
+            dxf_id,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement) {
+        el.set_attribute("type", None, Some(self.style_type.format()))
+            .expect("set type attribute");
+        set_unsigned_attr(el, "size", self.size);
+        set_unsigned_attr(el, "dxfId", self.dxf_id);
+    }
+}
+
+/// The color palettes of a styles part (`sml:colors`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Colors {
+    indexed_colors: Option<IndexedColors>,
+    mru_colors: Option<MRUColors>,
+}
+
+impl Colors {
+    /// Create an empty color palettes container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The indexed colors palette.
+    pub fn indexed_colors(&self) -> Option<&IndexedColors> {
+        self.indexed_colors.as_ref()
+    }
+
+    /// Set the indexed colors palette, or `None` to clear.
+    pub fn set_indexed_colors(&mut self, v: Option<IndexedColors>) {
+        self.indexed_colors = v;
+    }
+
+    /// The most-recently-used colors palette.
+    pub fn mru_colors(&self) -> Option<&MRUColors> {
+        self.mru_colors.as_ref()
+    }
+
+    /// Set the most-recently-used colors palette, or `None` to clear.
+    pub fn set_mru_colors(&mut self, v: Option<MRUColors>) {
+        self.mru_colors = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:colors is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut indexed_colors = None;
+        let mut mru_colors = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "indexedColors" if indexed_colors.is_none() => {
+                    indexed_colors = IndexedColors::build(&child, expected_ns)?;
+                }
+                "mruColors" if mru_colors.is_none() => {
+                    mru_colors = MRUColors::build(&child, expected_ns)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(Self {
+            indexed_colors,
+            mru_colors,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        if let Some(v) = &self.indexed_colors {
+            let mut ic_el = doc
+                .create_element("sml:indexedColors", Some(ns.into()))
+                .expect("sml:indexedColors");
+            v.append(&mut ic_el, doc, ns);
+            el.append_child(ic_el).expect("append sml:indexedColors");
+        }
+        if let Some(v) = &self.mru_colors {
+            let mut mru_el = doc
+                .create_element("sml:mruColors", Some(ns.into()))
+                .expect("sml:mruColors");
+            v.append(&mut mru_el, doc, ns);
+            el.append_child(mru_el).expect("append sml:mruColors");
+        }
+    }
+}
+
+/// The indexed colors palette (`sml_CT_IndexedColors`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct IndexedColors {
+    rgb_colors: Vec<String>,
+}
+
+impl IndexedColors {
+    /// Create an empty indexed colors palette.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The RGB colors, in declaration order.
+    pub fn rgb_colors(&self) -> &[String] {
+        &self.rgb_colors
+    }
+
+    /// The RGB colors, mutably.
+    pub fn rgb_colors_mut(&mut self) -> &mut Vec<String> {
+        &mut self.rgb_colors
+    }
+
+    /// Append an RGB color.
+    pub fn push_rgb_color(&mut self, v: impl Into<String>) {
+        self.rgb_colors.push(v.into());
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Option<Self>, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:indexedColors is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut rgb_colors = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "rgbColor"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+                && let Some(rgb) = attr(&child, "rgb")
+            {
+                rgb_colors.push(rgb);
+            }
+        }
+        Ok(Some(Self { rgb_colors }))
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for rgb in &self.rgb_colors {
+            let mut rgb_el = doc
+                .create_element("sml:rgbColor", Some(ns.into()))
+                .expect("sml:rgbColor");
+            rgb_el
+                .set_attribute("rgb", None, Some(rgb))
+                .expect("set rgb attribute");
+            el.append_child(rgb_el).expect("append sml:rgbColor");
+        }
+    }
+}
+
+/// The most-recently-used colors palette (`sml_CT_MRUColors`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MRUColors {
+    colors: Vec<FontColor>,
+}
+
+impl MRUColors {
+    /// Create an empty MRU colors palette.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The colors, in declaration order.
+    pub fn colors(&self) -> &[FontColor] {
+        &self.colors
+    }
+
+    /// The colors, mutably.
+    pub fn colors_mut(&mut self) -> &mut Vec<FontColor> {
+        &mut self.colors
+    }
+
+    /// Append a color.
+    pub fn push(&mut self, v: FontColor) {
+        self.colors.push(v);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Option<Self>, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:mruColors is in {:?} but the styles namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut colors = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "color"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+                && let Some(c) = FontColor::build(&child)?
+            {
+                colors.push(c);
+            }
+        }
+        Ok(Some(Self { colors }))
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        for c in &self.colors {
+            let mut color_el = doc
+                .create_element("sml:color", Some(ns.into()))
+                .expect("sml:color");
+            c.append(&mut color_el, doc, ns);
+            el.append_child(color_el).expect("append sml:color");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3136,5 +5861,144 @@ mod tests {
     fn sst_wrong_root_is_rejected() {
         let xml = "<sml:totallyBogus xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\"/>";
         assert!(SharedStringTable::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn parse_minimal_styles_strict() {
+        let xml = concat!(
+            "<sml:styleSheet xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\">",
+            "<sml:cellXfs count=\"1\">",
+            "<sml:xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>",
+            "</sml:cellXfs>",
+            "</sml:styleSheet>",
+        );
+        let styles = Styles::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict styles must parse");
+        assert_eq!(styles.conformance(), ConformanceClass::Strict);
+        let cell_xfs = styles.cell_xfs().expect("cellXfs must be present");
+        assert_eq!(cell_xfs.count(), Some(1));
+        assert_eq!(cell_xfs.xfs().len(), 1);
+        assert_eq!(cell_xfs.xfs()[0].num_fmt_id(), Some(0));
+        assert_eq!(cell_xfs.xfs()[0].font_id(), Some(0));
+        assert!(styles.fonts().is_none());
+        assert!(styles.num_fmts().is_none());
+    }
+
+    #[test]
+    fn parse_minimal_styles_transitional() {
+        let xml = concat!(
+            "<sml:styleSheet xmlns:sml=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">",
+            "<sml:fonts count=\"1\"><sml:font><sml:sz val=\"11\"/></sml:font></sml:fonts>",
+            "</sml:styleSheet>",
+        );
+        let styles = Styles::from_xml(xml, ConformanceClass::Transitional)
+            .expect("transitional styles must parse");
+        assert_eq!(styles.conformance(), ConformanceClass::Transitional);
+        let fonts = styles.fonts().expect("fonts must be present");
+        assert_eq!(fonts.fonts().len(), 1);
+        assert_eq!(fonts.fonts()[0].size(), Some(11.0));
+    }
+
+    #[test]
+    fn styles_wrong_root_is_rejected() {
+        let xml = "<sml:totallyBogus xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\"/>";
+        assert!(Styles::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn round_trip_populated_styles_strict() {
+        let mut styles = Styles::with_conformance(ConformanceClass::Strict);
+
+        let mut num_fmts = NumFmts::new();
+        num_fmts.push(NumFmt::new(164, ST_Xstring::new("0.00%")));
+        styles.set_num_fmts(Some(num_fmts));
+
+        let mut fonts = Fonts::new();
+        let mut font = Font::new();
+        font.set_name(Some(ST_Xstring::new("Calibri")));
+        font.set_bold(Some(true));
+        font.set_size(Some(12.0));
+        fonts.push(font);
+        styles.set_fonts(Some(fonts));
+
+        let mut fills = Fills::new();
+        let mut fill = Fill::new();
+        fill.set_pattern_type(Some(ST_Xstring::new("solid")));
+        fill.set_fg_color(Some(FontColor::new()));
+        fills.push(fill);
+        styles.set_fills(Some(fills));
+
+        let mut borders = Borders::new();
+        let mut border = Border::new();
+        let mut pr = BorderPr::new();
+        pr.set_style(Some(ST_Xstring::new("thin")));
+        border.set_left(Some(pr));
+        borders.push(border);
+        styles.set_borders(Some(borders));
+
+        let mut cell_xfs = CellXfs::new();
+        cell_xfs.set_count(Some(1));
+        let mut xf = Xf::new();
+        xf.set_num_fmt_id(Some(0));
+        xf.set_font_id(Some(0));
+        xf.set_apply_font(Some(true));
+        xf.set_alignment(Some(CellAlignment::new()));
+        let mut alignment = CellAlignment::new();
+        alignment.set_wrap_text(Some(true));
+        xf.set_alignment(Some(alignment));
+        cell_xfs.push(xf);
+        styles.set_cell_xfs(Some(cell_xfs));
+
+        let xml = styles.to_xml();
+        assert!(xml.contains("<sml:cellXfs"), "xml: {xml}");
+        let reparsed = Styles::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped styles must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+        assert_eq!(
+            reparsed.num_fmts().expect("numFmts").num_fmts()[0].format_code().format(),
+            "0.00%"
+        );
+        assert_eq!(
+            reparsed.fonts().expect("fonts").fonts()[0].name().expect("name").format(),
+            "Calibri"
+        );
+        assert_eq!(reparsed.fonts().expect("fonts").fonts()[0].bold(), Some(true));
+        assert_eq!(reparsed.fonts().expect("fonts").fonts()[0].size(), Some(12.0));
+        let reparsed_xfs = reparsed.cell_xfs().expect("cellXfs");
+        assert_eq!(reparsed_xfs.xfs().len(), 1);
+        assert_eq!(reparsed_xfs.xfs()[0].apply_font(), Some(true));
+        assert_eq!(
+            reparsed_xfs.xfs()[0].alignment().expect("alignment").wrap_text(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn round_trip_populated_styles_transitional() {
+        let mut styles = Styles::with_conformance(ConformanceClass::Transitional);
+
+        let mut fonts = Fonts::new();
+        let mut font = Font::new();
+        font.set_name(Some(ST_Xstring::new("Arial")));
+        font.set_italic(Some(true));
+        fonts.push(font);
+        styles.set_fonts(Some(fonts));
+
+        let mut dxfs = Dxfs::new();
+        dxfs.set_count(Some(1));
+        let mut dxf = Dxf::new();
+        dxf.set_font(Some(Font::new()));
+        dxfs.push(dxf);
+        styles.set_dxfs(Some(dxfs));
+
+        let xml = styles.to_xml();
+        let reparsed = Styles::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("round-tripped transitional styles must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+        assert_eq!(
+            reparsed.fonts().expect("fonts").fonts()[0].name().expect("name").format(),
+            "Arial"
+        );
+        assert_eq!(reparsed.dxfs().expect("dxfs").dxfs().len(), 1);
     }
 }
