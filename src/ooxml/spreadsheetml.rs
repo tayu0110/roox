@@ -97,6 +97,16 @@ fn attr_int(el: &XmlElement, name: &str) -> Result<Option<i64>, OOXMLPartError> 
     }
 }
 
+/// Read an optional `xsd:double` attribute.
+fn attr_double(el: &XmlElement, name: &str) -> Result<Option<f64>, OOXMLPartError> {
+    match attr(el, name) {
+        None => Ok(None),
+        Some(v) => v.trim().parse::<f64>().map(Some).map_err(|_| {
+            OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))
+        }),
+    }
+}
+
 /// Set an optional `xsd:boolean` attribute.
 fn set_bool_attr(el: &mut XmlElement, name: &str, v: Option<bool>) {
     if let Some(v) = v {
@@ -1958,6 +1968,659 @@ impl Workbook {
     }
 }
 
+/// The worksheet's used-range hint (`dimension`'s `ref` attribute).
+pub type SheetDimension = ST_Xstring;
+
+/// The shared-string index of a cell (`c`'s `t="s"` value element).
+pub type SharedStringIndex = u64;
+
+/// `sml_CT_Cell` — one cell in a worksheet row.
+///
+/// A cell carries a reference (`r`), a style index (`s`), a type (`t`), an
+/// optional formula (`f`), and a value: either a plain value element (`v`,
+/// whose meaning depends on the type), or an inline string (`is`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cell {
+    r: Option<ST_Xstring>,
+    s: Option<u64>,
+    t: Option<ST_Xstring>,
+    cm: Option<u64>,
+    vm: Option<u64>,
+    ph: Option<bool>,
+    f: Option<String>,
+    v: Option<ST_Xstring>,
+    is: Option<ST_Xstring>,
+}
+
+impl Default for Cell {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Cell {
+    /// Create an empty cell.
+    pub fn new() -> Self {
+        Self {
+            r: None,
+            s: None,
+            t: None,
+            cm: None,
+            vm: None,
+            ph: None,
+            f: None,
+            v: None,
+            is: None,
+        }
+    }
+
+    /// The cell reference (`r`), e.g. `B3`.
+    pub fn r(&self) -> Option<&ST_Xstring> {
+        self.r.as_ref()
+    }
+
+    /// Set the cell reference.
+    pub fn set_r(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.r = v.map(Into::into);
+    }
+
+    /// The style index (`s`).
+    pub fn s(&self) -> Option<u64> {
+        self.s
+    }
+
+    /// Set the style index.
+    pub fn set_s(&mut self, v: Option<u64>) {
+        self.s = v;
+    }
+
+    /// The cell type (`t`).
+    pub fn t(&self) -> Option<&ST_Xstring> {
+        self.t.as_ref()
+    }
+
+    /// Set the cell type (one of `b`, `d`, `n`, `e`, `s`, `str`, `inlineStr`
+    /// in strict conformance; the transitional schema omits `d`).
+    pub fn set_t(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.t = v.map(Into::into);
+    }
+
+    /// The comment index (`cm`).
+    pub fn cm(&self) -> Option<u64> {
+        self.cm
+    }
+
+    /// Set the comment index.
+    pub fn set_cm(&mut self, v: Option<u64>) {
+        self.cm = v;
+    }
+
+    /// The value-metadata index (`vm`).
+    pub fn vm(&self) -> Option<u64> {
+        self.vm
+    }
+
+    /// Set the value-metadata index.
+    pub fn set_vm(&mut self, v: Option<u64>) {
+        self.vm = v;
+    }
+
+    /// Whether the cell is a placeholder (`ph`).
+    pub fn ph(&self) -> Option<bool> {
+        self.ph
+    }
+
+    /// Set the placeholder flag.
+    pub fn set_ph(&mut self, v: Option<bool>) {
+        self.ph = v;
+    }
+
+    /// The cell formula text (`f`).
+    pub fn f(&self) -> Option<&str> {
+        self.f.as_deref()
+    }
+
+    /// Set the cell formula text.
+    pub fn set_f(&mut self, v: Option<impl Into<String>>) {
+        self.f = v.map(Into::into);
+    }
+
+    /// The cell value (`v`).
+    pub fn v(&self) -> Option<&ST_Xstring> {
+        self.v.as_ref()
+    }
+
+    /// Set the cell value.
+    pub fn set_v(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.v = v.map(Into::into);
+    }
+
+    /// The inline string value (`is`).
+    pub fn is(&self) -> Option<&ST_Xstring> {
+        self.is.as_ref()
+    }
+
+    /// Set the inline string value.
+    pub fn set_is(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.is = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:c is in {:?} but the document namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut cell = Self::new();
+        cell.r = attr(el, "r").map(ST_Xstring::new);
+        cell.s = attr_unsigned_int(el, "s")?;
+        cell.t = attr(el, "t").map(ST_Xstring::new);
+        cell.cm = attr_unsigned_int(el, "cm")?;
+        cell.vm = attr_unsigned_int(el, "vm")?;
+        cell.ph = parse_bool(el, "ph")?;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "f" if cell.f.is_none() => {
+                    cell.f = Some(child.text_content().to_string());
+                }
+                "v" if cell.v.is_none() => {
+                    cell.v = Some(ST_Xstring::new(child.text_content().to_string()));
+                }
+                "is" if cell.is.is_none() => {
+                    cell.is = child.first_element_child().and_then(|t| {
+                        if t.local_name().as_ref() == "t" {
+                            Some(ST_Xstring::new(t.text_content().to_string()))
+                        } else {
+                            None
+                        }
+                    });
+                }
+                _ => {}
+            }
+        }
+        Ok(cell)
+    }
+
+    fn append(&self, el: &mut XmlElement, ns: &str) {
+        let _ = ns;
+        set_str_attr(el, "r", self.r.as_ref().map(|v| v.format()));
+        set_unsigned_attr(el, "s", self.s);
+        set_str_attr(el, "t", self.t.as_ref().map(|v| v.format()));
+        set_unsigned_attr(el, "cm", self.cm);
+        set_unsigned_attr(el, "vm", self.vm);
+        set_bool_attr(el, "ph", self.ph);
+    }
+}
+
+/// `sml_CT_Row` — one row in a worksheet's sheet data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    r: Option<u64>,
+    spans: Option<ST_Xstring>,
+    s: Option<u64>,
+    custom_format: Option<bool>,
+    ht: Option<f64>,
+    hidden: Option<bool>,
+    custom_height: Option<bool>,
+    outline_level: Option<u64>,
+    collapsed: Option<bool>,
+    thick_top: Option<bool>,
+    thick_bot: Option<bool>,
+    ph: Option<bool>,
+    cells: Vec<Cell>,
+}
+
+impl Default for Row {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Row {
+    /// Create an empty row.
+    pub fn new() -> Self {
+        Self {
+            r: None,
+            spans: None,
+            s: None,
+            custom_format: None,
+            ht: None,
+            hidden: None,
+            custom_height: None,
+            outline_level: None,
+            collapsed: None,
+            thick_top: None,
+            thick_bot: None,
+            ph: None,
+            cells: Vec::new(),
+        }
+    }
+
+    /// The row index (`r`, 1-based).
+    pub fn r(&self) -> Option<u64> {
+        self.r
+    }
+
+    /// Set the row index.
+    pub fn set_r(&mut self, v: Option<u64>) {
+        self.r = v;
+    }
+
+    /// The cell spans (`spans`).
+    pub fn spans(&self) -> Option<&ST_Xstring> {
+        self.spans.as_ref()
+    }
+
+    /// Set the cell spans.
+    pub fn set_spans(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.spans = v.map(Into::into);
+    }
+
+    /// The row style index (`s`).
+    pub fn s(&self) -> Option<u64> {
+        self.s
+    }
+
+    /// Set the row style index.
+    pub fn set_s(&mut self, v: Option<u64>) {
+        self.s = v;
+    }
+
+    /// Whether the row uses a custom format (`customFormat`).
+    pub fn custom_format(&self) -> Option<bool> {
+        self.custom_format
+    }
+
+    /// Set the custom-format flag.
+    pub fn set_custom_format(&mut self, v: Option<bool>) {
+        self.custom_format = v;
+    }
+
+    /// The row height (`ht`).
+    pub fn ht(&self) -> Option<f64> {
+        self.ht
+    }
+
+    /// Set the row height.
+    pub fn set_ht(&mut self, v: Option<f64>) {
+        self.ht = v;
+    }
+
+    /// Whether the row is hidden.
+    pub fn hidden(&self) -> Option<bool> {
+        self.hidden
+    }
+
+    /// Set the hidden flag.
+    pub fn set_hidden(&mut self, v: Option<bool>) {
+        self.hidden = v;
+    }
+
+    /// Whether the row height is custom (`customHeight`).
+    pub fn custom_height(&self) -> Option<bool> {
+        self.custom_height
+    }
+
+    /// Set the custom-height flag.
+    pub fn set_custom_height(&mut self, v: Option<bool>) {
+        self.custom_height = v;
+    }
+
+    /// The outline level (`outlineLevel`).
+    pub fn outline_level(&self) -> Option<u64> {
+        self.outline_level
+    }
+
+    /// Set the outline level.
+    pub fn set_outline_level(&mut self, v: Option<u64>) {
+        self.outline_level = v;
+    }
+
+    /// Whether the row is collapsed.
+    pub fn collapsed(&self) -> Option<bool> {
+        self.collapsed
+    }
+
+    /// Set the collapsed flag.
+    pub fn set_collapsed(&mut self, v: Option<bool>) {
+        self.collapsed = v;
+    }
+
+    /// Whether the row has a thick top border (`thickTop`).
+    pub fn thick_top(&self) -> Option<bool> {
+        self.thick_top
+    }
+
+    /// Set the thick-top flag.
+    pub fn set_thick_top(&mut self, v: Option<bool>) {
+        self.thick_top = v;
+    }
+
+    /// Whether the row has a thick bottom border (`thickBot`).
+    pub fn thick_bot(&self) -> Option<bool> {
+        self.thick_bot
+    }
+
+    /// Set the thick-bottom flag.
+    pub fn set_thick_bot(&mut self, v: Option<bool>) {
+        self.thick_bot = v;
+    }
+
+    /// Whether the row is a placeholder (`ph`).
+    pub fn ph(&self) -> Option<bool> {
+        self.ph
+    }
+
+    /// Set the placeholder flag.
+    pub fn set_ph(&mut self, v: Option<bool>) {
+        self.ph = v;
+    }
+
+    /// The cells in this row.
+    pub fn cells(&self) -> &[Cell] {
+        &self.cells
+    }
+
+    /// The cells in this row, mutably.
+    pub fn cells_mut(&mut self) -> &mut Vec<Cell> {
+        &mut self.cells
+    }
+
+    /// Append a cell to this row.
+    pub fn push_cell(&mut self, cell: Cell) {
+        self.cells.push(cell);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:row is in {:?} but the document namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut row = Self::new();
+        row.r = attr_unsigned_int(el, "r")?;
+        row.spans = attr(el, "spans").map(ST_Xstring::new);
+        row.s = attr_unsigned_int(el, "s")?;
+        row.custom_format = parse_bool(el, "customFormat")?;
+        row.ht = attr_double(el, "ht")?;
+        row.hidden = parse_bool(el, "hidden")?;
+        row.custom_height = parse_bool(el, "customHeight")?;
+        row.outline_level = attr_unsigned_int(el, "outlineLevel")?;
+        row.collapsed = parse_bool(el, "collapsed")?;
+        row.thick_top = parse_bool(el, "thickTop")?;
+        row.thick_bot = parse_bool(el, "thickBot")?;
+        row.ph = parse_bool(el, "ph")?;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "c"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                row.cells.push(Cell::build(&child, expected_ns)?);
+            }
+        }
+        Ok(row)
+    }
+
+    fn append(&self, el: &mut XmlElement, ns: &str) {
+        let _ = ns;
+        set_unsigned_attr(el, "r", self.r);
+        set_str_attr(el, "spans", self.spans.as_ref().map(|v| v.format()));
+        set_unsigned_attr(el, "s", self.s);
+        set_bool_attr(el, "customFormat", self.custom_format);
+        if let Some(v) = self.ht {
+            el.set_attribute("ht", None, Some(&v.to_string()))
+                .expect("set ht attribute");
+        }
+        set_bool_attr(el, "hidden", self.hidden);
+        set_bool_attr(el, "customHeight", self.custom_height);
+        set_unsigned_attr(el, "outlineLevel", self.outline_level);
+        set_bool_attr(el, "collapsed", self.collapsed);
+        set_bool_attr(el, "thickTop", self.thick_top);
+        set_bool_attr(el, "thickBot", self.thick_bot);
+        set_bool_attr(el, "ph", self.ph);
+    }
+}
+
+/// The worksheet's sheet data (`sml:sheetData`): the rows of cells.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SheetData {
+    rows: Vec<Row>,
+}
+
+impl SheetData {
+    /// Create an empty sheet data container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The rows.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// The rows, mutably.
+    pub fn rows_mut(&mut self) -> &mut Vec<Row> {
+        &mut self.rows
+    }
+
+    /// Append a row.
+    pub fn push(&mut self, row: Row) {
+        self.rows.push(row);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "sml:sheetData is in {:?} but the document namespace is {expected_ns}",
+                el.namespace_name().as_deref()
+            )));
+        }
+        let mut rows = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "row"
+                && child.namespace_name().as_deref() == Some(expected_ns)
+            {
+                rows.push(Row::build(&child, expected_ns)?);
+            }
+        }
+        Ok(Self { rows })
+    }
+
+    fn append(&self, el: &mut XmlElement, ns: &str, doc: &anyxml::tree::Document) {
+        for row in &self.rows {
+            let mut row_el = doc
+                .create_element("sml:row", Some(ns.into()))
+                .expect("sml:row");
+            row.append(&mut row_el, ns);
+            for cell in &row.cells {
+                let mut cell_el = doc
+                    .create_element("sml:c", Some(ns.into()))
+                    .expect("sml:c");
+                cell.append(&mut cell_el, ns);
+                if let Some(f) = cell.f() {
+                    let mut f_el = doc
+                        .create_element("sml:f", Some(ns.into()))
+                        .expect("sml:f");
+                    f_el.append_child(doc.create_text(f).expect("text")).expect("append text");
+                    cell_el.append_child(f_el).expect("append sml:f");
+                }
+                if let Some(v) = cell.v() {
+                    let mut v_el = doc
+                        .create_element("sml:v", Some(ns.into()))
+                        .expect("sml:v");
+                    v_el.append_child(doc.create_text(v.format()).expect("text")).expect("append text");
+                    cell_el.append_child(v_el).expect("append sml:v");
+                }
+                if let Some(is) = cell.is() {
+                    let mut is_el = doc
+                        .create_element("sml:is", Some(ns.into()))
+                        .expect("sml:is");
+                    let mut t_el = doc
+                        .create_element("sml:t", Some(ns.into()))
+                        .expect("sml:t");
+                    t_el.append_child(doc.create_text(is.format()).expect("text")).expect("append text");
+                    is_el.append_child(t_el).expect("append sml:t");
+                    cell_el.append_child(is_el).expect("append sml:is");
+                }
+                row_el.append_child(cell_el).expect("append sml:c");
+            }
+            el.append_child(row_el).expect("append sml:row");
+        }
+    }
+}
+
+/// The SpreadsheetML worksheet part (`sml:worksheet`).
+///
+/// The schema requires a `sheetData` child; every other child is optional.
+/// Children the current model does not implement are dropped on read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Worksheet {
+    conformance: ConformanceClass,
+    sheet_data: SheetData,
+}
+
+impl Default for Worksheet {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl Worksheet {
+    /// Create a new empty worksheet with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            sheet_data: SheetData::new(),
+        }
+    }
+
+    /// The conformance class this worksheet targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            SML_NS
+        } else {
+            SML_NS_TRANSITIONAL
+        }
+    }
+
+    /// The sheet data (the rows of cells).
+    pub fn sheet_data(&self) -> &SheetData {
+        &self.sheet_data
+    }
+
+    /// The sheet data, mutably.
+    pub fn sheet_data_mut(&mut self) -> &mut SheetData {
+        &mut self.sheet_data
+    }
+
+    /// Set the sheet data.
+    pub fn set_sheet_data(&mut self, v: SheetData) {
+        self.sheet_data = v;
+    }
+
+    /// Parse a SpreadsheetML worksheet from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the current model. Children the
+    /// current model does not implement are dropped.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        crate::ooxml::with_large_stack(move || {
+            let root = validate_xml(PartName::SpreadsheetMLWorksheet, conformance, xml)?;
+            Self::build(&root, conformance)
+        })
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "worksheet" {
+            return Err(unsupported(format!(
+                "expected <worksheet> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "worksheet root namespace does not match conformance {conformance:?} (expected {expected_ns})"
+            )));
+        }
+        let mut sheet_data = None;
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            if child.local_name().as_ref() == "sheetData" && sheet_data.is_none() {
+                sheet_data = Some(SheetData::build(&child, expected_ns)?);
+            }
+        }
+        let Some(sheet_data) = sheet_data else {
+            return Err(unsupported("missing required <sheetData> element in worksheet"));
+        };
+        Ok(Self {
+            conformance,
+            sheet_data,
+        })
+    }
+
+    /// Serialize the worksheet to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("sml:worksheet", Some(ns.into()))
+            .expect("sml:worksheet");
+        root.declare_namespace(Some("sml"), ns).expect("xmlns:sml");
+        let mut sheet_data_el = doc
+            .create_element("sml:sheetData", Some(ns.into()))
+            .expect("sml:sheetData");
+        self.sheet_data.append(&mut sheet_data_el, ns, &doc);
+        root.append_child(sheet_data_el).expect("append sml:sheetData");
+        doc.append_child(root).expect("append sml:worksheet");
+        doc.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2061,5 +2724,123 @@ mod tests {
         assert_eq!(reparsed.sheets().sheets().len(), 2);
         assert_eq!(reparsed.sheets().sheets()[1].state().unwrap().format(), "hidden");
         assert_eq!(reparsed.calc_pr().unwrap().calc_mode().unwrap().format(), "manual");
+    }
+
+    #[test]
+    fn parse_minimal_worksheet_strict() {
+        let xml = concat!(
+            "<sml:worksheet xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\">",
+            "<sml:sheetData><sml:row r=\"1\"><sml:c r=\"A1\"><sml:v>42</sml:v></sml:c></sml:row></sml:sheetData>",
+            "</sml:worksheet>",
+        );
+        let ws = Worksheet::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict worksheet must parse");
+        assert_eq!(ws.conformance(), ConformanceClass::Strict);
+        assert_eq!(ws.sheet_data().rows().len(), 1);
+        let row = &ws.sheet_data().rows()[0];
+        assert_eq!(row.r(), Some(1));
+        assert_eq!(row.cells().len(), 1);
+        assert_eq!(row.cells()[0].r().unwrap().format(), "A1");
+        assert_eq!(row.cells()[0].v().unwrap().format(), "42");
+    }
+
+    #[test]
+    fn parse_minimal_worksheet_transitional() {
+        let xml = concat!(
+            "<sml:worksheet xmlns:sml=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">",
+            "<sml:sheetData/>",
+            "</sml:worksheet>",
+        );
+        let ws = Worksheet::from_xml(xml, ConformanceClass::Transitional)
+            .expect("transitional worksheet must parse");
+        assert_eq!(ws.conformance(), ConformanceClass::Transitional);
+        assert_eq!(ws.sheet_data().rows().len(), 0);
+    }
+
+    #[test]
+    fn parse_worksheet_with_formula_and_string() {
+        let xml = concat!(
+            "<sml:worksheet xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\">",
+            "<sml:sheetData>",
+            "<sml:row r=\"1\" ht=\"15.5\" customHeight=\"true\">",
+            "<sml:c r=\"A1\" t=\"str\"><sml:f>B1*2</sml:f><sml:v>hello</sml:v></sml:c>",
+            "<sml:c r=\"B1\" t=\"inlineStr\"><sml:is><sml:t>inline</sml:t></sml:is></sml:c>",
+            "</sml:row>",
+            "</sml:sheetData>",
+            "</sml:worksheet>",
+        );
+        let ws = Worksheet::from_xml(xml, ConformanceClass::Strict)
+            .expect("worksheet must parse");
+        let row = &ws.sheet_data().rows()[0];
+        assert_eq!(row.ht(), Some(15.5));
+        assert_eq!(row.custom_height(), Some(true));
+        let c0 = &row.cells()[0];
+        assert_eq!(c0.f(), Some("B1*2"));
+        assert_eq!(c0.v().unwrap().format(), "hello");
+        assert_eq!(c0.t().unwrap().format(), "str");
+        let c1 = &row.cells()[1];
+        assert_eq!(c1.is().unwrap().format(), "inline");
+        assert_eq!(c1.t().unwrap().format(), "inlineStr");
+    }
+
+    #[test]
+    fn round_trip_worksheet_strict() {
+        let mut ws = Worksheet::with_conformance(ConformanceClass::Strict);
+        let mut row = Row::new();
+        row.set_r(Some(1));
+        let mut cell = Cell::new();
+        cell.set_r(Some(ST_Xstring::new("A1")));
+        cell.set_v(Some(ST_Xstring::new("42")));
+        row.push_cell(cell);
+        ws.sheet_data_mut().push(row);
+
+        let xml = ws.to_xml();
+        assert!(xml.contains("<sml:row"), "xml: {xml}");
+        assert!(xml.contains("A1"), "xml: {xml}");
+        let reparsed = Worksheet::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped worksheet must validate and parse");
+        assert_eq!(reparsed.sheet_data().rows().len(), 1);
+        assert_eq!(reparsed.sheet_data().rows()[0].cells().len(), 1);
+        assert_eq!(
+            reparsed.sheet_data().rows()[0].cells()[0].v().unwrap().format(),
+            "42"
+        );
+    }
+
+    #[test]
+    fn round_trip_worksheet_transitional() {
+        let mut ws = Worksheet::with_conformance(ConformanceClass::Transitional);
+        let mut row = Row::new();
+        row.set_r(Some(1));
+        let mut cell = Cell::new();
+        cell.set_r(Some(ST_Xstring::new("B2")));
+        cell.set_f(Some("SUM(A1:A10)"));
+        row.push_cell(cell);
+        ws.sheet_data_mut().push(row);
+
+        let xml = ws.to_xml();
+        let reparsed = Worksheet::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("round-tripped transitional worksheet must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+        assert_eq!(reparsed.sheet_data().rows().len(), 1);
+        assert_eq!(
+            reparsed.sheet_data().rows()[0].cells()[0].f(),
+            Some("SUM(A1:A10)")
+        );
+    }
+
+    #[test]
+    fn worksheet_missing_sheet_data_is_rejected() {
+        let xml = concat!(
+            "<sml:worksheet xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\">",
+            "</sml:worksheet>",
+        );
+        assert!(Worksheet::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn worksheet_wrong_root_is_rejected() {
+        let xml = "<sml:totallyBogus xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\"/>";
+        assert!(Worksheet::from_xml(xml, ConformanceClass::Strict).is_err());
     }
 }
