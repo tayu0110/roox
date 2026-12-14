@@ -14,14 +14,15 @@
 //! - one worksheet part per sheet declared by the workbook, whose media type
 //!   is `application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml`,
 //!   referenced from the workbook part through the relationship `Id` recorded
-//!   in each sheet's `r:id` attribute.
+//!   in each sheet's `r:id` attribute;
+//! - optionally, a shared string table part `xl/sharedStrings.xml` and a
+//!   styles part `xl/styles.xml`, referenced from the workbook part through
+//!   the `sharedStrings` and `styles` relationship types.
 //!
 //! [`SpreadsheetML::from_package`] resolves the workbook part through the
 //! `officeDocument` relationship, validates it against the correct schema for
 //! the conformance class, and maps it to the model. [`SpreadsheetML::to_package`]
-//! performs the inverse: it writes the workbook part, records its media type,
-//! records the `officeDocument` relationship, and writes a placeholder part for
-//! every sheet the workbook declares.
+//! performs the inverse.
 //!
 //! # Reference
 //! - ISO/IEC 29500-2:2021 (Open Packaging Conventions)
@@ -30,7 +31,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::spreadsheetml::{Sheet, SharedStringTable, Worksheet, Workbook};
+use crate::ooxml::spreadsheetml::{Sheet, SharedStringTable, Styles, Worksheet, Workbook};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -84,13 +85,27 @@ pub const SHARED_STRINGS_RELATIONSHIP_TYPE: &str =
 pub const SHARED_STRINGS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings";
 
+/// The part name of the styles part of a SpreadsheetML package.
+pub const SPREADSHEETML_STYLES_PART_NAME: &str = "xl/styles.xml";
+
+/// The media type of a SpreadsheetML styles part.
+pub const SPREADSHEETML_STYLES_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
+
+/// The styles relationship type that names the styles part (strict).
+pub const STYLES_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/styles";
+
+/// The styles relationship type that names the styles part (transitional).
+pub const STYLES_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
+
 /// An Office Open XML SpreadsheetML workbook (an Excel workbook).
 ///
 /// Hold one to build, read, and write SpreadsheetML content from and to an
-/// OPC package. The workbook part carries the sheet table; the worksheet
-/// parts themselves are not yet modelled — writing a package inserts a
-/// placeholder worksheet for every declared sheet so the package's
-/// relationships remain resolvable.
+/// OPC package. The workbook part carries the sheet table; the worksheet parts
+/// and the optional shared string table and styles parts are written alongside
+/// it and resolved back through the workbook part's relationships.
 #[derive(Debug)]
 pub struct SpreadsheetML {
     /// The workbook model.
@@ -109,6 +124,8 @@ pub struct SpreadsheetML {
     worksheets: Vec<Worksheet>,
     /// The shared string table, if the workbook declares string cells.
     shared_strings: SharedStringTable,
+    /// The styles part, if the workbook declares any formatting.
+    styles: Styles,
 }
 
 impl SpreadsheetML {
@@ -121,6 +138,7 @@ impl SpreadsheetML {
             sheet_rids: Vec::new(),
             worksheets: Vec::new(),
             shared_strings: SharedStringTable::with_conformance(conformance),
+            styles: Styles::with_conformance(conformance),
         }
     }
 
@@ -147,6 +165,16 @@ impl SpreadsheetML {
     /// The shared string table, mutably.
     pub fn shared_strings_mut(&mut self) -> &mut SharedStringTable {
         &mut self.shared_strings
+    }
+
+    /// The styles part.
+    pub fn styles(&self) -> &Styles {
+        &self.styles
+    }
+
+    /// The styles part, mutably.
+    pub fn styles_mut(&mut self) -> &mut Styles {
+        &mut self.styles
     }
 
     /// Declare a sheet on the workbook and assign the relationship `Id` that
@@ -217,6 +245,12 @@ impl SpreadsheetML {
                 SPREADSHEETML_SHARED_STRINGS_MEDIA_TYPE,
             );
         }
+        if !self.styles.is_empty() {
+            content_types.set_override(
+                SPREADSHEETML_STYLES_PART_NAME,
+                SPREADSHEETML_STYLES_MEDIA_TYPE,
+            );
+        }
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -262,6 +296,19 @@ impl SpreadsheetML {
                 RelationshipMode::Internal,
             )?);
         }
+        let styles_relationship_type = match self.conformance {
+            ConformanceClass::Strict => STYLES_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => STYLES_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        if !self.styles.is_empty() {
+            let styles_rid = format!("rId{}", self.sheet_rids.len() + 3);
+            workbook_rels.insert(Relationship::new(
+                styles_rid,
+                styles_relationship_type,
+                "styles.xml",
+                RelationshipMode::Internal,
+            )?);
+        }
         package.insert_relationships(SPREADSHEETML_WORKBOOK_PART_NAME, workbook_rels);
 
         let workbook_part = Part::new(
@@ -288,6 +335,15 @@ impl SpreadsheetML {
                 self.shared_strings.to_xml(),
             );
             package.insert_part(shared_strings_part);
+        }
+
+        if !self.styles.is_empty() {
+            let styles_part = Part::new(
+                SPREADSHEETML_STYLES_PART_NAME,
+                Some(SPREADSHEETML_STYLES_MEDIA_TYPE),
+                self.styles.to_xml(),
+            );
+            package.insert_part(styles_part);
         }
 
         Ok(package)
@@ -322,6 +378,7 @@ impl SpreadsheetML {
             .collect();
         let worksheets = Self::resolve_worksheets(package, &workbook, conformance)?;
         let shared_strings = Self::resolve_shared_strings(package, conformance)?;
+        let styles = Self::resolve_styles(package, conformance)?;
         Ok(Self {
             workbook,
             conformance,
@@ -329,6 +386,7 @@ impl SpreadsheetML {
             sheet_rids,
             worksheets,
             shared_strings,
+            styles,
         })
     }
 
@@ -402,6 +460,34 @@ impl SpreadsheetML {
         };
         let xml = part.text()?;
         Ok(SharedStringTable::from_xml(xml, conformance)?)
+    }
+
+    /// Resolve the styles part of a SpreadsheetML package, using the workbook
+    /// part's `styles` relationship to find its part name. Returns an empty
+    /// styles part when the relationship is absent.
+    fn resolve_styles(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Styles, PackageError> {
+        let Some(workbook_part_name) = Self::workbook_part_name(package) else {
+            return Ok(Styles::with_conformance(conformance));
+        };
+        let Some(rels) = package.relationships_of(&workbook_part_name) else {
+            return Ok(Styles::with_conformance(conformance));
+        };
+        let is_styles = |r: &&Relationship| {
+            r.r#type() == STYLES_RELATIONSHIP_TYPE
+                || r.r#type() == STYLES_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels.iter().find(is_styles) else {
+            return Ok(Styles::with_conformance(conformance));
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Err(PackageError::MissingRequiredPart(part_name));
+        };
+        let xml = part.text()?;
+        Ok(Styles::from_xml(xml, conformance)?)
     }
 
     /// The resolved part name of the workbook part, if the package's root
@@ -612,5 +698,66 @@ mod tests {
         let rows = doc2.worksheet(1).expect("worksheet").sheet_data().rows();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].cells()[0].v().map(|v| v.format()), Some("42"));
+    }
+
+    #[test]
+    fn no_styles_part_when_empty() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(SPREADSHEETML_STYLES_PART_NAME).is_none());
+    }
+
+    #[test]
+    fn styles_round_trip_strict() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+        {
+            let mut num_fmts = crate::ooxml::spreadsheetml::NumFmts::new();
+            num_fmts.push(crate::ooxml::spreadsheetml::NumFmt::new(
+                164,
+                ST_Xstring::new("0.00%"),
+            ));
+            doc.styles_mut().set_num_fmts(Some(num_fmts));
+        }
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(SPREADSHEETML_STYLES_PART_NAME).is_some());
+        assert!(
+            package.content_types().media_type_of(SPREADSHEETML_STYLES_PART_NAME)
+                == Some(SPREADSHEETML_STYLES_MEDIA_TYPE)
+        );
+
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Strict).unwrap();
+        let num_fmts = doc2.styles().num_fmts().expect("numFmts");
+        assert_eq!(num_fmts.num_fmts().len(), 1);
+        assert_eq!(num_fmts.num_fmts()[0].num_fmt_id(), 164);
+        assert_eq!(num_fmts.num_fmts()[0].format_code().format(), "0.00%");
+    }
+
+    #[test]
+    fn styles_round_trip_transitional() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Transitional);
+        doc.push_sheet("Sheet1", 1);
+        {
+            let mut fonts = crate::ooxml::spreadsheetml::Fonts::new();
+            let mut font = crate::ooxml::spreadsheetml::Font::new();
+            font.set_name(Some(ST_Xstring::new("Calibri")));
+            font.set_bold(Some(true));
+            fonts.push(font);
+            doc.styles_mut().set_fonts(Some(fonts));
+        }
+
+        let package = doc.to_package(&base).unwrap();
+
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        let fonts = doc2.styles().fonts().expect("fonts");
+        assert_eq!(fonts.fonts().len(), 1);
+        assert_eq!(fonts.fonts()[0].name().map(|n| n.format()), Some("Calibri"));
+        assert_eq!(fonts.fonts()[0].bold(), Some(true));
     }
 }
