@@ -30,7 +30,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::spreadsheetml::{Sheet, Workbook};
+use crate::ooxml::spreadsheetml::{Sheet, SharedStringTable, Workbook};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -67,6 +67,23 @@ pub const WORKSHEET_RELATIONSHIP_TYPE: &str =
 pub const WORKSHEET_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet";
 
+/// The part name of the shared string table of a SpreadsheetML package.
+pub const SPREADSHEETML_SHARED_STRINGS_PART_NAME: &str = "xl/sharedStrings.xml";
+
+/// The media type of a SpreadsheetML shared string table part.
+pub const SPREADSHEETML_SHARED_STRINGS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml";
+
+/// The shared-strings relationship type that names the shared string table
+/// part (strict).
+pub const SHARED_STRINGS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings";
+
+/// The shared-strings relationship type that names the shared string table
+/// part (transitional).
+pub const SHARED_STRINGS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings";
+
 /// An Office Open XML SpreadsheetML workbook (an Excel workbook).
 ///
 /// Hold one to build, read, and write SpreadsheetML content from and to an
@@ -86,6 +103,8 @@ pub struct SpreadsheetML {
     /// The relationship `Id` used to reference each worksheet part from the
     /// workbook part when writing. Keys are the sheet table `r:id` values.
     worksheet_rids: Vec<String>,
+    /// The shared string table, if the workbook declares string cells.
+    shared_strings: SharedStringTable,
 }
 
 impl SpreadsheetML {
@@ -96,6 +115,7 @@ impl SpreadsheetML {
             conformance,
             workbook_rid: "rId1".into(),
             worksheet_rids: Vec::new(),
+            shared_strings: SharedStringTable::with_conformance(conformance),
         }
     }
 
@@ -112,6 +132,16 @@ impl SpreadsheetML {
     /// The underlying SpreadsheetML workbook model, mutably.
     pub fn workbook_mut(&mut self) -> &mut Workbook {
         &mut self.workbook
+    }
+
+    /// The shared string table.
+    pub fn shared_strings(&self) -> &SharedStringTable {
+        &self.shared_strings
+    }
+
+    /// The shared string table, mutably.
+    pub fn shared_strings_mut(&mut self) -> &mut SharedStringTable {
+        &mut self.shared_strings
     }
 
     /// Declare a sheet on the workbook and assign the relationship `Id` that
@@ -159,6 +189,12 @@ impl SpreadsheetML {
             SPREADSHEETML_WORKBOOK_PART_NAME,
             SPREADSHEETML_SHEET_MAIN_MEDIA_TYPE,
         );
+        if !self.shared_strings.strings().is_empty() {
+            content_types.set_override(
+                SPREADSHEETML_SHARED_STRINGS_PART_NAME,
+                SPREADSHEETML_SHARED_STRINGS_MEDIA_TYPE,
+            );
+        }
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -191,6 +227,19 @@ impl SpreadsheetML {
                 RelationshipMode::Internal,
             )?);
         }
+        let shared_strings_relationship_type = match self.conformance {
+            ConformanceClass::Strict => SHARED_STRINGS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => SHARED_STRINGS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        if !self.shared_strings.strings().is_empty() {
+            let shared_strings_rid = format!("rId{}", self.worksheet_rids.len() + 2);
+            workbook_rels.insert(Relationship::new(
+                shared_strings_rid,
+                shared_strings_relationship_type,
+                "sharedStrings.xml",
+                RelationshipMode::Internal,
+            )?);
+        }
         package.insert_relationships(SPREADSHEETML_WORKBOOK_PART_NAME, workbook_rels);
 
         let workbook_part = Part::new(
@@ -208,6 +257,15 @@ impl SpreadsheetML {
                 empty_worksheet_xml(self.conformance),
             );
             package.insert_part(worksheet_part);
+        }
+
+        if !self.shared_strings.strings().is_empty() {
+            let shared_strings_part = Part::new(
+                SPREADSHEETML_SHARED_STRINGS_PART_NAME,
+                Some(SPREADSHEETML_SHARED_STRINGS_MEDIA_TYPE),
+                self.shared_strings.to_xml(),
+            );
+            package.insert_part(shared_strings_part);
         }
 
         Ok(package)
@@ -240,11 +298,13 @@ impl SpreadsheetML {
             .iter()
             .map(|s| s.r_id().format().to_string())
             .collect();
+        let shared_strings = Self::resolve_shared_strings(package, conformance)?;
         Ok(Self {
             workbook,
             conformance,
             workbook_rid: "rId1".into(),
             worksheet_rids,
+            shared_strings,
         })
     }
 
@@ -253,6 +313,34 @@ impl SpreadsheetML {
     fn resolve_workbook_part(package: &crate::opc::Package) -> Option<&Part> {
         let part_name = Self::workbook_part_name(package)?;
         package.part(&part_name)
+    }
+
+    /// Resolve the shared string table part of a SpreadsheetML package, using
+    /// the workbook part's `sharedStrings` relationship to find its part name.
+    /// Returns an empty table when the relationship is absent.
+    fn resolve_shared_strings(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<SharedStringTable, PackageError> {
+        let Some(workbook_part_name) = Self::workbook_part_name(package) else {
+            return Ok(SharedStringTable::with_conformance(conformance));
+        };
+        let Some(rels) = package.relationships_of(&workbook_part_name) else {
+            return Ok(SharedStringTable::with_conformance(conformance));
+        };
+        let is_shared_strings = |r: &&Relationship| {
+            r.r#type() == SHARED_STRINGS_RELATIONSHIP_TYPE
+                || r.r#type() == SHARED_STRINGS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels.iter().find(is_shared_strings) else {
+            return Ok(SharedStringTable::with_conformance(conformance));
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Err(PackageError::MissingRequiredPart(part_name));
+        };
+        let xml = part.text()?;
+        Ok(SharedStringTable::from_xml(xml, conformance)?)
     }
 
     /// The resolved part name of the workbook part, if the package's root
@@ -291,6 +379,7 @@ fn empty_worksheet_xml(conformance: ConformanceClass) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ooxml::shared_types::ST_Xstring;
     use crate::opc::Package;
 
     #[test]
@@ -386,5 +475,51 @@ mod tests {
         let doc = SpreadsheetML::new(ConformanceClass::Strict);
         let result = doc.to_package(&base);
         assert!(matches!(result, Err(PackageError::BaseURINotAbsolute)));
+    }
+
+    #[test]
+    fn shared_strings_round_trip_strict() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+        doc.shared_strings_mut().push(ST_Xstring::new("hello"));
+        doc.shared_strings_mut().push(ST_Xstring::new("world"));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(SPREADSHEETML_SHARED_STRINGS_PART_NAME).is_some());
+        assert!(
+            package.content_types().media_type_of(SPREADSHEETML_SHARED_STRINGS_PART_NAME)
+                == Some(SPREADSHEETML_SHARED_STRINGS_MEDIA_TYPE)
+        );
+
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.shared_strings().strings().len(), 2);
+        assert_eq!(doc2.shared_strings().strings()[0].format(), "hello");
+        assert_eq!(doc2.shared_strings().strings()[1].format(), "world");
+    }
+
+    #[test]
+    fn shared_strings_round_trip_transitional() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Transitional);
+        doc.push_sheet("Sheet1", 1);
+        doc.shared_strings_mut().push(ST_Xstring::new("hello"));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(SPREADSHEETML_SHARED_STRINGS_PART_NAME).is_some());
+
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert_eq!(doc2.shared_strings().strings().len(), 1);
+        assert_eq!(doc2.shared_strings().strings()[0].format(), "hello");
+    }
+
+    #[test]
+    fn no_shared_strings_part_when_empty() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(SPREADSHEETML_SHARED_STRINGS_PART_NAME).is_none());
     }
 }
