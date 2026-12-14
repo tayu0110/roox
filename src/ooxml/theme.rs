@@ -133,10 +133,10 @@ fn check_ns(el: &XmlElement, expected_ns: &str) -> Result<(), OOXMLPartError> {
 
 /// A DrawingML theme (`a:theme`), stored as `xl/theme/theme1.xml`.
 ///
-/// The schema places an [`ExtLst`] child at three different levels (the theme
+/// The schema places an `a:extLst` child at three different levels (the theme
 /// itself, the colour scheme, the font scheme, and the base styles). All are
-/// preserved as opaque [`String`](std::string::String) values so that nothing
-/// is lost; see [`Theme::ext_lst`].
+/// preserved as opaque [`String`] values so that nothing is lost; see
+/// [`Theme::ext_lst`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Theme {
     conformance: ConformanceClass,
@@ -196,6 +196,11 @@ impl Theme {
     /// Set the `a:extLst` child of the theme root, or `None` to clear.
     pub fn set_ext_lst(&mut self, v: Option<impl Into<String>>) {
         self.ext_lst = v.map(Into::into);
+    }
+
+    /// Whether this theme carries any content at all.
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none() && self.theme_elements.is_none() && self.ext_lst.is_none()
     }
 
     /// The DrawingML namespace URI this theme writes.
@@ -956,8 +961,8 @@ impl SupplementalFont {
 /// definitions.
 ///
 /// The schema types the fill list as `a_EG_FillProperties+` and the line list
-/// as `a:ln+`, so both are modelled as sequences of [`Fragment`]s. The effect
-/// list is likewise a sequence, typed as `a_CT_EffectStyleItem+`.
+/// as `a:ln+`, so both are modelled as sequences of opaque XML strings. The
+/// effect list is likewise a sequence, typed as `a_CT_EffectStyleItem+`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StyleMatrix {
     name: Option<String>,
