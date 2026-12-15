@@ -20,6 +20,7 @@
 pub mod drawingml;
 pub mod error;
 pub mod part_name;
+pub mod presentationml;
 pub mod resources;
 pub mod schema;
 pub mod shared_types;
@@ -30,6 +31,7 @@ pub mod wordprocessingml;
 pub use drawingml::Drawing;
 pub use error::OOXMLPartError;
 pub use part_name::{ConformanceClass, PartName};
+pub use presentationml::Presentation;
 pub use schema::{parse_schema, validate_xml};
 pub use shared_types::{
     ST_AnnotationVMerge, ST_Border, ST_CalendarType, ST_CaptionPos, ST_ChapterSep,

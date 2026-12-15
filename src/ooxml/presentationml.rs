@@ -1,0 +1,1224 @@
+//! PresentationML presentation part (ISO/IEC 29500-1, Part 4 Clause 19.2).
+//!
+//! A working model of the PresentationML `p:presentation` part, which is the
+//! package's root content part (the part that `/ppt/presentation.xml` refers
+//! to):
+//!
+//! ```text
+//! p:presentation              -> Presentation
+//!   @serverZoom?              -> Option<String>
+//!   @firstSlideNum?           -> Option<i64>
+//!   @showSpecialPlsOnTitleSld? -> Option<bool>
+//!   @rtl?                    -> Option<bool>
+//!   @removePersonalInfoOnSave? -> Option<bool>
+//!   @compatMode?              -> Option<bool>
+//!   @strictFirstAndLastChars? -> Option<bool>
+//!   @embedTrueTypeFonts?      -> Option<bool>
+//!   @saveSubsetFonts?          -> Option<bool>
+//!   @autoCompressPictures?    -> Option<bool>
+//!   @bookmarkIdSeed?           -> Option<u64>
+//!   @conformance?              -> Option<String>
+//!   p:sldMasterIdLst?        -> Option<PresentationIdList>
+//!   p:notesMasterIdLst?       -> Option<PresentationIdList>
+//!   p:handoutMasterIdLst?     -> Option<PresentationIdList>
+//!   p:sldIdLst?               -> Option<PresentationIdList>
+//!   p:sldSz?                  -> Option<SlideSize>
+//!   p:notesSz (required)      -> PosSize2D
+//!   p:smartTags?              -> Option<Fragment>
+//!   p:embeddedFontLst?        -> Option<Fragment>
+//!   p:custShowLst?            -> Option<Fragment>
+//!   p:photoAlbum?             -> Option<Fragment>
+//!   p:custDataLst?            -> Option<Fragment>
+//!   p:kinsoku?                -> Option<Kinsoku>
+//!   p:defaultTextStyle?       -> Option<Fragment>
+//!   p:modifyVerifier?         -> Option<Fragment>
+//!   p:extLst?                 -> Option<Fragment>
+//! ```
+//!
+//! The children that are not yet modelled (embedded fonts, custom shows, photo
+//! album, customer data, smart tags, the extension list) are preserved
+//! losslessly as [`Fragment`]s. The slide, slide-layout, slide-master,
+//! notes-master, notes-slide, and handout-master parts (the parts the `r:id`
+//! attributes and the ID lists point at) are not yet modelled.
+//!
+//! Both conformance classes are supported; the conformance carried on the
+//! [`Presentation`] determines the default namespace used when serializing
+//! ([`P_NS`] for strict, [`P_NS_TRANSITIONAL`] for transitional) and the RELAX
+//! NG schema used when validating with [`Presentation::from_xml`].
+//!
+//! # Reference
+//! - ISO/IEC 29500-1:2021, Part 4 (PresentationML)
+
+#![allow(non_camel_case_types)]
+
+use anyxml::sax::XMLReader;
+use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
+
+use crate::ooxml::drawingml::{Fragment, Ns, PosSize2D};
+use crate::ooxml::error::OOXMLPartError;
+use crate::ooxml::part_name::{ConformanceClass, PartName};
+use crate::ooxml::shared_types::{ST_RelationshipId, ST_Xstring};
+use crate::ooxml::{P_NS, P_NS_TRANSITIONAL, validate_xml};
+
+fn unsupported(what: impl Into<String>) -> OOXMLPartError {
+    OOXMLPartError::UnsupportedContent(what.into())
+}
+
+/// Read an optional attribute of the given local name, whatever its namespace.
+///
+/// The presentation's own attributes are unqualified in the schema, while foreign
+/// attributes can be qualified; the lookup ignores the namespace to stay lenient.
+fn attr(el: &XmlElement, name: &str) -> Option<String> {
+    el.attributes()
+        .find(|a| a.local_name().as_ref() == name)
+        .map(|a| a.value().to_string())
+}
+
+/// Read the `r:id` attribute (office-document relationships namespace) of the
+/// given element. The prefix may be bound to either the strict or transitional
+/// relationship namespace; both are returned as the raw value so the caller can
+/// decide.
+fn relationship_attr(el: &XmlElement) -> Option<String> {
+    el.attributes()
+        .find(|a| {
+            a.local_name().as_ref() == "id"
+                && (a.namespace_name().as_deref() == Some(crate::ooxml::R_NS)
+                    || a.namespace_name().as_deref() == Some(crate::ooxml::R_NS_TRANSITIONAL))
+        })
+        .map(|a| a.value().to_string())
+}
+
+/// Parse an optional `xsd:boolean` attribute (`true`/`false`/`1`/`0`).
+fn parse_bool(el: &XmlElement, name: &str) -> Result<Option<bool>, OOXMLPartError> {
+    match attr(el, name) {
+        None => Ok(None),
+        Some(v) => match v.trim() {
+            "true" | "1" => Ok(Some(true)),
+            "false" | "0" => Ok(Some(false)),
+            _ => Err(OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))),
+        },
+    }
+}
+
+/// Read an optional `xsd:unsignedInt` attribute.
+fn attr_unsigned_int(el: &XmlElement, name: &str) -> Result<Option<u64>, OOXMLPartError> {
+    match attr(el, name) {
+        None => Ok(None),
+        Some(v) => v.trim().parse::<u64>().map(Some).map_err(|_| {
+            OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))
+        }),
+    }
+}
+
+/// Read an optional `xsd:int` attribute.
+fn attr_int(el: &XmlElement, name: &str) -> Result<Option<i64>, OOXMLPartError> {
+    match attr(el, name) {
+        None => Ok(None),
+        Some(v) => v.trim().parse::<i64>().map(Some).map_err(|_| {
+            OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))
+        }),
+    }
+}
+
+/// Set an optional boolean attribute, rendered as `1`/`0`.
+fn set_bool_attr(el: &mut XmlElement, name: &str, v: Option<bool>) {
+    if let Some(v) = v {
+        el.set_attribute(name, None, Some(if v { "1" } else { "0" }))
+            .expect("set boolean attribute");
+    }
+}
+
+/// Set an optional unsigned-integer attribute.
+fn set_unsigned_attr(el: &mut XmlElement, name: &str, v: Option<u64>) {
+    if let Some(v) = v {
+        el.set_attribute(name, None, Some(&v.to_string()))
+            .expect("set unsigned attribute");
+    }
+}
+
+/// Set an optional signed-integer attribute.
+fn set_int_attr(el: &mut XmlElement, name: &str, v: Option<i64>) {
+    if let Some(v) = v {
+        el.set_attribute(name, None, Some(&v.to_string()))
+            .expect("set integer attribute");
+    }
+}
+
+/// Set an optional string attribute.
+fn set_str_attr(el: &mut XmlElement, name: &str, v: Option<&str>) {
+    if let Some(v) = v {
+        el.set_attribute(name, None, Some(v)).expect("set string attribute");
+    }
+}
+
+/// Set an optional string attribute from a literal-type wrapper.
+fn set_literal_attr(el: &mut XmlElement, name: &str, v: Option<&ST_Xstring>) {
+    if let Some(v) = v {
+        el.set_attribute(name, None, Some(v.format()))
+            .expect("set string attribute");
+    }
+}
+
+/// Set an optional relationship-id attribute (`r:id`).
+fn set_r_attr(el: &mut XmlElement, r_ns: &str, name: &str, v: Option<&ST_RelationshipId>) {
+    if let Some(v) = v {
+        el.set_attribute(name, Some(r_ns), Some(v.format()))
+            .expect("set relationship attribute");
+    }
+}
+
+/// The drawing namespace a PresentationML namespace pairs with.
+fn a_ns_for(p_ns: &str) -> &'static str {
+    if p_ns == P_NS {
+        crate::ooxml::A_NS
+    } else {
+        crate::ooxml::A_NS_TRANSITIONAL
+    }
+}
+
+/// The office-document relationship namespace a PresentationML namespace pairs
+/// with.
+fn r_ns_for(p_ns: &str) -> &'static str {
+    if p_ns == P_NS {
+        crate::ooxml::R_NS
+    } else {
+        crate::ooxml::R_NS_TRANSITIONAL
+    }
+}
+
+/// An ID-list entry (`p:sldMasterId`, `p:notesMasterId`, `p:handoutMasterId`,
+/// or `p:sldId`): an optional `id` plus the required `r:id` relationship
+/// reference. The slide-list entry requires its `id`; the other entry types make
+/// it optional.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresentationIdEntry {
+    local_name: &'static str,
+    id: Option<u64>,
+    r_id: ST_RelationshipId,
+}
+
+impl PresentationIdEntry {
+    /// Create an entry from an optional ID and a relationship id.
+    pub fn new(id: Option<u64>, r_id: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            local_name: "sldId",
+            id,
+            r_id: r_id.into(),
+        }
+    }
+
+    /// The entry's ID (`id`), if present.
+    pub fn id(&self) -> Option<u64> {
+        self.id
+    }
+
+    /// Set the entry's ID.
+    pub fn set_id(&mut self, v: Option<u64>) {
+        self.id = v;
+    }
+
+    /// The referenced relationship (`r:id`).
+    pub fn r_id(&self) -> &ST_RelationshipId {
+        &self.r_id
+    }
+
+    /// Set the referenced relationship.
+    pub fn set_r_id(&mut self, v: impl Into<ST_RelationshipId>) {
+        self.r_id = v.into();
+    }
+
+    fn build(el: &XmlElement, require_id: bool) -> Result<Self, OOXMLPartError> {
+        let local_name: &'static str = match el.local_name().as_ref() {
+            "sldId" => "sldId",
+            "sldMasterId" => "sldMasterId",
+            "notesMasterId" => "notesMasterId",
+            "handoutMasterId" => "handoutMasterId",
+            other => {
+                return Err(unsupported(format!("unexpected ID-list entry <{other}>")));
+            }
+        };
+        let id = match attr(el, "id") {
+            Some(v) => Some(v.trim().parse::<u64>().map_err(|_| {
+                OOXMLPartError::SimpleType(format!("invalid id: {v}"))
+            })?),
+            None => None,
+        };
+        if require_id && id.is_none() {
+            return Err(unsupported("missing id attribute on p:sldId entry"));
+        }
+        let rid = relationship_attr(el)
+            .ok_or_else(|| unsupported("missing r:id attribute on ID-list entry"))?;
+        let r_id = ST_RelationshipId::parse(&rid)?;
+        Ok(Self { local_name, id, r_id })
+    }
+}
+
+/// A PresentationML ID list (`p:sldMasterIdLst`, `p:notesMasterIdLst`,
+/// `p:handoutMasterIdLst`, or `p:sldIdLst`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PresentationIdList {
+    entries: Vec<PresentationIdEntry>,
+}
+
+impl PresentationIdList {
+    /// Create an empty ID list.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The entries, in document order.
+    pub fn entries(&self) -> &[PresentationIdEntry] {
+        &self.entries
+    }
+
+    /// The entries, mutably.
+    pub fn entries_mut(&mut self) -> &mut Vec<PresentationIdEntry> {
+        &mut self.entries
+    }
+
+    /// Append an entry.
+    pub fn push(&mut self, entry: PresentationIdEntry) {
+        self.entries.push(entry);
+    }
+
+    fn build(el: &XmlElement, require_id: bool) -> Result<Self, OOXMLPartError> {
+        let mut entries = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            entries.push(PresentationIdEntry::build(&child, require_id)?);
+        }
+        Ok(Self { entries })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str, r_ns: &str) {
+        for entry in &self.entries {
+            let qname: String = format!("p:{}", entry.local_name);
+            let mut e = doc
+                .create_element(qname.as_str(), Some(ns.into()))
+                .expect("id list entry");
+            set_unsigned_attr(&mut e, "id", entry.id);
+            set_r_attr(&mut e, r_ns, "r:id", Some(entry.r_id()));
+            el.append_child(e).expect("append id list entry");
+        }
+    }
+}
+
+/// The presentation's slide size (`p:sldSz`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlideSize {
+    cx: u64,
+    cy: u64,
+    size_type: Option<ST_Xstring>,
+}
+
+impl SlideSize {
+    /// Create a slide size from EMU extents.
+    pub fn new(cx: u64, cy: u64) -> Self {
+        Self {
+            cx,
+            cy,
+            size_type: None,
+        }
+    }
+
+    /// The slide width in EMUs (`cx`).
+    pub fn cx(&self) -> u64 {
+        self.cx
+    }
+
+    /// Set the slide width.
+    pub fn set_cx(&mut self, v: u64) {
+        self.cx = v;
+    }
+
+    /// The slide height in EMUs (`cy`).
+    pub fn cy(&self) -> u64 {
+        self.cy
+    }
+
+    /// Set the slide height.
+    pub fn set_cy(&mut self, v: u64) {
+        self.cy = v;
+    }
+
+    /// The slide size type (`type`).
+    pub fn size_type(&self) -> Option<&ST_Xstring> {
+        self.size_type.as_ref()
+    }
+
+    /// Set the slide size type.
+    pub fn set_size_type(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.size_type = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let cx = attr(el, "cx")
+            .ok_or_else(|| unsupported("missing cx attribute on p:sldSz"))?;
+        let cy = attr(el, "cy")
+            .ok_or_else(|| unsupported("missing cy attribute on p:sldSz"))?;
+        let size_type = attr(el, "type").map(ST_Xstring::from);
+        Ok(Self {
+            cx: cx.trim().parse::<u64>().map_err(|_| {
+                OOXMLPartError::SimpleType(format!("invalid cx: {cx}"))
+            })?,
+            cy: cy.trim().parse::<u64>().map_err(|_| {
+                OOXMLPartError::SimpleType(format!("invalid cy: {cy}"))
+            })?,
+            size_type,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        let mut e = doc
+            .create_element("p:sldSz", Some(ns.into()))
+            .expect("p:sldSz");
+        set_unsigned_attr(&mut e, "cx", Some(self.cx));
+        set_unsigned_attr(&mut e, "cy", Some(self.cy));
+        if let Some(v) = &self.size_type {
+            e.set_attribute("type", None, Some(v.format()))
+                .expect("set type attribute");
+        }
+        el.append_child(e).expect("append p:sldSz");
+    }
+}
+
+/// The presentation's kinsoku settings (`p:kinsoku`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kinsoku {
+    lang: Option<ST_Xstring>,
+    inval_st_chars: ST_Xstring,
+    inval_end_chars: ST_Xstring,
+}
+
+impl Kinsoku {
+    /// Create kinsoku settings from the invalid start/end character sets.
+    pub fn new(inval_st_chars: impl Into<ST_Xstring>, inval_end_chars: impl Into<ST_Xstring>) -> Self {
+        Self {
+            lang: None,
+            inval_st_chars: inval_st_chars.into(),
+            inval_end_chars: inval_end_chars.into(),
+        }
+    }
+
+    /// The language (`lang`).
+    pub fn lang(&self) -> Option<&ST_Xstring> {
+        self.lang.as_ref()
+    }
+
+    /// Set the language.
+    pub fn set_lang(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.lang = v.map(Into::into);
+    }
+
+    /// The invalid start-character set (`invalStChars`).
+    pub fn inval_st_chars(&self) -> &ST_Xstring {
+        &self.inval_st_chars
+    }
+
+    /// Set the invalid start-character set.
+    pub fn set_inval_st_chars(&mut self, v: impl Into<ST_Xstring>) {
+        self.inval_st_chars = v.into();
+    }
+
+    /// The invalid end-character set (`invalEndChars`).
+    pub fn inval_end_chars(&self) -> &ST_Xstring {
+        &self.inval_end_chars
+    }
+
+    /// Set the invalid end-character set.
+    pub fn set_inval_end_chars(&mut self, v: impl Into<ST_Xstring>) {
+        self.inval_end_chars = v.into();
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let lang = attr(el, "lang").map(ST_Xstring::from);
+        let inval_st_chars = attr(el, "invalStChars")
+            .map(ST_Xstring::from)
+            .ok_or_else(|| unsupported("missing invalStChars attribute on p:kinsoku"))?;
+        let inval_end_chars = attr(el, "invalEndChars")
+            .map(ST_Xstring::from)
+            .ok_or_else(|| unsupported("missing invalEndChars attribute on p:kinsoku"))?;
+        Ok(Self {
+            lang,
+            inval_st_chars,
+            inval_end_chars,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+        let mut e = doc
+            .create_element("p:kinsoku", Some(ns.into()))
+            .expect("p:kinsoku");
+        set_literal_attr(&mut e, "lang", self.lang.as_ref());
+        e.set_attribute("invalStChars", None, Some(self.inval_st_chars.format()))
+            .expect("set invalStChars attribute");
+        e.set_attribute("invalEndChars", None, Some(self.inval_end_chars.format()))
+            .expect("set invalEndChars attribute");
+        el.append_child(e).expect("append p:kinsoku");
+    }
+}
+
+/// The PresentationML `p:presentation` part.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Presentation {
+    conformance: ConformanceClass,
+    server_zoom: Option<ST_Xstring>,
+    first_slide_num: Option<i64>,
+    show_special_pls_on_title_sld: Option<bool>,
+    rtl: Option<bool>,
+    remove_personal_info_on_save: Option<bool>,
+    compat_mode: Option<bool>,
+    strict_first_and_last_chars: Option<bool>,
+    embed_true_type_fonts: Option<bool>,
+    save_subset_fonts: Option<bool>,
+    auto_compress_pictures: Option<bool>,
+    bookmark_id_seed: Option<u64>,
+    conformance_attr: Option<ST_Xstring>,
+    sld_master_id_lst: Option<PresentationIdList>,
+    notes_master_id_lst: Option<PresentationIdList>,
+    handout_master_id_lst: Option<PresentationIdList>,
+    sld_id_lst: Option<PresentationIdList>,
+    sld_sz: Option<SlideSize>,
+    notes_sz: PosSize2D,
+    smart_tags: Option<Fragment>,
+    embedded_font_lst: Option<Fragment>,
+    cust_show_lst: Option<Fragment>,
+    photo_album: Option<Fragment>,
+    cust_data_lst: Option<Fragment>,
+    kinsoku: Option<Kinsoku>,
+    default_text_style: Option<Fragment>,
+    modify_verifier: Option<Fragment>,
+    ext_lst: Option<Fragment>,
+}
+
+impl Default for Presentation {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl Presentation {
+    /// Create a new empty presentation with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            server_zoom: None,
+            first_slide_num: None,
+            show_special_pls_on_title_sld: None,
+            rtl: None,
+            remove_personal_info_on_save: None,
+            compat_mode: None,
+            strict_first_and_last_chars: None,
+            embed_true_type_fonts: None,
+            save_subset_fonts: None,
+            auto_compress_pictures: None,
+            bookmark_id_seed: None,
+            conformance_attr: None,
+            sld_master_id_lst: None,
+            notes_master_id_lst: None,
+            handout_master_id_lst: None,
+            sld_id_lst: None,
+            sld_sz: None,
+            notes_sz: PosSize2D::new(0, 0),
+            smart_tags: None,
+            embedded_font_lst: None,
+            cust_show_lst: None,
+            photo_album: None,
+            cust_data_lst: None,
+            kinsoku: None,
+            default_text_style: None,
+            modify_verifier: None,
+            ext_lst: None,
+        }
+    }
+
+    /// The conformance class this presentation targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            P_NS
+        } else {
+            P_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a PresentationML presentation from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the current model. Children the
+    /// current model does not implement are dropped.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLPresentation, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "presentation" {
+            return Err(unsupported(format!(
+                "expected <presentation> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "presentation root namespace does not match conformance {conformance:?} (expected {expected_ns})"
+            )));
+        }
+        let server_zoom = attr(root, "serverZoom").map(ST_Xstring::from);
+        let first_slide_num = attr_int(root, "firstSlideNum")?;
+        let show_special_pls_on_title_sld = parse_bool(root, "showSpecialPlsOnTitleSld")?;
+        let rtl = parse_bool(root, "rtl")?;
+        let remove_personal_info_on_save = parse_bool(root, "removePersonalInfoOnSave")?;
+        let compat_mode = parse_bool(root, "compatMode")?;
+        let strict_first_and_last_chars = parse_bool(root, "strictFirstAndLastChars")?;
+        let embed_true_type_fonts = parse_bool(root, "embedTrueTypeFonts")?;
+        let save_subset_fonts = parse_bool(root, "saveSubsetFonts")?;
+        let auto_compress_pictures = parse_bool(root, "autoCompressPictures")?;
+        let bookmark_id_seed = attr_unsigned_int(root, "bookmarkIdSeed")?;
+        let conformance_attr = attr(root, "conformance").map(ST_Xstring::from);
+        let mut sld_master_id_lst = None;
+        let mut notes_master_id_lst = None;
+        let mut handout_master_id_lst = None;
+        let mut sld_id_lst = None;
+        let mut sld_sz = None;
+        let mut notes_sz = None;
+        let mut smart_tags = None;
+        let mut embedded_font_lst = None;
+        let mut cust_show_lst = None;
+        let mut photo_album = None;
+        let mut cust_data_lst = None;
+        let mut kinsoku = None;
+        let mut default_text_style = None;
+        let mut modify_verifier = None;
+        let mut ext_lst = None;
+        let a_ns = a_ns_for(expected_ns);
+        let dml_ns = Ns {
+            a: a_ns,
+            ..Ns::for_a(conformance)
+        };
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "sldMasterIdLst" if sld_master_id_lst.is_none() => {
+                    sld_master_id_lst = Some(PresentationIdList::build(&child, false)?);
+                }
+                "notesMasterIdLst" if notes_master_id_lst.is_none() => {
+                    notes_master_id_lst = Some(PresentationIdList::build(&child, false)?);
+                }
+                "handoutMasterIdLst" if handout_master_id_lst.is_none() => {
+                    handout_master_id_lst = Some(PresentationIdList::build(&child, false)?);
+                }
+                "sldIdLst" if sld_id_lst.is_none() => {
+                    sld_id_lst = Some(PresentationIdList::build(&child, true)?);
+                }
+                "sldSz" if sld_sz.is_none() => {
+                    sld_sz = Some(SlideSize::build(&child)?);
+                }
+                "notesSz" if notes_sz.is_none() => {
+                    notes_sz = Some(PosSize2D::build(&child, &dml_ns)?);
+                }
+                "kinsoku" if kinsoku.is_none() => {
+                    kinsoku = Some(Kinsoku::build(&child)?);
+                }
+                "smartTags" if smart_tags.is_none() => {
+                    smart_tags = Some(Fragment::from_element(&child));
+                }
+                "embeddedFontLst" if embedded_font_lst.is_none() => {
+                    embedded_font_lst = Some(Fragment::from_element(&child));
+                }
+                "custShowLst" if cust_show_lst.is_none() => {
+                    cust_show_lst = Some(Fragment::from_element(&child));
+                }
+                "photoAlbum" if photo_album.is_none() => {
+                    photo_album = Some(Fragment::from_element(&child));
+                }
+                "custDataLst" if cust_data_lst.is_none() => {
+                    cust_data_lst = Some(Fragment::from_element(&child));
+                }
+                "defaultTextStyle" if default_text_style.is_none() => {
+                    default_text_style = Some(Fragment::from_element(&child));
+                }
+                "modifyVerifier" if modify_verifier.is_none() => {
+                    modify_verifier = Some(Fragment::from_element(&child));
+                }
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        let Some(notes_sz) = notes_sz else {
+            return Err(unsupported("missing required <notesSz> element in presentation"));
+        };
+        Ok(Self {
+            conformance,
+            server_zoom,
+            first_slide_num,
+            show_special_pls_on_title_sld,
+            rtl,
+            remove_personal_info_on_save,
+            compat_mode,
+            strict_first_and_last_chars,
+            embed_true_type_fonts,
+            save_subset_fonts,
+            auto_compress_pictures,
+            bookmark_id_seed,
+            conformance_attr,
+            sld_master_id_lst,
+            notes_master_id_lst,
+            handout_master_id_lst,
+            sld_id_lst,
+            sld_sz,
+            notes_sz,
+            kinsoku,
+            smart_tags,
+            embedded_font_lst,
+            cust_show_lst,
+            photo_album,
+            cust_data_lst,
+            default_text_style,
+            modify_verifier,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the presentation to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class.
+    /// Children that are not set are omitted.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let r_ns = r_ns_for(ns);
+        let mut root = doc
+            .create_element("p:presentation", Some(ns.into()))
+            .expect("p:presentation");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        root.declare_namespace(Some("r"), r_ns).expect("xmlns:r");
+        set_str_attr(&mut root, "serverZoom", self.server_zoom.as_ref().map(|v| v.format()));
+        set_int_attr(&mut root, "firstSlideNum", self.first_slide_num);
+        set_bool_attr(&mut root, "showSpecialPlsOnTitleSld", self.show_special_pls_on_title_sld);
+        set_bool_attr(&mut root, "rtl", self.rtl);
+        set_bool_attr(&mut root, "removePersonalInfoOnSave", self.remove_personal_info_on_save);
+        set_bool_attr(&mut root, "compatMode", self.compat_mode);
+        set_bool_attr(&mut root, "strictFirstAndLastChars", self.strict_first_and_last_chars);
+        set_bool_attr(&mut root, "embedTrueTypeFonts", self.embed_true_type_fonts);
+        set_bool_attr(&mut root, "saveSubsetFonts", self.save_subset_fonts);
+        set_bool_attr(&mut root, "autoCompressPictures", self.auto_compress_pictures);
+        set_unsigned_attr(&mut root, "bookmarkIdSeed", self.bookmark_id_seed);
+        set_str_attr(&mut root, "conformance", self.conformance_attr.as_ref().map(|v| v.format()));
+        if let Some(v) = &self.sld_master_id_lst {
+            let mut el = doc
+                .create_element("p:sldMasterIdLst", Some(ns.into()))
+                .expect("p:sldMasterIdLst");
+            v.append(&mut el, &doc, ns, r_ns);
+            root.append_child(el).expect("append p:sldMasterIdLst");
+        }
+        if let Some(v) = &self.notes_master_id_lst {
+            let mut el = doc
+                .create_element("p:notesMasterIdLst", Some(ns.into()))
+                .expect("p:notesMasterIdLst");
+            v.append(&mut el, &doc, ns, r_ns);
+            root.append_child(el).expect("append p:notesMasterIdLst");
+        }
+        if let Some(v) = &self.handout_master_id_lst {
+            let mut el = doc
+                .create_element("p:handoutMasterIdLst", Some(ns.into()))
+                .expect("p:handoutMasterIdLst");
+            v.append(&mut el, &doc, ns, r_ns);
+            root.append_child(el).expect("append p:handoutMasterIdLst");
+        }
+        if let Some(v) = &self.sld_id_lst {
+            let mut el = doc
+                .create_element("p:sldIdLst", Some(ns.into()))
+                .expect("p:sldIdLst");
+            v.append(&mut el, &doc, ns, r_ns);
+            root.append_child(el).expect("append p:sldIdLst");
+        }
+        if let Some(v) = &self.sld_sz {
+            v.append(&mut root, &doc, ns);
+        }
+        let a_ns = a_ns_for(ns);
+        let dml_ns = Ns {
+            a: a_ns,
+            ..Ns::for_a(self.conformance)
+        };
+        let mut notes_sz_el = doc
+            .create_element("p:notesSz", Some(a_ns.into()))
+            .expect("p:notesSz");
+        self.notes_sz.append(&mut notes_sz_el, &dml_ns);
+        root.append_child(notes_sz_el).expect("append p:notesSz");
+        if let Some(v) = &self.kinsoku {
+            v.append(&mut root, &doc, ns);
+        }
+        if let Some(v) = &self.smart_tags {
+            let mut el = doc
+                .create_element("p:smartTags", Some(ns.into()))
+                .expect("p:smartTags");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:smartTags");
+        }
+        if let Some(v) = &self.embedded_font_lst {
+            let mut el = doc
+                .create_element("p:embeddedFontLst", Some(ns.into()))
+                .expect("p:embeddedFontLst");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:embeddedFontLst");
+        }
+        if let Some(v) = &self.cust_show_lst {
+            let mut el = doc
+                .create_element("p:custShowLst", Some(ns.into()))
+                .expect("p:custShowLst");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:custShowLst");
+        }
+        if let Some(v) = &self.photo_album {
+            let mut el = doc
+                .create_element("p:photoAlbum", Some(ns.into()))
+                .expect("p:photoAlbum");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:photoAlbum");
+        }
+        if let Some(v) = &self.cust_data_lst {
+            let mut el = doc
+                .create_element("p:custDataLst", Some(ns.into()))
+                .expect("p:custDataLst");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:custDataLst");
+        }
+        if let Some(v) = &self.default_text_style {
+            let mut el = doc
+                .create_element("p:defaultTextStyle", Some(ns.into()))
+                .expect("p:defaultTextStyle");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:defaultTextStyle");
+        }
+        if let Some(v) = &self.modify_verifier {
+            let mut el = doc
+                .create_element("p:modifyVerifier", Some(ns.into()))
+                .expect("p:modifyVerifier");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:modifyVerifier");
+        }
+        if let Some(v) = &self.ext_lst {
+            let mut el = doc
+                .create_element("p:extLst", Some(ns.into()))
+                .expect("p:extLst");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:extLst");
+        }
+        doc.append_child(root).expect("append p:presentation");
+        doc.to_string()
+    }
+
+    /// The server zoom (`@serverZoom`).
+    pub fn server_zoom(&self) -> Option<&ST_Xstring> {
+        self.server_zoom.as_ref()
+    }
+
+    /// Set the server zoom.
+    pub fn set_server_zoom(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.server_zoom = v.map(Into::into);
+    }
+
+    /// The first slide number (`@firstSlideNum`).
+    pub fn first_slide_num(&self) -> Option<i64> {
+        self.first_slide_num
+    }
+
+    /// Set the first slide number.
+    pub fn set_first_slide_num(&mut self, v: Option<i64>) {
+        self.first_slide_num = v;
+    }
+
+    /// Whether to show special placeholders on title slides
+    /// (`@showSpecialPlsOnTitleSld`).
+    pub fn show_special_pls_on_title_sld(&self) -> Option<bool> {
+        self.show_special_pls_on_title_sld
+    }
+
+    /// Set the special-placeholder-on-title-slides flag.
+    pub fn set_show_special_pls_on_title_sld(&mut self, v: Option<bool>) {
+        self.show_special_pls_on_title_sld = v;
+    }
+
+    /// Whether the presentation is right-to-left (`@rtl`).
+    pub fn rtl(&self) -> Option<bool> {
+        self.rtl
+    }
+
+    /// Set the right-to-left flag.
+    pub fn set_rtl(&mut self, v: Option<bool>) {
+        self.rtl = v;
+    }
+
+    /// Whether to remove personal info on save
+    /// (`@removePersonalInfoOnSave`).
+    pub fn remove_personal_info_on_save(&self) -> Option<bool> {
+        self.remove_personal_info_on_save
+    }
+
+    /// Set the remove-personal-info-on-save flag.
+    pub fn set_remove_personal_info_on_save(&mut self, v: Option<bool>) {
+        self.remove_personal_info_on_save = v;
+    }
+
+    /// Whether compatibility mode is on (`@compatMode`).
+    pub fn compat_mode(&self) -> Option<bool> {
+        self.compat_mode
+    }
+
+    /// Set the compatibility-mode flag.
+    pub fn set_compat_mode(&mut self, v: Option<bool>) {
+        self.compat_mode = v;
+    }
+
+    /// Whether the first/last character rules are strict
+    /// (`@strictFirstAndLastChars`).
+    pub fn strict_first_and_last_chars(&self) -> Option<bool> {
+        self.strict_first_and_last_chars
+    }
+
+    /// Set the strict-first-and-last-chars flag.
+    pub fn set_strict_first_and_last_chars(&mut self, v: Option<bool>) {
+        self.strict_first_and_last_chars = v;
+    }
+
+    /// Whether to embed TrueType fonts (`@embedTrueTypeFonts`).
+    pub fn embed_true_type_fonts(&self) -> Option<bool> {
+        self.embed_true_type_fonts
+    }
+
+    /// Set the embed-TrueType-fonts flag.
+    pub fn set_embed_true_type_fonts(&mut self, v: Option<bool>) {
+        self.embed_true_type_fonts = v;
+    }
+
+    /// Whether to save subset fonts (`@saveSubsetFonts`).
+    pub fn save_subset_fonts(&self) -> Option<bool> {
+        self.save_subset_fonts
+    }
+
+    /// Set the save-subset-fonts flag.
+    pub fn set_save_subset_fonts(&mut self, v: Option<bool>) {
+        self.save_subset_fonts = v;
+    }
+
+    /// Whether to auto-compress pictures (`@autoCompressPictures`).
+    pub fn auto_compress_pictures(&self) -> Option<bool> {
+        self.auto_compress_pictures
+    }
+
+    /// Set the auto-compress-pictures flag.
+    pub fn set_auto_compress_pictures(&mut self, v: Option<bool>) {
+        self.auto_compress_pictures = v;
+    }
+
+    /// The bookmark ID seed (`@bookmarkIdSeed`).
+    pub fn bookmark_id_seed(&self) -> Option<u64> {
+        self.bookmark_id_seed
+    }
+
+    /// Set the bookmark ID seed.
+    pub fn set_bookmark_id_seed(&mut self, v: Option<u64>) {
+        self.bookmark_id_seed = v;
+    }
+
+    /// The conformance attribute (`@conformance`).
+    pub fn conformance_attr(&self) -> Option<&ST_Xstring> {
+        self.conformance_attr.as_ref()
+    }
+
+    /// Set the conformance attribute.
+    pub fn set_conformance_attr(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.conformance_attr = v.map(Into::into);
+    }
+
+    /// The slide-master ID list (`p:sldMasterIdLst`).
+    pub fn sld_master_id_lst(&self) -> Option<&PresentationIdList> {
+        self.sld_master_id_lst.as_ref()
+    }
+
+    /// Set the slide-master ID list.
+    pub fn set_sld_master_id_lst(&mut self, v: Option<PresentationIdList>) {
+        self.sld_master_id_lst = v;
+    }
+
+    /// The notes-master ID list (`p:notesMasterIdLst`).
+    pub fn notes_master_id_lst(&self) -> Option<&PresentationIdList> {
+        self.notes_master_id_lst.as_ref()
+    }
+
+    /// Set the notes-master ID list.
+    pub fn set_notes_master_id_lst(&mut self, v: Option<PresentationIdList>) {
+        self.notes_master_id_lst = v;
+    }
+
+    /// The handout-master ID list (`p:handoutMasterIdLst`).
+    pub fn handout_master_id_lst(&self) -> Option<&PresentationIdList> {
+        self.handout_master_id_lst.as_ref()
+    }
+
+    /// Set the handout-master ID list.
+    pub fn set_handout_master_id_lst(&mut self, v: Option<PresentationIdList>) {
+        self.handout_master_id_lst = v;
+    }
+
+    /// The slide ID list (`p:sldIdLst`).
+    pub fn sld_id_lst(&self) -> Option<&PresentationIdList> {
+        self.sld_id_lst.as_ref()
+    }
+
+    /// Set the slide ID list.
+    pub fn set_sld_id_lst(&mut self, v: Option<PresentationIdList>) {
+        self.sld_id_lst = v;
+    }
+
+    /// The slide size (`p:sldSz`).
+    pub fn sld_sz(&self) -> Option<&SlideSize> {
+        self.sld_sz.as_ref()
+    }
+
+    /// Set the slide size.
+    pub fn set_sld_sz(&mut self, v: Option<SlideSize>) {
+        self.sld_sz = v;
+    }
+
+    /// The notes size (`p:notesSz`).
+    pub fn notes_sz(&self) -> &PosSize2D {
+        &self.notes_sz
+    }
+
+    /// Set the notes size.
+    pub fn set_notes_sz(&mut self, v: PosSize2D) {
+        self.notes_sz = v;
+    }
+
+    /// The kinsoku settings (`p:kinsoku`).
+    pub fn kinsoku(&self) -> Option<&Kinsoku> {
+        self.kinsoku.as_ref()
+    }
+
+    /// Set the kinsoku settings.
+    pub fn set_kinsoku(&mut self, v: Option<Kinsoku>) {
+        self.kinsoku = v;
+    }
+
+    /// The smart tags (`p:smartTags`), as a lossless fragment.
+    pub fn smart_tags(&self) -> Option<&Fragment> {
+        self.smart_tags.as_ref()
+    }
+
+    /// Set the smart tags.
+    pub fn set_smart_tags(&mut self, v: Option<impl Into<Fragment>>) {
+        self.smart_tags = v.map(Into::into);
+    }
+
+    /// The embedded font list (`p:embeddedFontLst`), as a lossless fragment.
+    pub fn embedded_font_lst(&self) -> Option<&Fragment> {
+        self.embedded_font_lst.as_ref()
+    }
+
+    /// Set the embedded font list.
+    pub fn set_embedded_font_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.embedded_font_lst = v.map(Into::into);
+    }
+
+    /// The custom-show list (`p:custShowLst`), as a lossless fragment.
+    pub fn cust_show_lst(&self) -> Option<&Fragment> {
+        self.cust_show_lst.as_ref()
+    }
+
+    /// Set the custom-show list.
+    pub fn set_cust_show_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.cust_show_lst = v.map(Into::into);
+    }
+
+    /// The photo album (`p:photoAlbum`), as a lossless fragment.
+    pub fn photo_album(&self) -> Option<&Fragment> {
+        self.photo_album.as_ref()
+    }
+
+    /// Set the photo album.
+    pub fn set_photo_album(&mut self, v: Option<impl Into<Fragment>>) {
+        self.photo_album = v.map(Into::into);
+    }
+
+    /// The customer-data list (`p:custDataLst`), as a lossless fragment.
+    pub fn cust_data_lst(&self) -> Option<&Fragment> {
+        self.cust_data_lst.as_ref()
+    }
+
+    /// Set the customer-data list.
+    pub fn set_cust_data_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.cust_data_lst = v.map(Into::into);
+    }
+
+    /// The default text style (`p:defaultTextStyle`), as a lossless fragment.
+    pub fn default_text_style(&self) -> Option<&Fragment> {
+        self.default_text_style.as_ref()
+    }
+
+    /// Set the default text style.
+    pub fn set_default_text_style(&mut self, v: Option<impl Into<Fragment>>) {
+        self.default_text_style = v.map(Into::into);
+    }
+
+    /// The modify verifier (`p:modifyVerifier`), as a lossless fragment.
+    pub fn modify_verifier(&self) -> Option<&Fragment> {
+        self.modify_verifier.as_ref()
+    }
+
+    /// Set the modify verifier.
+    pub fn set_modify_verifier(&mut self, v: Option<impl Into<Fragment>>) {
+        self.modify_verifier = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PRES_STRICT: &str = concat!(
+        "<p:presentation xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+        "xmlns:r=\"http://purl.oclc.org/ooxml/officeDocument/relationships\">",
+        "<p:sldIdLst>",
+        "<p:sldId id=\"256\" r:id=\"rId1\"/>",
+        "</p:sldIdLst>",
+        "<p:notesSz cx=\"6858000\" cy=\"9144000\"/>",
+        "</p:presentation>",
+    );
+
+    const PRES_TRANSITIONAL: &str = concat!(
+        "<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
+        "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">",
+        "<p:sldIdLst>",
+        "<p:sldId id=\"256\" r:id=\"rId1\"/>",
+        "</p:sldIdLst>",
+        "<p:notesSz cx=\"6858000\" cy=\"9144000\"/>",
+        "</p:presentation>",
+    );
+
+    #[test]
+    fn parse_minimal_presentation_strict() {
+        let pres = Presentation::from_xml(PRES_STRICT, ConformanceClass::Strict)
+            .expect("strict presentation must parse");
+        assert_eq!(pres.conformance(), ConformanceClass::Strict);
+        let lst = pres.sld_id_lst().expect("sldIdLst");
+        assert_eq!(lst.entries().len(), 1);
+        assert_eq!(lst.entries()[0].id(), Some(256));
+        assert_eq!(lst.entries()[0].r_id().format(), "rId1");
+        assert_eq!(pres.notes_sz().cx().to_string(), "6858000");
+        assert_eq!(pres.notes_sz().cy().to_string(), "9144000");
+    }
+
+    #[test]
+    fn parse_minimal_presentation_transitional() {
+        let pres = Presentation::from_xml(PRES_TRANSITIONAL, ConformanceClass::Transitional)
+            .expect("transitional presentation must parse");
+        assert_eq!(pres.conformance(), ConformanceClass::Transitional);
+        assert_eq!(pres.sld_id_lst().unwrap().entries().len(), 1);
+    }
+
+    #[test]
+    fn missing_notes_sz_is_rejected() {
+        let xml = concat!(
+            "<p:presentation xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\">",
+            "</p:presentation>",
+        );
+        assert!(Presentation::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn wrong_root_is_rejected() {
+        let xml = "<p:totallyBogus xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\"/>";
+        assert!(Presentation::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn round_trip_minimal_presentation() {
+        let pres = Presentation::with_conformance(ConformanceClass::Strict);
+        let xml = pres.to_xml();
+        // The default presentation serializes a valid minimal document
+        // (the schema requires p:notesSz), so it must round-trip cleanly.
+        let reparsed = Presentation::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal presentation must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+        assert!(reparsed.sld_id_lst().is_none());
+        assert!(reparsed.sld_sz().is_none());
+    }
+
+    #[test]
+    fn round_trip_populated_presentation() {
+        let mut pres = Presentation::with_conformance(ConformanceClass::Strict);
+        pres.set_server_zoom(Some(ST_Xstring::new("50%")));
+        pres.set_first_slide_num(Some(1));
+        pres.set_rtl(Some(true));
+        pres.set_bookmark_id_seed(Some(1));
+        let mut lst = PresentationIdList::new();
+        lst.push(PresentationIdEntry::new(Some(256), ST_RelationshipId::new("rId1")));
+        lst.push(PresentationIdEntry::new(Some(257), ST_RelationshipId::new("rId2")));
+        pres.set_sld_id_lst(Some(lst));
+        pres.set_sld_sz(Some(SlideSize::new(9144000, 6858000)));
+        pres.set_notes_sz(PosSize2D::new(6858000, 9144000));
+        pres.set_kinsoku(Some(Kinsoku::new(
+            ST_Xstring::new("(![{"),
+            ST_Xstring::new(")]}"),
+        )));
+
+        let xml = pres.to_xml();
+        let reparsed = Presentation::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped presentation must validate and parse");
+        assert_eq!(reparsed.server_zoom().unwrap().format(), "50%");
+        assert_eq!(reparsed.first_slide_num(), Some(1));
+        assert_eq!(reparsed.rtl(), Some(true));
+        assert_eq!(reparsed.bookmark_id_seed(), Some(1));
+        assert_eq!(reparsed.sld_id_lst().unwrap().entries().len(), 2);
+        assert_eq!(reparsed.sld_sz().unwrap().cx(), 9144000);
+        assert_eq!(reparsed.notes_sz().cx().to_string(), "6858000");
+        assert_eq!(reparsed.kinsoku().unwrap().inval_st_chars().format(), "(![{");
+    }
+}
