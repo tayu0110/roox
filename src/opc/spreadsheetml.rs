@@ -877,17 +877,11 @@ mod tests {
             minor.set_cs(Some(TextFont::new("")));
         }
 
-        let ns = match conformance {
-            ConformanceClass::Strict => crate::ooxml::A_NS,
-            ConformanceClass::Transitional => crate::ooxml::A_NS_TRANSITIONAL,
-        };
         let mut fmt_scheme = crate::ooxml::theme::StyleMatrix::new("Office");
-        fmt_scheme.push_fill_style(format!("<a:solidFill xmlns:a=\"{ns}\"/>"));
-        fmt_scheme.push_line_style(format!("<a:ln xmlns:a=\"{ns}\"/>"));
-        fmt_scheme.push_effect_style(format!(
-            "<a:effectStyle xmlns:a=\"{ns}\"><a:effectLst/></a:effectStyle>"
-        ));
-        fmt_scheme.push_bg_fill_style(format!("<a:solidFill xmlns:a=\"{ns}\"/>"));
+        fmt_scheme.push_fill_style(crate::ooxml::theme::FillStyle::no());
+        fmt_scheme.push_line_style(crate::ooxml::theme::LineStyle::new());
+        fmt_scheme.push_effect_style(crate::ooxml::theme::EffectStyle::new());
+        fmt_scheme.push_bg_fill_style(crate::ooxml::theme::FillStyle::no());
 
         theme.theme_elements_mut().set_clr_scheme(Some(clr));
         theme

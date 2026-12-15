@@ -32,7 +32,7 @@ use anyxml::tree::{Document, Element as XmlElement, TreeBuildHandler};
 
 use crate::ooxml::A_NS;
 use crate::ooxml::A_NS_TRANSITIONAL;
-use crate::ooxml::drawingml::{Color, Ns};
+use crate::ooxml::drawingml::{Color, Fragment, Ns};
 use crate::ooxml::part_name::PartName;
 use crate::ooxml::schema::validate_xml;
 use crate::ooxml::{ConformanceClass, error::OOXMLPartError};
@@ -956,20 +956,204 @@ impl SupplementalFont {
     }
 }
 
+/// One entry of a fill style list (`a_EG_FillProperties`).
+///
+/// The fill styles of a format scheme are typed: a solid fill is modelled as a
+/// [`Color`], and the remaining fill kinds (gradient, blip, pattern, group) are
+/// preserved verbatim as lossless [`Fragment`]s.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FillStyle {
+    /// `a:noFill` — no fill.
+    No,
+    /// `a:solidFill` — a uniform colour.
+    Solid(Color),
+    /// Any other fill kind, preserved verbatim.
+    Other(Fragment),
+}
+
+impl FillStyle {
+    /// Construct a no-fill style (`a:noFill`).
+    pub fn no() -> Self {
+        Self::No
+    }
+
+    /// Construct a solid fill (`a:solidFill`) with the given colour.
+    pub fn solid(color: Color) -> Self {
+        Self::Solid(color)
+    }
+
+    fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
+        check_ns(el, ns.a)?;
+        match el.local_name().as_ref() {
+            "noFill" => Ok(Self::No),
+            "solidFill" => match el.first_element_child() {
+                Some(c) => Ok(Self::Solid(Color::build(&c, ns)?)),
+                None => Ok(Self::Other(Fragment::from_element(el))),
+            },
+            _ => Ok(Self::Other(Fragment::from_element(el))),
+        }
+    }
+
+    fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &Ns) {
+        match self {
+            Self::No => parent
+                .append_child(a_el(doc, "noFill", ns.a))
+                .expect("a:noFill"),
+            Self::Solid(color) => {
+                let mut e = a_el(doc, "solidFill", ns.a);
+                color.append_into(&mut e, doc, ns);
+                parent.append_child(e).expect("a:solidFill");
+            }
+            Self::Other(fragment) => fragment.append_into(parent),
+        }
+    }
+}
+
+/// One entry of a line style list (`a:ln`), modelled as
+/// [`a_CT_LineProperties`](dml-main.rnc:1748).
+///
+/// The line width, cap, compound, and alignment attributes are typed; the fill,
+/// dash, join, end-cap, and extension children are preserved as opaque
+/// fragments, because the theme style lists carry arbitrary line definitions.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LineStyle {
+    width: Option<String>,
+    cap: Option<String>,
+    cmpd: Option<String>,
+    algn: Option<String>,
+    fill: Option<String>,
+    dash: Option<String>,
+    join: Option<String>,
+    head_end: Option<String>,
+    tail_end: Option<String>,
+    ext_lst: Option<String>,
+}
+
+impl LineStyle {
+    /// Construct an empty line style (`a:ln`).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
+        check_ns(el, ns.a)?;
+        if el.local_name().as_ref() != "ln" {
+            return Err(unsupported(format!(
+                "expected <a:ln> but found <a:{}>",
+                el.local_name()
+            )));
+        }
+        Ok(Self {
+            width: attr(el, "w"),
+            cap: attr(el, "cap"),
+            cmpd: attr(el, "cmpd"),
+            algn: attr(el, "algn"),
+            fill: child(el, ns.a, "solidFill")
+                .or_else(|| child(el, ns.a, "noFill"))
+                .or_else(|| child(el, ns.a, "gradFill"))
+                .or_else(|| child(el, ns.a, "pattFill"))
+                .map(|e| capture_fragment(e, ns.a)),
+            dash: child(el, ns.a, "prstDash")
+                .or_else(|| child(el, ns.a, "custDash"))
+                .map(|e| capture_fragment(e, ns.a)),
+            join: child(el, ns.a, "round")
+                .or_else(|| child(el, ns.a, "bevel"))
+                .or_else(|| child(el, ns.a, "miter"))
+                .map(|e| capture_fragment(e, ns.a)),
+            head_end: child(el, ns.a, "headEnd").map(|e| capture_fragment(e, ns.a)),
+            tail_end: child(el, ns.a, "tailEnd").map(|e| capture_fragment(e, ns.a)),
+            ext_lst: child(el, ns.a, "extLst").map(|e| capture_fragment(e, ns.a)),
+        })
+    }
+
+    fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &str) {
+        let mut ln = a_el(doc, "ln", ns);
+        set_opt_attr(&mut ln, "w", self.width.as_deref());
+        set_opt_attr(&mut ln, "cap", self.cap.as_deref());
+        set_opt_attr(&mut ln, "cmpd", self.cmpd.as_deref());
+        set_opt_attr(&mut ln, "algn", self.algn.as_deref());
+        for raw in [&self.fill, &self.dash, &self.join, &self.head_end, &self.tail_end]
+            .into_iter()
+            .flatten()
+        {
+            ln.append_child(parse_fragment(raw)).expect("append line child");
+        }
+        if let Some(raw) = &self.ext_lst {
+            ln.append_child(parse_fragment(raw)).expect("append a:extLst");
+        }
+        parent.append_child(ln).expect("append a:ln");
+    }
+}
+
+/// One entry of an effect style list (`a_CT_EffectStyleItem`).
+///
+/// The schema requires a non-empty effect-properties child
+/// (`a:effectLst` or `a:effectDag`); the effect subtree is preserved verbatim
+/// as a lossless [`Fragment`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EffectStyle {
+    effects: Option<String>,
+    scene3d: Option<String>,
+    sp3d: Option<String>,
+}
+
+impl EffectStyle {
+    /// Construct an empty effect style (`a:effectStyle`).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
+        check_ns(el, ns.a)?;
+        if el.local_name().as_ref() != "effectStyle" {
+            return Err(unsupported(format!(
+                "expected <a:effectStyle> but found <a:{}>",
+                el.local_name()
+            )));
+        }
+        Ok(Self {
+            effects: child(el, ns.a, "effectLst")
+                .or_else(|| child(el, ns.a, "effectDag"))
+                .map(|e| capture_fragment(e, ns.a)),
+            scene3d: child(el, ns.a, "scene3d").map(|e| capture_fragment(e, ns.a)),
+            sp3d: child(el, ns.a, "sp3d").map(|e| capture_fragment(e, ns.a)),
+        })
+    }
+
+    fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &str) {
+        let mut style = a_el(doc, "effectStyle", ns);
+        match &self.effects {
+            Some(raw) => style
+                .append_child(parse_fragment(raw))
+                .expect("append effects"),
+            None => style
+                .append_child(a_el(doc, "effectLst", ns))
+                .expect("append a:effectLst"),
+        }
+        if let Some(raw) = &self.scene3d {
+            style.append_child(parse_fragment(raw)).expect("append a:scene3d");
+        }
+        if let Some(raw) = &self.sp3d {
+            style.append_child(parse_fragment(raw)).expect("append a:sp3d");
+        }
+        parent.append_child(style).expect("append a:effectStyle");
+    }
+}
+
 /// The format scheme of a theme (`a:fmtScheme`), modelled as a
 /// [`StyleMatrix`](dml-main.rnc:93): three parallel lists of style
 /// definitions.
 ///
-/// The schema types the fill list as `a_EG_FillProperties+` and the line list
-/// as `a:ln+`, so both are modelled as sequences of opaque XML strings. The
-/// effect list is likewise a sequence, typed as `a_CT_EffectStyleItem+`.
+/// The fill and background-fill lists are typed as sequences of [`FillStyle`],
+/// the line list as a sequence of [`LineStyle`], and the effect list as a
+/// sequence of [`EffectStyle`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StyleMatrix {
     name: Option<String>,
-    fill_styles: Vec<String>,
-    line_styles: Vec<String>,
-    effect_styles: Vec<String>,
-    bg_fill_styles: Vec<String>,
+    fill_styles: Vec<FillStyle>,
+    line_styles: Vec<LineStyle>,
+    effect_styles: Vec<EffectStyle>,
+    bg_fill_styles: Vec<FillStyle>,
     ext_lst: Option<String>,
 }
 
@@ -993,64 +1177,64 @@ impl StyleMatrix {
     }
 
     /// The fill style list (`a:fillStyleLst`), in declaration order.
-    pub fn fill_styles(&self) -> &[String] {
+    pub fn fill_styles(&self) -> &[FillStyle] {
         &self.fill_styles
     }
 
     /// The fill style list, mutably.
-    pub fn fill_styles_mut(&mut self) -> &mut Vec<String> {
+    pub fn fill_styles_mut(&mut self) -> &mut Vec<FillStyle> {
         &mut self.fill_styles
     }
 
-    /// Append a fill style, as an opaque XML string.
-    pub fn push_fill_style(&mut self, v: impl Into<String>) {
-        self.fill_styles.push(v.into());
+    /// Append a fill style.
+    pub fn push_fill_style(&mut self, v: FillStyle) {
+        self.fill_styles.push(v);
     }
 
     /// The line style list (`a:lnStyleLst`), in declaration order.
-    pub fn line_styles(&self) -> &[String] {
+    pub fn line_styles(&self) -> &[LineStyle] {
         &self.line_styles
     }
 
     /// The line style list, mutably.
-    pub fn line_styles_mut(&mut self) -> &mut Vec<String> {
+    pub fn line_styles_mut(&mut self) -> &mut Vec<LineStyle> {
         &mut self.line_styles
     }
 
-    /// Append a line style (`a:ln`), as an opaque XML string.
-    pub fn push_line_style(&mut self, v: impl Into<String>) {
-        self.line_styles.push(v.into());
+    /// Append a line style (`a:ln`).
+    pub fn push_line_style(&mut self, v: LineStyle) {
+        self.line_styles.push(v);
     }
 
     /// The effect style list (`a:effectStyleLst`), in declaration order.
-    pub fn effect_styles(&self) -> &[String] {
+    pub fn effect_styles(&self) -> &[EffectStyle] {
         &self.effect_styles
     }
 
     /// The effect style list, mutably.
-    pub fn effect_styles_mut(&mut self) -> &mut Vec<String> {
+    pub fn effect_styles_mut(&mut self) -> &mut Vec<EffectStyle> {
         &mut self.effect_styles
     }
 
-    /// Append an effect style (`a:effectStyle`), as an opaque XML string.
-    pub fn push_effect_style(&mut self, v: impl Into<String>) {
-        self.effect_styles.push(v.into());
+    /// Append an effect style (`a:effectStyle`).
+    pub fn push_effect_style(&mut self, v: EffectStyle) {
+        self.effect_styles.push(v);
     }
 
     /// The background fill style list (`a:bgFillStyleLst`), in declaration
     /// order.
-    pub fn bg_fill_styles(&self) -> &[String] {
+    pub fn bg_fill_styles(&self) -> &[FillStyle] {
         &self.bg_fill_styles
     }
 
     /// The background fill style list, mutably.
-    pub fn bg_fill_styles_mut(&mut self) -> &mut Vec<String> {
+    pub fn bg_fill_styles_mut(&mut self) -> &mut Vec<FillStyle> {
         &mut self.bg_fill_styles
     }
 
-    /// Append a background fill style, as an opaque XML string.
-    pub fn push_bg_fill_style(&mut self, v: impl Into<String>) {
-        self.bg_fill_styles.push(v.into());
+    /// Append a background fill style.
+    pub fn push_bg_fill_style(&mut self, v: FillStyle) {
+        self.bg_fill_styles.push(v);
     }
 
     /// The `a:extLst` child, as an opaque XML string.
@@ -1064,45 +1248,81 @@ impl StyleMatrix {
     }
 
     fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
-        let ns = a_ns_for(conformance);
-        check_ns(el, ns)?;
+        let ns_str = a_ns_for(conformance);
+        let ns = Ns {
+            a: ns_str,
+            ..Ns::for_a(conformance)
+        };
+        check_ns(el, ns_str)?;
         let name = attr(el, "name");
         let mut matrix = Self {
             name,
             ..Self::default()
         };
-        for (local, out) in [
-            ("fillStyleLst", &mut matrix.fill_styles),
-            ("lnStyleLst", &mut matrix.line_styles),
-            ("effectStyleLst", &mut matrix.effect_styles),
-            ("bgFillStyleLst", &mut matrix.bg_fill_styles),
-        ] {
-            if let Some(list) = child(el, ns, local) {
-                *out = element_children(&list)
-                    .into_iter()
-                    .map(|e| capture_fragment(e, ns))
-                    .collect();
-            }
+        if let Some(list) = child(el, ns_str, "fillStyleLst") {
+            matrix.fill_styles = element_children(&list)
+                .into_iter()
+                .map(|e| FillStyle::build(&e, &ns))
+                .collect::<Result<Vec<_>, _>>()?;
         }
-        if let Some(e) = child(el, ns, "extLst") {
-            matrix.ext_lst = Some(capture_fragment(e, ns));
+        if let Some(list) = child(el, ns_str, "lnStyleLst") {
+            matrix.line_styles = element_children(&list)
+                .into_iter()
+                .map(|e| LineStyle::build(&e, &ns))
+                .collect::<Result<Vec<_>, _>>()?;
+        }
+        if let Some(list) = child(el, ns_str, "effectStyleLst") {
+            matrix.effect_styles = element_children(&list)
+                .into_iter()
+                .map(|e| EffectStyle::build(&e, &ns))
+                .collect::<Result<Vec<_>, _>>()?;
+        }
+        if let Some(list) = child(el, ns_str, "bgFillStyleLst") {
+            matrix.bg_fill_styles = element_children(&list)
+                .into_iter()
+                .map(|e| FillStyle::build(&e, &ns))
+                .collect::<Result<Vec<_>, _>>()?;
+        }
+        if let Some(e) = child(el, ns_str, "extLst") {
+            matrix.ext_lst = Some(capture_fragment(e, ns_str));
         }
         Ok(matrix)
     }
 
     fn append_into(&self, el: &mut XmlElement, doc: &Document, ns: &str) {
         set_opt_attr(el, "name", self.name.as_deref());
-        for (local, styles) in [
-            ("fillStyleLst", &self.fill_styles),
-            ("lnStyleLst", &self.line_styles),
-            ("effectStyleLst", &self.effect_styles),
-            ("bgFillStyleLst", &self.bg_fill_styles),
-        ] {
-            let mut list = a_el(doc, local, ns);
-            for raw in styles {
-                list.append_child(parse_fragment(raw)).expect("append style");
+        let n = Ns::for_a(if ns == A_NS {
+            ConformanceClass::Strict
+        } else {
+            ConformanceClass::Transitional
+        });
+        {
+            let mut list = a_el(doc, "fillStyleLst", ns);
+            for style in &self.fill_styles {
+                style.append_into(&mut list, doc, &n);
             }
-            el.append_child(list).expect("append style list");
+            el.append_child(list).expect("append fill style list");
+        }
+        {
+            let mut list = a_el(doc, "lnStyleLst", ns);
+            for style in &self.line_styles {
+                style.append_into(&mut list, doc, ns);
+            }
+            el.append_child(list).expect("append line style list");
+        }
+        {
+            let mut list = a_el(doc, "effectStyleLst", ns);
+            for style in &self.effect_styles {
+                style.append_into(&mut list, doc, ns);
+            }
+            el.append_child(list).expect("append effect style list");
+        }
+        {
+            let mut list = a_el(doc, "bgFillStyleLst", ns);
+            for style in &self.bg_fill_styles {
+                style.append_into(&mut list, doc, &n);
+            }
+            el.append_child(list).expect("append background fill style list");
         }
         if let Some(raw) = &self.ext_lst {
             el.append_child(parse_fragment(raw)).expect("append a:extLst");
