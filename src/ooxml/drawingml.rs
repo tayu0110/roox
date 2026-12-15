@@ -266,12 +266,12 @@ impl Fragment {
         &self.0
     }
 
-    fn from_element(elem: &XmlElement) -> Self {
+    pub(crate) fn from_element(elem: &XmlElement) -> Self {
         let mut copy = elem.deep_copy_subtree().expect("opaque subtree copy");
         Self(canonicalize(&mut copy))
     }
 
-    fn append_into(&self, parent: &mut XmlElement) {
+    pub(crate) fn append_into(&self, parent: &mut XmlElement) {
         let mut reader = XMLReader::builder()
             .set_handler(TreeBuildHandler::default())
             .build();
