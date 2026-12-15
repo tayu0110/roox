@@ -40,7 +40,7 @@ use anyxml::tree::{Document, Element as XmlElement, TreeBuildHandler};
 
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::shared_types::ST_RelationshipId;
-use crate::ooxml::{A_NS, A_NS_TRANSITIONAL, R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL};
+use crate::ooxml::{A_NS, A_NS_TRANSITIONAL, ConformanceClass, R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL};
 
 /// The WordprocessingML Drawing (`wp`) namespace, strict.
 const WP_NS: &str = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing";
@@ -67,6 +67,17 @@ pub struct Ns {
     pub dpct: &'static str,
     /// office-document relationships (`r`) namespace.
     pub r: &'static str,
+}
+
+impl Ns {
+    /// The [`Ns`] bundle for a given conformance class.
+    pub(crate) fn for_a(conformance: ConformanceClass) -> Self {
+        ns_for(if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        })
+    }
 }
 
 /// Build the [`Ns`] bundle from the WordprocessingML namespace of the
@@ -255,12 +266,12 @@ impl Fragment {
         &self.0
     }
 
-    fn from_element(elem: &XmlElement) -> Self {
+    pub(crate) fn from_element(elem: &XmlElement) -> Self {
         let mut copy = elem.deep_copy_subtree().expect("opaque subtree copy");
         Self(canonicalize(&mut copy))
     }
 
-    fn append_into(&self, parent: &mut XmlElement) {
+    pub(crate) fn append_into(&self, parent: &mut XmlElement) {
         let mut reader = XMLReader::builder()
             .set_handler(TreeBuildHandler::default())
             .build();
@@ -611,8 +622,7 @@ impl Color {
             .map(|(_, v)| v.as_str())
     }
 
-    #[allow(unused)]
-    fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
+    pub(crate) fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         match el.local_name().as_ref() {
             "srgbClr" | "schemeClr" | "sysClr" | "prstClr" | "hslClr" | "scrgbClr" => {}
             other => return Err(err(format!("unknown color element <{other}>"))),
@@ -620,7 +630,7 @@ impl Color {
         let kind = el.local_name().to_string();
         let attrs = el
             .attributes()
-            .filter(|a| a.namespace_name().as_deref() == Some(ns.a))
+            .filter(|a| a.namespace_name().as_deref().is_none_or(|n| n == ns.a))
             .map(|a| (a.local_name().to_string(), a.value().to_string()))
             .collect();
         let mut transforms = Vec::new();
@@ -638,8 +648,7 @@ impl Color {
         })
     }
 
-    #[allow(unused)]
-    fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &Ns) {
+    pub(crate) fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &Ns) {
         let mut e = a_el(doc, &self.kind, ns);
         for (local, value) in &self.attrs {
             set_a(&mut e, local, ns.a, value);
