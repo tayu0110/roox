@@ -142,6 +142,9 @@ pub struct Theme {
     conformance: ConformanceClass,
     name: Option<String>,
     theme_elements: Option<ThemeElements>,
+    object_defaults: Option<ObjectStyleDefaults>,
+    extra_clr_scheme_lst: Vec<ExtraClrScheme>,
+    cust_clr_lst: Vec<CustomColor>,
     ext_lst: Option<String>,
 }
 
@@ -152,6 +155,9 @@ impl Theme {
             conformance,
             name: None,
             theme_elements: None,
+            object_defaults: None,
+            extra_clr_scheme_lst: Vec::new(),
+            cust_clr_lst: Vec::new(),
             ext_lst: None,
         }
     }
@@ -188,6 +194,52 @@ impl Theme {
         self.theme_elements.get_or_insert_with(ThemeElements::new)
     }
 
+    /// The `a:objectDefaults` child of the theme root, if present.
+    pub fn object_defaults(&self) -> Option<&ObjectStyleDefaults> {
+        self.object_defaults.as_ref()
+    }
+
+    /// Set the `a:objectDefaults` child of the theme root, or `None` to clear.
+    pub fn set_object_defaults(&mut self, v: Option<ObjectStyleDefaults>) {
+        self.object_defaults = v;
+    }
+
+    /// The `a:objectDefaults` child of the theme root, mutably.
+    pub fn object_defaults_mut(&mut self) -> &mut ObjectStyleDefaults {
+        self.object_defaults.get_or_insert_with(ObjectStyleDefaults::new)
+    }
+
+    /// The `a:extraClrSchemeLst` child of the theme root, in declaration
+    /// order.
+    pub fn extra_clr_scheme_lst(&self) -> &[ExtraClrScheme] {
+        &self.extra_clr_scheme_lst
+    }
+
+    /// The `a:extraClrSchemeLst` child of the theme root, mutably.
+    pub fn extra_clr_scheme_lst_mut(&mut self) -> &mut Vec<ExtraClrScheme> {
+        &mut self.extra_clr_scheme_lst
+    }
+
+    /// Append an extra colour scheme.
+    pub fn push_extra_clr_scheme(&mut self, v: ExtraClrScheme) {
+        self.extra_clr_scheme_lst.push(v);
+    }
+
+    /// The `a:custClrLst` child of the theme root, in declaration order.
+    pub fn cust_clr_lst(&self) -> &[CustomColor] {
+        &self.cust_clr_lst
+    }
+
+    /// The `a:custClrLst` child of the theme root, mutably.
+    pub fn cust_clr_lst_mut(&mut self) -> &mut Vec<CustomColor> {
+        &mut self.cust_clr_lst
+    }
+
+    /// Append a custom colour.
+    pub fn push_cust_clr(&mut self, v: CustomColor) {
+        self.cust_clr_lst.push(v);
+    }
+
     /// The `a:extLst` child of the theme root, as an opaque XML string.
     pub fn ext_lst(&self) -> Option<&str> {
         self.ext_lst.as_deref()
@@ -200,7 +252,12 @@ impl Theme {
 
     /// Whether this theme carries any content at all.
     pub fn is_empty(&self) -> bool {
-        self.name.is_none() && self.theme_elements.is_none() && self.ext_lst.is_none()
+        self.name.is_none()
+            && self.theme_elements.is_none()
+            && self.object_defaults.is_none()
+            && self.extra_clr_scheme_lst.is_empty()
+            && self.cust_clr_lst.is_empty()
+            && self.ext_lst.is_none()
     }
 
     /// The DrawingML namespace URI this theme writes.
@@ -253,11 +310,33 @@ impl Theme {
         let theme_elements = child(root, ns, "themeElements")
             .map(|el| ThemeElements::build(&el, conformance))
             .transpose()?;
+        let object_defaults = child(root, ns, "objectDefaults")
+            .map(|el| ObjectStyleDefaults::build(&el, conformance))
+            .transpose()?;
+        let extra_clr_scheme_lst = if let Some(list) = child(root, ns, "extraClrSchemeLst") {
+            children(&list, ns, "extraClrScheme")
+                .into_iter()
+                .map(|el| ExtraClrScheme::build(&el, conformance))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
+        let cust_clr_lst = if let Some(list) = child(root, ns, "custClrLst") {
+            children(&list, ns, "custClr")
+                .into_iter()
+                .map(|el| CustomColor::build(&el, conformance))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
         let ext_lst = child(root, ns, "extLst").map(|el| capture_fragment(el, ns));
         Ok(Self {
             conformance,
             name,
             theme_elements,
+            object_defaults,
+            extra_clr_scheme_lst,
+            cust_clr_lst,
             ext_lst,
         })
     }
@@ -281,6 +360,25 @@ impl Theme {
             let mut el = a_el(&doc, "themeElements", ns);
             v.append_into(&mut el, &doc, ns);
             root.append_child(el).expect("append a:themeElements");
+        }
+        if let Some(v) = &self.object_defaults {
+            let mut el = a_el(&doc, "objectDefaults", ns);
+            v.append_into(&mut el, &doc, ns);
+            root.append_child(el).expect("append a:objectDefaults");
+        }
+        if !self.extra_clr_scheme_lst.is_empty() {
+            let mut el = a_el(&doc, "extraClrSchemeLst", ns);
+            for scheme in &self.extra_clr_scheme_lst {
+                scheme.append_into(&mut el, &doc, ns);
+            }
+            root.append_child(el).expect("append a:extraClrSchemeLst");
+        }
+        if !self.cust_clr_lst.is_empty() {
+            let mut el = a_el(&doc, "custClrLst", ns);
+            for color in &self.cust_clr_lst {
+                color.append_into(&mut el, &doc, ns);
+            }
+            root.append_child(el).expect("append a:custClrLst");
         }
         if let Some(raw) = &self.ext_lst {
             root.append_child(parse_fragment(raw))
@@ -1330,6 +1428,249 @@ impl StyleMatrix {
     }
 }
 
+/// A custom colour (`a_CT_CustomColor`) of the theme root's `a:custClrLst`.
+///
+/// Each entry carries an optional `name` attribute and a [`Color`] choice.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CustomColor {
+    name: Option<String>,
+    color: Option<Color>,
+}
+
+impl CustomColor {
+    /// Create an empty custom colour.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create a custom colour with the given name and colour.
+    pub fn with(name: impl Into<String>, color: Color) -> Self {
+        Self {
+            name: Some(name.into()),
+            color: Some(color),
+        }
+    }
+
+    /// The colour's `name` attribute, if set.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Set the colour's `name` attribute, or `None` to clear.
+    pub fn set_name(&mut self, v: Option<impl Into<String>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The colour choice, if set.
+    pub fn color(&self) -> Option<&Color> {
+        self.color.as_ref()
+    }
+
+    /// Set the colour choice, or `None` to clear.
+    pub fn set_color(&mut self, v: Option<Color>) {
+        self.color = v;
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let ns = a_ns_for(conformance);
+        check_ns(el, ns)?;
+        if el.local_name().as_ref() != "custClr" {
+            return Err(unsupported(format!(
+                "expected <a:custClr> but found <a:{}>",
+                el.local_name()
+            )));
+        }
+        let name = attr(el, "name");
+        let color = el
+            .first_element_child()
+            .filter(|c| c.namespace_name().as_deref() == Some(ns))
+            .map(|c| Color::build(&c, &Ns::for_a(conformance)))
+            .transpose()?;
+        Ok(Self { name, color })
+    }
+
+    fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &str) {
+        let mut el = a_el(doc, "custClr", ns);
+        set_opt_attr(&mut el, "name", self.name.as_deref());
+        if let Some(c) = &self.color {
+            let n = Ns::for_a(if ns == A_NS {
+                ConformanceClass::Strict
+            } else {
+                ConformanceClass::Transitional
+            });
+            c.append_into(&mut el, doc, &n);
+        }
+        parent.append_child(el).expect("append a:custClr");
+    }
+}
+
+/// An extra colour scheme (`a_CT_ColorSchemeAndMapping`) of the theme root's
+/// `a:extraClrSchemeLst`.
+///
+/// Each entry carries a [`ColorScheme`] and an optional colour mapping.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExtraClrScheme {
+    clr_scheme: Option<ColorScheme>,
+    clr_map: Option<String>,
+}
+
+impl ExtraClrScheme {
+    /// Create an empty extra colour scheme.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an extra colour scheme with the given colour scheme.
+    pub fn with(clr_scheme: ColorScheme) -> Self {
+        Self {
+            clr_scheme: Some(clr_scheme),
+            clr_map: None,
+        }
+    }
+
+    /// The colour scheme, if set.
+    pub fn clr_scheme(&self) -> Option<&ColorScheme> {
+        self.clr_scheme.as_ref()
+    }
+
+    /// Set the colour scheme, or `None` to clear.
+    pub fn set_clr_scheme(&mut self, v: Option<ColorScheme>) {
+        self.clr_scheme = v;
+    }
+
+    /// The colour mapping (`a:clrMap`), as an opaque XML string, if set.
+    pub fn clr_map(&self) -> Option<&str> {
+        self.clr_map.as_deref()
+    }
+
+    /// Set the colour mapping, or `None` to clear.
+    pub fn set_clr_map(&mut self, v: Option<impl Into<String>>) {
+        self.clr_map = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let ns = a_ns_for(conformance);
+        check_ns(el, ns)?;
+        if el.local_name().as_ref() != "extraClrScheme" {
+            return Err(unsupported(format!(
+                "expected <a:extraClrScheme> but found <a:{}>",
+                el.local_name()
+            )));
+        }
+        let clr_scheme = child(el, ns, "clrScheme")
+            .map(|c| ColorScheme::build(&c, conformance))
+            .transpose()?;
+        let clr_map = child(el, ns, "clrMap").map(|e| capture_fragment(e, ns));
+        Ok(Self { clr_scheme, clr_map })
+    }
+
+    fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &str) {
+        let mut el = a_el(doc, "extraClrScheme", ns);
+        if let Some(scheme) = &self.clr_scheme {
+            let mut scheme_el = a_el(doc, "clrScheme", ns);
+            scheme.append_into(&mut scheme_el, doc, ns);
+            el.append_child(scheme_el).expect("append a:clrScheme");
+        }
+        if let Some(raw) = &self.clr_map {
+            el.append_child(parse_fragment(raw)).expect("append a:clrMap");
+        }
+        parent.append_child(el).expect("append a:extraClrScheme");
+    }
+}
+
+/// The `a:objectDefaults` child of the theme root (`a_CT_ObjectStyleDefaults`).
+///
+/// The three default shape definitions (`a:spDef`, `a:lnDef`, `a:txDef`) are
+/// preserved verbatim as lossless [`Fragment`]s, because they carry arbitrary
+/// shape, text-body, and list-style definitions.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ObjectStyleDefaults {
+    sp_def: Option<String>,
+    ln_def: Option<String>,
+    tx_def: Option<String>,
+    ext_lst: Option<String>,
+}
+
+impl ObjectStyleDefaults {
+    /// Create an empty object style defaults container.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `a:spDef` child, as an opaque XML string, if set.
+    pub fn sp_def(&self) -> Option<&str> {
+        self.sp_def.as_deref()
+    }
+
+    /// Set the `a:spDef` child, or `None` to clear.
+    pub fn set_sp_def(&mut self, v: Option<impl Into<String>>) {
+        self.sp_def = v.map(Into::into);
+    }
+
+    /// The `a:lnDef` child, as an opaque XML string, if set.
+    pub fn ln_def(&self) -> Option<&str> {
+        self.ln_def.as_deref()
+    }
+
+    /// Set the `a:lnDef` child, or `None` to clear.
+    pub fn set_ln_def(&mut self, v: Option<impl Into<String>>) {
+        self.ln_def = v.map(Into::into);
+    }
+
+    /// The `a:txDef` child, as an opaque XML string, if set.
+    pub fn tx_def(&self) -> Option<&str> {
+        self.tx_def.as_deref()
+    }
+
+    /// Set the `a:txDef` child, or `None` to clear.
+    pub fn set_tx_def(&mut self, v: Option<impl Into<String>>) {
+        self.tx_def = v.map(Into::into);
+    }
+
+    /// The `a:extLst` child, as an opaque XML string, if set.
+    pub fn ext_lst(&self) -> Option<&str> {
+        self.ext_lst.as_deref()
+    }
+
+    /// Set the `a:extLst` child, or `None` to clear.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<String>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let ns = a_ns_for(conformance);
+        check_ns(el, ns)?;
+        if el.local_name().as_ref() != "objectDefaults" {
+            return Err(unsupported(format!(
+                "expected <a:objectDefaults> but found <a:{}>",
+                el.local_name()
+            )));
+        }
+        let sp_def = child(el, ns, "spDef").map(|e| capture_fragment(e, ns));
+        let ln_def = child(el, ns, "lnDef").map(|e| capture_fragment(e, ns));
+        let tx_def = child(el, ns, "txDef").map(|e| capture_fragment(e, ns));
+        let ext_lst = child(el, ns, "extLst").map(|e| capture_fragment(e, ns));
+        Ok(Self {
+            sp_def,
+            ln_def,
+            tx_def,
+            ext_lst,
+        })
+    }
+
+    fn append_into(&self, parent: &mut XmlElement, _doc: &Document, _ns: &str) {
+        for raw in [&self.sp_def, &self.ln_def, &self.tx_def]
+            .into_iter()
+            .flatten()
+        {
+            parent.append_child(parse_fragment(raw)).expect("append object default");
+        }
+        if let Some(raw) = &self.ext_lst {
+            parent.append_child(parse_fragment(raw)).expect("append a:extLst");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1524,5 +1865,104 @@ mod tests {
         }
         assert!(scheme.slot("nope").is_err());
         assert!(scheme.set_slot("nope", None).is_err());
+    }
+
+    #[test]
+    fn cust_clr_lst_round_trips() {
+        // Parse a minimal theme to get valid themeElements, then add custom colors
+        let mut theme = Theme::from_xml(&minimal_theme_xml(STRICT_NS), ConformanceClass::Strict)
+            .expect("minimal theme must parse");
+        theme.push_cust_clr(CustomColor::with("brand", Color::srgb("FF0000")));
+        theme.push_cust_clr(CustomColor::with("accent", Color::scheme("accent1")));
+
+        let xml = theme.to_xml();
+        assert!(xml.contains("<a:custClrLst"), "xml: {xml}");
+        assert!(xml.contains("<a:custClr"), "xml: {xml}");
+        assert!(xml.contains("name=\"brand\""), "xml: {xml}");
+
+        let reparsed =
+            Theme::from_xml(&xml, ConformanceClass::Strict).expect("round trip must validate");
+        let lst = reparsed.cust_clr_lst();
+        assert_eq!(lst.len(), 2);
+        assert_eq!(lst[0].name(), Some("brand"));
+        assert_eq!(
+            lst[0].color().map(|c| c.attribute("val").unwrap_or_default()),
+            Some("FF0000")
+        );
+        assert_eq!(lst[1].name(), Some("accent"));
+        assert_eq!(lst[1].color().map(|c| c.kind()), Some("schemeClr"));
+    }
+
+    #[test]
+    fn extra_clr_scheme_lst_round_trips() {
+        // Parse a minimal theme to get valid themeElements, then add extra color schemes
+        let mut theme = Theme::from_xml(&minimal_theme_xml(STRICT_NS), ConformanceClass::Strict)
+            .expect("minimal theme must parse");
+        let mut scheme = ColorScheme::new("extra");
+        // ColorScheme requires all 12 slots to be present for valid RNG
+        scheme.set_slot("dk1", Some(Color::srgb("000000"))).expect("known slot");
+        scheme.set_slot("lt1", Some(Color::srgb("FFFFFF"))).expect("known slot");
+        scheme.set_slot("dk2", Some(Color::srgb("000000"))).expect("known slot");
+        scheme.set_slot("lt2", Some(Color::srgb("FFFFFF"))).expect("known slot");
+        scheme.set_slot("accent1", Some(Color::srgb("4F81BD"))).expect("known slot");
+        scheme.set_slot("accent2", Some(Color::srgb("00FF00"))).expect("known slot");
+        scheme.set_slot("accent3", Some(Color::srgb("0000FF"))).expect("known slot");
+        scheme.set_slot("accent4", Some(Color::srgb("FFFF00"))).expect("known slot");
+        scheme.set_slot("accent5", Some(Color::srgb("FF00FF"))).expect("known slot");
+        scheme.set_slot("accent6", Some(Color::srgb("00FFFF"))).expect("known slot");
+        scheme.set_slot("hlink", Some(Color::srgb("0000FF"))).expect("known slot");
+        scheme.set_slot("folHlink", Some(Color::srgb("FF0000"))).expect("known slot");
+        theme.push_extra_clr_scheme(ExtraClrScheme::with(scheme));
+
+        let xml = theme.to_xml();
+        assert!(xml.contains("<a:extraClrSchemeLst"), "xml: {xml}");
+        assert!(xml.contains("<a:extraClrScheme"), "xml: {xml}");
+
+        let reparsed =
+            Theme::from_xml(&xml, ConformanceClass::Strict).expect("round trip must validate");
+        let lst = reparsed.extra_clr_scheme_lst();
+        assert_eq!(lst.len(), 1);
+        let inner = lst[0].clr_scheme().expect("clrScheme");
+        assert_eq!(inner.name(), "extra");
+        assert_eq!(
+            inner
+                .slot("accent1")
+                .expect("known slot")
+                .map(|c| c.attribute("val").unwrap_or_default()),
+            Some("4F81BD")
+        );
+    }
+
+    #[test]
+    fn object_defaults_round_trip() {
+        // Parse a minimal theme to get valid themeElements, then add object defaults
+        let mut theme = Theme::from_xml(&minimal_theme_xml(STRICT_NS), ConformanceClass::Strict)
+            .expect("minimal theme must parse");
+        
+        // a_CT_DefaultShapeDefinition requires spPr, bodyPr, and lstStyle
+        let sp_def_xml = concat!(
+            "<a:spDef xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">",
+            "<a:spPr/>",
+            "<a:bodyPr/>",
+            "<a:lstStyle/>",
+            "</a:spDef>"
+        );
+        theme.object_defaults_mut().set_sp_def(Some(sp_def_xml));
+
+        let xml = theme.to_xml();
+        assert!(xml.contains("<a:objectDefaults"), "xml: {xml}");
+
+        let reparsed =
+            Theme::from_xml(&xml, ConformanceClass::Strict).expect("round trip must validate");
+        assert!(reparsed.object_defaults().is_some());
+    }
+
+    #[test]
+    fn new_theme_root_children_are_absent_when_unused() {
+        let theme = Theme::with_conformance(ConformanceClass::Strict);
+        assert!(theme.object_defaults().is_none());
+        assert!(theme.extra_clr_scheme_lst().is_empty());
+        assert!(theme.cust_clr_lst().is_empty());
+        assert!(theme.is_empty());
     }
 }
