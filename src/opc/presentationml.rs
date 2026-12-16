@@ -31,7 +31,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::presentationml::{Presentation, Slide};
+use crate::ooxml::presentationml::{Presentation, Slide, SlideLayout, SlideMaster};
 use crate::ooxml::theme::Theme;
 use crate::opc::{
     content_types::ContentTypes,
@@ -51,6 +51,14 @@ pub const PRESENTATION_MAIN_MEDIA_TYPE: &str =
 pub const SLIDE_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
 
+/// The media type of a PresentationML slide layout part.
+pub const SLIDE_LAYOUT_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml";
+
+/// The media type of a PresentationML slide master part.
+pub const SLIDE_MASTER_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml";
+
 /// The office-document relationship type that names the presentation part
 /// (strict).
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -68,6 +76,24 @@ pub const SLIDE_RELATIONSHIP_TYPE: &str =
 /// The slide relationship type that names a slide part (transitional).
 pub const SLIDE_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
+
+/// The slide layout relationship type that names a slide layout part (strict).
+pub const SLIDE_LAYOUT_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/slideLayout";
+
+/// The slide layout relationship type that names a slide layout part
+/// (transitional).
+pub const SLIDE_LAYOUT_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout";
+
+/// The slide master relationship type that names a slide master part (strict).
+pub const SLIDE_MASTER_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/slideMaster";
+
+/// The slide master relationship type that names a slide master part
+/// (transitional).
+pub const SLIDE_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster";
 
 /// The part name of the DrawingML theme of a PresentationML package.
 pub const THEME_PART_NAME: &str = "ppt/theme/theme1.xml";
@@ -95,6 +121,8 @@ pub struct PresentationML {
     presentation: Presentation,
     conformance: ConformanceClass,
     slides: Vec<Slide>,
+    slide_masters: Vec<SlideMaster>,
+    slide_layouts: Vec<SlideLayout>,
     theme: Theme,
 }
 
@@ -105,6 +133,8 @@ impl PresentationML {
             presentation: Presentation::with_conformance(conformance),
             conformance,
             slides: Vec::new(),
+            slide_masters: Vec::new(),
+            slide_layouts: Vec::new(),
             theme: Theme::with_conformance(conformance),
         }
     }
@@ -137,6 +167,88 @@ impl PresentationML {
     /// The slide at `index`, mutably.
     pub fn slide_mut(&mut self, index: usize) -> Option<&mut Slide> {
         self.slides.get_mut(index)
+    }
+
+    /// The slide master models, one per entry of the presentation's slide
+    /// master ID list.
+    pub fn slide_masters(&self) -> &[SlideMaster] {
+        &self.slide_masters
+    }
+
+    /// The slide master at `index`, if present.
+    pub fn slide_master(&self, index: usize) -> Option<&SlideMaster> {
+        self.slide_masters.get(index)
+    }
+
+    /// The slide master at `index`, mutably.
+    pub fn slide_master_mut(&mut self, index: usize) -> Option<&mut SlideMaster> {
+        self.slide_masters.get_mut(index)
+    }
+
+    /// Append a slide master to the presentation and record its
+    /// `p:sldMasterIdLst` entry. Returns the index of the new slide master.
+    pub fn push_slide_master(&mut self, master: SlideMaster) -> usize {
+        use crate::ooxml::presentationml::PresentationIdEntry;
+        use crate::ooxml::shared_types::ST_RelationshipId;
+
+        let index = self.slide_masters.len();
+        let sld_master_id: u64 = 2147483648 + index as u64;
+        let r_id = format!("rId{}", index + 2);
+        let entry = PresentationIdEntry::new_sld_master_id(
+            Some(sld_master_id),
+            ST_RelationshipId::new(r_id),
+        );
+        if self.presentation.sld_master_id_lst().is_none() {
+            self.presentation.set_sld_master_id_lst(Some(crate::ooxml::presentationml::PresentationIdList::new()));
+        }
+        self.presentation
+            .sld_master_id_lst_mut()
+            .push(entry);
+        self.slide_masters.push(master);
+        index
+    }
+
+    /// The slide layout models, one per entry of the slide master's layout ID
+    /// list.
+    pub fn slide_layouts(&self) -> &[SlideLayout] {
+        &self.slide_layouts
+    }
+
+    /// The slide layout at `index`, if present.
+    pub fn slide_layout(&self, index: usize) -> Option<&SlideLayout> {
+        self.slide_layouts.get(index)
+    }
+
+    /// The slide layout at `index`, mutably.
+    pub fn slide_layout_mut(&mut self, index: usize) -> Option<&mut SlideLayout> {
+        self.slide_layouts.get_mut(index)
+    }
+
+    /// Append a slide layout to the presentation and record its
+    /// `p:sldLayoutIdLst` entry on the first slide master. Returns the index
+    /// of the new slide layout.
+    pub fn push_slide_layout(&mut self, layout: SlideLayout) -> usize {
+        use crate::ooxml::presentationml::PresentationIdEntry;
+        use crate::ooxml::shared_types::ST_RelationshipId;
+
+        let index = self.slide_layouts.len();
+        let sld_layout_id: u64 = 2147483648 + index as u64;
+        let r_id = format!("rId{}", index + 2);
+        let entry = PresentationIdEntry::new_sld_layout_id(
+            Some(sld_layout_id),
+            ST_RelationshipId::new(r_id),
+        );
+        if self.slide_masters.is_empty() {
+            self.push_slide_master(SlideMaster::with_conformance(self.conformance));
+        }
+        if let Some(master) = self.slide_masters.first_mut() {
+            if master.sld_layout_id_lst().is_none() {
+                master.set_sld_layout_id_lst(Some(crate::ooxml::presentationml::PresentationIdList::new()));
+            }
+            master.sld_layout_id_lst_mut().push(entry);
+        }
+        self.slide_layouts.push(layout);
+        index
     }
 
     /// Append a slide to the presentation and record its `p:sldIdLst` entry.
@@ -207,6 +319,18 @@ impl PresentationML {
                 content_types.set_override(&part_name, SLIDE_MEDIA_TYPE);
             }
         }
+        if !self.slide_masters.is_empty() {
+            for i in 0..self.slide_masters.len() {
+                let part_name = format!("ppt/slideMasters/slideMaster{}.xml", i + 1);
+                content_types.set_override(&part_name, SLIDE_MASTER_MEDIA_TYPE);
+            }
+        }
+        if !self.slide_layouts.is_empty() {
+            for i in 0..self.slide_layouts.len() {
+                let part_name = format!("ppt/slideLayouts/slideLayout{}.xml", i + 1);
+                content_types.set_override(&part_name, SLIDE_LAYOUT_MEDIA_TYPE);
+            }
+        }
         if !self.theme.is_empty() {
             content_types.set_override(THEME_PART_NAME, THEME_MEDIA_TYPE);
         }
@@ -219,6 +343,14 @@ impl PresentationML {
         let slide_relationship_type = match self.conformance {
             ConformanceClass::Strict => SLIDE_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => SLIDE_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let slide_master_relationship_type = match self.conformance {
+            ConformanceClass::Strict => SLIDE_MASTER_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => SLIDE_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let slide_layout_relationship_type = match self.conformance {
+            ConformanceClass::Strict => SLIDE_LAYOUT_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => SLIDE_LAYOUT_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -241,12 +373,22 @@ impl PresentationML {
                 RelationshipMode::Internal,
             )?);
         }
+        for (index, _master) in self.slide_masters.iter().enumerate() {
+            let r_id = format!("rId{}", self.slides.len() + index + 2);
+            let part_name = format!("slideMasters/slideMaster{}.xml", index + 1);
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                slide_master_relationship_type,
+                &part_name,
+                RelationshipMode::Internal,
+            )?);
+        }
         let theme_relationship_type = match self.conformance {
             ConformanceClass::Strict => THEME_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => THEME_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         if !self.theme.is_empty() {
-            let theme_rid = format!("rId{}", self.slides.len() + 2);
+            let theme_rid = format!("rId{}", self.slides.len() + self.slide_masters.len() + 2);
             presentation_rels.insert(Relationship::new(
                 theme_rid,
                 theme_relationship_type,
@@ -271,6 +413,39 @@ impl PresentationML {
                 slide.to_xml(),
             );
             package.insert_part(slide_part);
+        }
+
+        for (index, master) in self.slide_masters.iter().enumerate() {
+            let part_name = format!("ppt/slideMasters/slideMaster{}.xml", index + 1);
+            let master_part = Part::new(
+                &part_name,
+                Some(SLIDE_MASTER_MEDIA_TYPE),
+                master.to_xml(),
+            );
+            package.insert_part(master_part);
+
+            let mut master_rels = Relationships::new(base_uri, &part_name)?;
+            for (layout_index, _layout) in self.slide_layouts.iter().enumerate() {
+                let r_id = format!("rId{}", layout_index + 2);
+                let layout_part_name = format!("../slideLayouts/slideLayout{}.xml", layout_index + 1);
+                master_rels.insert(Relationship::new(
+                    r_id,
+                    slide_layout_relationship_type,
+                    &layout_part_name,
+                    RelationshipMode::Internal,
+                )?);
+            }
+            package.insert_relationships(&part_name, master_rels);
+        }
+
+        for (index, layout) in self.slide_layouts.iter().enumerate() {
+            let part_name = format!("ppt/slideLayouts/slideLayout{}.xml", index + 1);
+            let layout_part = Part::new(
+                &part_name,
+                Some(SLIDE_LAYOUT_MEDIA_TYPE),
+                layout.to_xml(),
+            );
+            package.insert_part(layout_part);
         }
 
         if !self.theme.is_empty() {
@@ -308,11 +483,15 @@ impl PresentationML {
         let xml = part.text()?;
         let presentation = Presentation::from_xml(xml, conformance)?;
         let slides = Self::resolve_slides(package, &presentation, conformance)?;
+        let slide_masters = Self::resolve_slide_masters(package, &presentation, conformance)?;
+        let slide_layouts = Self::resolve_slide_layouts(package, &slide_masters, conformance)?;
         let theme = Self::resolve_theme(package, conformance)?;
         Ok(Self {
             presentation,
             conformance,
             slides,
+            slide_masters,
+            slide_layouts,
             theme,
         })
     }
@@ -360,6 +539,82 @@ impl PresentationML {
             }
         }
         Ok(slides)
+    }
+
+    /// Resolve slide master models for each entry of the presentation's slide
+    /// master ID list, through the presentation part's `slideMaster`
+    /// relationships (matched by each entry's `r:id`).
+    fn resolve_slide_masters(
+        package: &crate::opc::Package,
+        presentation: &Presentation,
+        conformance: ConformanceClass,
+    ) -> Result<Vec<SlideMaster>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(Vec::new());
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(Vec::new());
+        };
+        let is_master = |r: &&Relationship| {
+            r.r#type() == SLIDE_MASTER_RELATIONSHIP_TYPE
+                || r.r#type() == SLIDE_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let mut masters = Vec::new();
+        if let Some(sld_master_id_lst) = presentation.sld_master_id_lst() {
+            for entry in sld_master_id_lst.entries() {
+                let r_id: &str = entry.r_id().format();
+                let Some(rel) = rels.iter().find(|r| r.id() == r_id && is_master(r)) else {
+                    return Err(PackageError::MissingRequiredPart(format!(
+                        "slideMaster relationship {r_id}"
+                    )));
+                };
+                let part_name = rels.resolved(rel)?;
+                let Some(part) = package.part(&part_name) else {
+                    return Err(PackageError::MissingRequiredPart(part_name));
+                };
+                let xml = part.text()?;
+                masters.push(SlideMaster::from_xml(xml, conformance)?);
+            }
+        }
+        Ok(masters)
+    }
+
+    /// Resolve slide layout models for each entry of each slide master's layout
+    /// ID list, through the slide master part's `slideLayout` relationships
+    /// (matched by each entry's `r:id`).
+    fn resolve_slide_layouts(
+        package: &crate::opc::Package,
+        slide_masters: &[SlideMaster],
+        conformance: ConformanceClass,
+    ) -> Result<Vec<SlideLayout>, PackageError> {
+        let mut layouts = Vec::new();
+        for (index, _master) in slide_masters.iter().enumerate() {
+            let master_part_name = format!("ppt/slideMasters/slideMaster{}.xml", index + 1);
+            let Some(rels) = package.relationships_of(&master_part_name) else {
+                continue;
+            };
+            let is_layout = |r: &&Relationship| {
+                r.r#type() == SLIDE_LAYOUT_RELATIONSHIP_TYPE
+                    || r.r#type() == SLIDE_LAYOUT_RELATIONSHIP_TYPE_TRANSITIONAL
+            };
+            if let Some(sld_layout_id_lst) = slide_masters[index].sld_layout_id_lst() {
+                for entry in sld_layout_id_lst.entries() {
+                    let r_id: &str = entry.r_id().format();
+                    let Some(rel) = rels.iter().find(|r| r.id() == r_id && is_layout(r)) else {
+                        return Err(PackageError::MissingRequiredPart(format!(
+                            "slideLayout relationship {r_id}"
+                        )));
+                    };
+                    let part_name = rels.resolved(rel)?;
+                    let Some(part) = package.part(&part_name) else {
+                        return Err(PackageError::MissingRequiredPart(part_name));
+                    };
+                    let xml = part.text()?;
+                    layouts.push(SlideLayout::from_xml(xml, conformance)?);
+                }
+            }
+        }
+        Ok(layouts)
     }
 
     /// Resolve the DrawingML theme part of a PresentationML package, using the
@@ -472,5 +727,47 @@ mod tests {
         let doc = PresentationML::new(ConformanceClass::Strict);
         let result = doc.to_package(&base);
         assert!(matches!(result, Err(PackageError::BaseURINotAbsolute)));
+    }
+
+    #[test]
+    fn slide_master_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        doc.push_slide_master(SlideMaster::with_conformance(ConformanceClass::Strict));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/slideMasters/slideMaster1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.slide_masters().len(), 1);
+    }
+
+    #[test]
+    fn slide_layout_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        doc.push_slide_layout(SlideLayout::with_conformance(ConformanceClass::Strict));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/slideLayouts/slideLayout1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.slide_layouts().len(), 1);
+        assert_eq!(doc2.slide_masters().len(), 1);
+    }
+
+    #[test]
+    fn slide_master_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        doc.push_slide_master(SlideMaster::with_conformance(ConformanceClass::Transitional));
+        doc.push_slide_master(SlideMaster::with_conformance(ConformanceClass::Transitional));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/slideMasters/slideMaster1.xml").is_some());
+        assert!(package.part("ppt/slideMasters/slideMaster2.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert_eq!(doc2.slide_masters().len(), 2);
     }
 }
