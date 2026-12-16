@@ -1002,6 +1002,14 @@ impl Presentation {
         self.sld_id_lst.as_ref()
     }
 
+    /// The slide ID list (`p:sldIdLst`), mutably. Creates the list if absent.
+    pub fn sld_id_lst_mut(&mut self) -> &mut PresentationIdList {
+        if self.sld_id_lst.is_none() {
+            self.sld_id_lst = Some(PresentationIdList::new());
+        }
+        self.sld_id_lst.as_mut().expect("sldIdLst must exist after initialization")
+    }
+
     /// Set the slide ID list.
     pub fn set_sld_id_lst(&mut self, v: Option<PresentationIdList>) {
         self.sld_id_lst = v;
@@ -1116,6 +1124,577 @@ impl Presentation {
     pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
         self.ext_lst = v.map(Into::into);
     }
+}
+
+// ===========================================================================
+// Slide parts
+// ===========================================================================
+
+/// The PresentationML slide part (`p:sld`).
+///
+/// Models the `p:sld` root element: the common slide data (`p:cSld`) plus the
+/// optional color-map override, transition, timing, and extension-list
+/// children. The shape tree (`p:cSld/p:spTree`) and the transition are kept as
+/// lossless [`Fragment`]s.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Slide {
+    conformance: ConformanceClass,
+    show_master_sp: Option<bool>,
+    show_master_ph_anim: Option<bool>,
+    show: Option<bool>,
+    c_sld: CommonSlideData,
+    clr_map_ovr: Option<Fragment>,
+    transition: Option<Fragment>,
+    timing: Option<Fragment>,
+    ext_lst: Option<Fragment>,
+}
+
+impl Default for Slide {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl Slide {
+    /// Create a new empty slide with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            show_master_sp: None,
+            show_master_ph_anim: None,
+            show: None,
+            c_sld: CommonSlideData::with_conformance(conformance),
+            clr_map_ovr: None,
+            transition: None,
+            timing: None,
+            ext_lst: None,
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// Whether shapes from the slide master are shown (`@showMasterSp`).
+    pub fn show_master_sp(&self) -> Option<bool> {
+        self.show_master_sp
+    }
+
+    /// Set the show-master-shapes flag.
+    pub fn set_show_master_sp(&mut self, v: Option<bool>) {
+        self.show_master_sp = v;
+    }
+
+    /// Whether master placeholder animations are shown
+    /// (`@showMasterPhAnim`).
+    pub fn show_master_ph_anim(&self) -> Option<bool> {
+        self.show_master_ph_anim
+    }
+
+    /// Set the show-master-placeholder-animation flag.
+    pub fn set_show_master_ph_anim(&mut self, v: Option<bool>) {
+        self.show_master_ph_anim = v;
+    }
+
+    /// Whether the slide is shown (`@show`).
+    pub fn show(&self) -> Option<bool> {
+        self.show
+    }
+
+    /// Set the show flag.
+    pub fn set_show(&mut self, v: Option<bool>) {
+        self.show = v;
+    }
+
+    /// The common slide data (`p:cSld`).
+    pub fn c_sld(&self) -> &CommonSlideData {
+        &self.c_sld
+    }
+
+    /// The common slide data, mutably.
+    pub fn c_sld_mut(&mut self) -> &mut CommonSlideData {
+        &mut self.c_sld
+    }
+
+    /// The color-map override (`p:clrMapOvr`), as a lossless fragment.
+    pub fn clr_map_ovr(&self) -> Option<&Fragment> {
+        self.clr_map_ovr.as_ref()
+    }
+
+    /// Set the color-map override.
+    pub fn set_clr_map_ovr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.clr_map_ovr = v.map(Into::into);
+    }
+
+    /// The slide transition (`p:transition`), as a lossless fragment.
+    pub fn transition(&self) -> Option<&Fragment> {
+        self.transition.as_ref()
+    }
+
+    /// Set the slide transition.
+    pub fn set_transition(&mut self, v: Option<impl Into<Fragment>>) {
+        self.transition = v.map(Into::into);
+    }
+
+    /// The slide timing (`p:timing`), as a lossless fragment.
+    pub fn timing(&self) -> Option<&Fragment> {
+        self.timing.as_ref()
+    }
+
+    /// Set the slide timing.
+    pub fn set_timing(&mut self, v: Option<impl Into<Fragment>>) {
+        self.timing = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    /// Parse a PresentationML slide from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the current model. Children the
+    /// current model does not implement are dropped.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:sld` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLSlide, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "sld" {
+            return Err(unsupported(format!(
+                "expected <sld> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "slide root namespace does not match conformance {conformance:?} (expected {expected_ns})"
+            )));
+        }
+        let show_master_sp = parse_bool(root, "showMasterSp")?;
+        let show_master_ph_anim = parse_bool(root, "showMasterPhAnim")?;
+        let show = parse_bool(root, "show")?;
+        let mut c_sld = None;
+        let mut clr_map_ovr = None;
+        let mut transition = None;
+        let mut timing = None;
+        let mut ext_lst = None;
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "cSld" if c_sld.is_none() => {
+                    c_sld = Some(CommonSlideData::build(&child, conformance)?);
+                }
+                "clrMapOvr" if clr_map_ovr.is_none() => {
+                    clr_map_ovr = Some(Fragment::from_element(&child));
+                }
+                "transition" if transition.is_none() => {
+                    transition = Some(Fragment::from_element(&child));
+                }
+                "timing" if timing.is_none() => {
+                    timing = Some(Fragment::from_element(&child));
+                }
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        let c_sld = c_sld.ok_or_else(|| unsupported("missing <cSld> on p:sld"))?;
+        Ok(Self {
+            conformance,
+            show_master_sp,
+            show_master_ph_anim,
+            show,
+            c_sld,
+            clr_map_ovr,
+            transition,
+            timing,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the slide to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class.
+    /// Children that are not set are omitted.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:sld", Some(ns.into()))
+            .expect("p:sld");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        set_bool_attr(&mut root, "showMasterSp", self.show_master_sp);
+        set_bool_attr(&mut root, "showMasterPhAnim", self.show_master_ph_anim);
+        set_bool_attr(&mut root, "show", self.show);
+        let c_sld_el = self.c_sld.to_element(&doc, self.conformance);
+        root.append_child(c_sld_el).expect("append p:cSld");
+        if let Some(v) = &self.clr_map_ovr {
+            let mut el = doc
+                .create_element("p:clrMapOvr", Some(ns.into()))
+                .expect("p:clrMapOvr");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:clrMapOvr");
+        }
+        if let Some(v) = &self.transition {
+            let mut el = doc
+                .create_element("p:transition", Some(ns.into()))
+                .expect("p:transition");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:transition");
+        }
+        if let Some(v) = &self.timing {
+            let mut el = doc
+                .create_element("p:timing", Some(ns.into()))
+                .expect("p:timing");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:timing");
+        }
+        if let Some(v) = &self.ext_lst {
+            let mut el = doc
+                .create_element("p:extLst", Some(ns.into()))
+                .expect("p:extLst");
+            v.append_into(&mut el);
+            root.append_child(el).expect("append p:extLst");
+        }
+        doc.append_child(root).expect("append p:sld");
+        doc.to_string()
+    }
+}
+
+/// The common slide data (`p:cSld`): the shape tree plus the optional
+/// background, customer-data list, controls, and extension list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommonSlideData {
+    conformance: ConformanceClass,
+    name: Option<ST_Xstring>,
+    bg: Option<Fragment>,
+    sp_tree: Fragment,
+    cust_data_lst: Option<Fragment>,
+    controls: Option<Fragment>,
+    ext_lst: Option<Fragment>,
+}
+
+impl CommonSlideData {
+    /// Create empty common slide data with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            name: None,
+            bg: None,
+            sp_tree: Fragment::new(empty_sp_tree(conformance)),
+            cust_data_lst: None,
+            controls: None,
+            ext_lst: None,
+        }
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let name = attr(el, "name").map(ST_Xstring::from);
+        let mut bg = None;
+        let mut sp_tree = None;
+        let mut cust_data_lst = None;
+        let mut controls = None;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(P_NS)
+                && child.namespace_name().as_deref() != Some(P_NS_TRANSITIONAL)
+            {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "bg" if bg.is_none() => bg = Some(Fragment::from_element(&child)),
+                "spTree" if sp_tree.is_none() => sp_tree = Some(Fragment::from_element(&child)),
+                "custDataLst" if cust_data_lst.is_none() => {
+                    cust_data_lst = Some(Fragment::from_element(&child));
+                }
+                "controls" if controls.is_none() => controls = Some(Fragment::from_element(&child)),
+                "extLst" if ext_lst.is_none() => ext_lst = Some(Fragment::from_element(&child)),
+                _ => {}
+            }
+        }
+        let sp_tree =
+            sp_tree.ok_or_else(|| unsupported("missing <spTree> on p:cSld"))?;
+        Ok(Self {
+            conformance,
+            name,
+            bg,
+            sp_tree,
+            cust_data_lst,
+            controls,
+            ext_lst,
+        })
+    }
+
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        conformance: ConformanceClass,
+    ) -> XmlElement {
+        let ns = Presentation::expected_ns(conformance);
+        let mut el = doc
+            .create_element("p:cSld", Some(ns.into()))
+            .expect("p:cSld");
+        set_literal_attr(&mut el, "name", self.name.as_ref());
+        if let Some(v) = &self.bg {
+            let mut bg_el = doc
+                .create_element("p:bg", Some(ns.into()))
+                .expect("p:bg");
+            v.append_into(&mut bg_el);
+            el.append_child(bg_el).expect("append p:bg");
+        }
+        self.sp_tree.append_into(&mut el);
+        if let Some(v) = &self.cust_data_lst {
+            let mut el2 = doc
+                .create_element("p:custDataLst", Some(ns.into()))
+                .expect("p:custDataLst");
+            v.append_into(&mut el2);
+            el.append_child(el2).expect("append p:custDataLst");
+        }
+        if let Some(v) = &self.controls {
+            let mut el2 = doc
+                .create_element("p:controls", Some(ns.into()))
+                .expect("p:controls");
+            v.append_into(&mut el2);
+            el.append_child(el2).expect("append p:controls");
+        }
+        if let Some(v) = &self.ext_lst {
+            let mut el2 = doc
+                .create_element("p:extLst", Some(ns.into()))
+                .expect("p:extLst");
+            v.append_into(&mut el2);
+            el.append_child(el2).expect("append p:extLst");
+        }
+        el
+    }
+
+    /// The slide name (`@name`).
+    pub fn name(&self) -> Option<&ST_Xstring> {
+        self.name.as_ref()
+    }
+
+    /// Set the slide name.
+    pub fn set_name(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The background (`p:bg`), as a lossless fragment.
+    pub fn bg(&self) -> Option<&Fragment> {
+        self.bg.as_ref()
+    }
+
+    /// Set the background.
+    pub fn set_bg(&mut self, v: Option<impl Into<Fragment>>) {
+        self.bg = v.map(Into::into);
+    }
+
+    /// The shape tree (`p:spTree`), as a lossless fragment.
+    pub fn sp_tree(&self) -> &Fragment {
+        &self.sp_tree
+    }
+
+    /// Replace the shape tree.
+    pub fn set_sp_tree(&mut self, v: impl Into<Fragment>) {
+        self.sp_tree = v.into();
+    }
+
+    /// The customer-data list (`p:custDataLst`), as a lossless fragment.
+    pub fn cust_data_lst(&self) -> Option<&Fragment> {
+        self.cust_data_lst.as_ref()
+    }
+
+    /// Set the customer-data list.
+    pub fn set_cust_data_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.cust_data_lst = v.map(Into::into);
+    }
+
+    /// The controls (`p:controls`), as a lossless fragment.
+    pub fn controls(&self) -> Option<&Fragment> {
+        self.controls.as_ref()
+    }
+
+    /// Set the controls.
+    pub fn set_controls(&mut self, v: Option<impl Into<Fragment>>) {
+        self.controls = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+}
+
+/// An empty shape tree for the given conformance class, used as the default
+/// `p:spTree`.
+fn empty_sp_tree(conformance: ConformanceClass) -> &'static str {
+    match conformance {
+        ConformanceClass::Strict => EMPTY_SP_TREE_STRICT,
+        ConformanceClass::Transitional => EMPTY_SP_TREE_TRANSITIONAL,
+    }
+}
+
+/// An empty strict-conformance shape tree.
+const EMPTY_SP_TREE_STRICT: &str = concat!(
+    "<p:spTree xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+    "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">",
+    "<p:nvGrpSpPr>",
+    "<p:cNvPr id=\"0\" name=\"\"/>",
+    "<p:cNvGrpSpPr/>",
+    "<p:nvPr/>",
+    "</p:nvGrpSpPr>",
+    "<p:grpSpPr/>",
+    "</p:spTree>",
+);
+
+/// An empty transitional-conformance shape tree.
+const EMPTY_SP_TREE_TRANSITIONAL: &str = concat!(
+    "<p:spTree xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
+    "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">",
+    "<p:nvGrpSpPr>",
+    "<p:cNvPr id=\"0\" name=\"\"/>",
+    "<p:cNvGrpSpPr/>",
+    "<p:nvPr/>",
+    "</p:nvGrpSpPr>",
+    "<p:grpSpPr/>",
+    "</p:spTree>",
+);
+
+#[cfg(test)]
+mod slide_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_slide_strict() {
+        let slide = Slide::from_xml(SLIDE_STRICT, ConformanceClass::Strict)
+            .expect("strict slide must parse");
+        assert_eq!(slide.conformance(), ConformanceClass::Strict);
+        assert!(slide.transition().is_none());
+    }
+
+    #[test]
+    fn parse_minimal_slide_transitional() {
+        let slide = Slide::from_xml(SLIDE_TRANSITIONAL, ConformanceClass::Transitional)
+            .expect("transitional slide must parse");
+        assert_eq!(slide.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn missing_csld_is_rejected() {
+        let xml = concat!(
+            "<p:sld xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+            "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\"/>",
+        );
+        assert!(Slide::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn wrong_root_is_rejected() {
+        let xml = "<p:totallyBogus xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\"/>";
+        assert!(Slide::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn round_trip_minimal_slide() {
+        let slide = Slide::with_conformance(ConformanceClass::Strict);
+        let xml = slide.to_xml();
+        let reparsed = Slide::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal slide must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+        assert!(reparsed.show().is_none());
+    }
+
+    #[test]
+    fn round_trip_populated_slide() {
+        let mut slide = Slide::with_conformance(ConformanceClass::Strict);
+        slide.set_show(Some(false));
+        slide.set_show_master_sp(Some(true));
+        slide.c_sld_mut().set_name(Some(ST_Xstring::new("Slide1")));
+        slide.c_sld_mut().set_sp_tree(Fragment::new(EMPTY_SP_TREE_STRICT));
+
+        let xml = slide.to_xml();
+        let reparsed = Slide::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped slide must validate and parse");
+        assert_eq!(reparsed.show(), Some(false));
+        assert_eq!(reparsed.c_sld().name().map(|n| n.format()), Some("Slide1"));
+    }
+
+    #[test]
+    fn round_trip_populated_slide_transitional() {
+        let mut slide = Slide::with_conformance(ConformanceClass::Transitional);
+        slide.set_show(Some(true));
+        let xml = slide.to_xml();
+        let reparsed = Slide::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("round-tripped transitional slide must validate and parse");
+        assert_eq!(reparsed.show(), Some(true));
+    }
+
+    const SLIDE_STRICT: &str = concat!(
+        "<p:sld xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+        "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\" ",
+        "xmlns:r=\"http://purl.oclc.org/ooxml/officeDocument/relationships\">",
+        "<p:cSld>",
+        "<p:spTree>",
+        "<p:nvGrpSpPr>",
+        "<p:cNvPr id=\"1\" name=\"\"/>",
+        "<p:cNvGrpSpPr/>",
+        "<p:nvPr/>",
+        "</p:nvGrpSpPr>",
+        "<p:grpSpPr/>",
+        "</p:spTree>",
+        "</p:cSld>",
+        "</p:sld>",
+    );
+
+    const SLIDE_TRANSITIONAL: &str = concat!(
+        "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
+        "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" ",
+        "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">",
+        "<p:cSld>",
+        "<p:spTree>",
+        "<p:nvGrpSpPr>",
+        "<p:cNvPr id=\"1\" name=\"\"/>",
+        "<p:cNvGrpSpPr/>",
+        "<p:nvPr/>",
+        "</p:nvGrpSpPr>",
+        "<p:grpSpPr/>",
+        "</p:spTree>",
+        "</p:cSld>",
+        "</p:sld>",
+    );
 }
 
 #[cfg(test)]
