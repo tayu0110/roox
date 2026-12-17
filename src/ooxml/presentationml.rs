@@ -3035,6 +3035,168 @@ impl ViewProps {
     }
 }
 
+/// The PresentationML presentation properties part (`p:presentationPr`, the
+/// `docProps/presProps{n}.xml` part family; ISO/IEC 29500-1 19.3.1.12,
+/// `p_CT_PresentationProperties`).
+///
+/// The content model mirrors `p_CT_PresentationProperties`: the optional child
+/// elements for print properties, show properties, color MRU, and extension list.
+#[derive(Debug, Clone)]
+pub struct PresProps {
+    conformance: ConformanceClass,
+    prn_pr: Option<Fragment>,
+    show_pr: Option<Fragment>,
+    clr_mru: Option<Fragment>,
+    ext_lst: Option<Fragment>,
+}
+
+impl Default for PresProps {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl PresProps {
+    /// Create a new empty presentation properties with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            prn_pr: None,
+            show_pr: None,
+            clr_mru: None,
+            ext_lst: None,
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// The print properties (`p:prnPr`), as a lossless fragment.
+    pub fn prn_pr(&self) -> Option<&Fragment> {
+        self.prn_pr.as_ref()
+    }
+
+    /// Set the print properties.
+    pub fn set_prn_pr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.prn_pr = v.map(Into::into);
+    }
+
+    /// The show properties (`p:showPr`), as a lossless fragment.
+    pub fn show_pr(&self) -> Option<&Fragment> {
+        self.show_pr.as_ref()
+    }
+
+    /// Set the show properties.
+    pub fn set_show_pr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.show_pr = v.map(Into::into);
+    }
+
+    /// The color MRU (`p:clrMru`), as a lossless fragment.
+    pub fn clr_mru(&self) -> Option<&Fragment> {
+        self.clr_mru.as_ref()
+    }
+
+    /// Set the color MRU.
+    pub fn set_clr_mru(&mut self, v: Option<impl Into<Fragment>>) {
+        self.clr_mru = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    /// Parse a PresentationML presentation properties from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:presentationPr` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLPresentationProperties, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "presentationPr" {
+            return Err(unsupported(format!(
+                "expected <presentationPr> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "presentation properties root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut prn_pr = None;
+        let mut show_pr = None;
+        let mut clr_mru = None;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "prnPr" if prn_pr.is_none() => {
+                    prn_pr = Some(Fragment::from_element(&child));
+                }
+                "showPr" if show_pr.is_none() => {
+                    show_pr = Some(Fragment::from_element(&child));
+                }
+                "clrMru" if clr_mru.is_none() => {
+                    clr_mru = Some(Fragment::from_element(&child));
+                }
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        Ok(Self {
+            conformance,
+            prn_pr,
+            show_pr,
+            clr_mru,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the presentation properties to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:presentationPr", Some(ns.into()))
+            .expect("p:presentationPr");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        append_fragment(&mut root, &doc, ns, "p:prnPr", self.prn_pr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:showPr", self.show_pr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:clrMru", self.clr_mru.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:extLst", self.ext_lst.as_ref());
+        doc.append_child(root).expect("append p:presentationPr");
+        doc.to_string()
+    }
+}
+
 /// An empty color map for the given conformance class, used as the default
 /// `p:clrMap` on a slide master.
 fn empty_clr_map(conformance: ConformanceClass) -> &'static str {
@@ -3872,4 +4034,47 @@ mod view_props_tests {
         "<p:viewPr xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
         "lastView=\"sldView\" showComments=\"1\"/>",
     );
+}
+
+#[cfg(test)]
+mod pres_props_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_pres_props_strict() {
+        let xml = "<p:presentationPr xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\"/>";
+        let pres_props = PresProps::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict presentation properties must parse");
+        assert_eq!(pres_props.conformance(), ConformanceClass::Strict);
+        assert!(pres_props.prn_pr().is_none());
+        assert!(pres_props.show_pr().is_none());
+        assert!(pres_props.clr_mru().is_none());
+        assert!(pres_props.ext_lst().is_none());
+    }
+
+    #[test]
+    fn parse_minimal_pres_props_transitional() {
+        let xml = "<p:presentationPr xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"/>";
+        let pres_props = PresProps::from_xml(xml, ConformanceClass::Transitional)
+            .expect("transitional presentation properties must parse");
+        assert_eq!(pres_props.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn round_trip_minimal_pres_props() {
+        let pres_props = PresProps::with_conformance(ConformanceClass::Strict);
+        let xml = pres_props.to_xml();
+        let reparsed = PresProps::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal presentation properties must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+    }
+
+    #[test]
+    fn round_trip_minimal_pres_props_transitional() {
+        let pres_props = PresProps::with_conformance(ConformanceClass::Transitional);
+        let xml = pres_props.to_xml();
+        let reparsed = PresProps::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("minimal transitional presentation properties must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+    }
 }
