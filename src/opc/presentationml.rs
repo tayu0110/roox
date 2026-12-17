@@ -31,7 +31,9 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::presentationml::{Presentation, Slide, SlideLayout, SlideMaster};
+use crate::ooxml::presentationml::{
+    NotesMaster, NotesSlide, Presentation, Slide, SlideLayout, SlideMaster,
+};
 use crate::ooxml::theme::Theme;
 use crate::opc::{
     content_types::ContentTypes,
@@ -95,6 +97,32 @@ pub const SLIDE_MASTER_RELATIONSHIP_TYPE: &str =
 pub const SLIDE_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster";
 
+/// The media type of a PresentationML notes master part.
+pub const NOTES_MASTER_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml";
+
+/// The media type of a PresentationML notes slide part.
+pub const NOTES_SLIDE_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml";
+
+/// The notes master relationship type that names a notes master part (strict).
+pub const NOTES_MASTER_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/notesMaster";
+
+/// The notes master relationship type that names a notes master part
+/// (transitional).
+pub const NOTES_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster";
+
+/// The notes slide relationship type that names a notes slide part (strict).
+pub const NOTES_SLIDE_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/notesSlide";
+
+/// The notes slide relationship type that names a notes slide part
+/// (transitional).
+pub const NOTES_SLIDE_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
+
 /// The part name of the DrawingML theme of a PresentationML package.
 pub const THEME_PART_NAME: &str = "ppt/theme/theme1.xml";
 
@@ -123,6 +151,8 @@ pub struct PresentationML {
     slides: Vec<Slide>,
     slide_masters: Vec<SlideMaster>,
     slide_layouts: Vec<SlideLayout>,
+    notes_masters: Vec<NotesMaster>,
+    notes_slides: Vec<NotesSlide>,
     theme: Theme,
 }
 
@@ -135,6 +165,8 @@ impl PresentationML {
             slides: Vec::new(),
             slide_masters: Vec::new(),
             slide_layouts: Vec::new(),
+            notes_masters: Vec::new(),
+            notes_slides: Vec::new(),
             theme: Theme::with_conformance(conformance),
         }
     }
@@ -274,6 +306,81 @@ impl PresentationML {
         index
     }
 
+    /// The notes master models, one per entry of the presentation's notes
+    /// master ID list.
+    pub fn notes_masters(&self) -> &[NotesMaster] {
+        &self.notes_masters
+    }
+
+    /// The notes master at `index`, if present.
+    pub fn notes_master(&self, index: usize) -> Option<&NotesMaster> {
+        self.notes_masters.get(index)
+    }
+
+    /// The notes master at `index`, mutably.
+    pub fn notes_master_mut(&mut self, index: usize) -> Option<&mut NotesMaster> {
+        self.notes_masters.get_mut(index)
+    }
+
+    /// Append a notes master to the presentation and record its
+    /// `p:notesMasterIdLst` entry. Returns the index of the new notes master.
+    ///
+    /// The schema permits at most one `p:notesMasterId` entry, so the ID-list
+    /// entry is only recorded for the first notes master; subsequent notes
+    /// masters are still written as parts and resolved back.
+    pub fn push_notes_master(&mut self, master: NotesMaster) -> usize {
+        let index = self.notes_masters.len();
+        self.notes_masters.push(master);
+        if index == 0 {
+            use crate::ooxml::presentationml::{PresentationIdEntry, PresentationIdList};
+            use crate::ooxml::shared_types::ST_RelationshipId;
+            let next_rid = self.presentation_rels_next_rid();
+            let r_id = ST_RelationshipId::new(format!("rId{next_rid}"));
+            let entry = PresentationIdEntry::new_notes_master_id(None, r_id);
+            if self.presentation.notes_master_id_lst().is_none() {
+                self.presentation
+                    .set_notes_master_id_lst(Some(PresentationIdList::new()));
+            }
+            self.presentation.notes_master_id_lst_mut().push(entry);
+        }
+        index
+    }
+
+    /// The notes slide models, resolved from the package's
+    /// `ppt/notesSlides/notesSlide{n}.xml` parts when reading, or the notes
+    /// slides appended with [`PresentationML::push_notes_slide`] when writing.
+    pub fn notes_slides(&self) -> &[NotesSlide] {
+        &self.notes_slides
+    }
+
+    /// The notes slide at `index`, if present.
+    pub fn notes_slide(&self, index: usize) -> Option<&NotesSlide> {
+        self.notes_slides.get(index)
+    }
+
+    /// The notes slide at `index`, mutably.
+    pub fn notes_slide_mut(&mut self, index: usize) -> Option<&mut NotesSlide> {
+        self.notes_slides.get_mut(index)
+    }
+
+    /// Append a notes slide to the presentation. Returns the index of the new
+    /// notes slide.
+    pub fn push_notes_slide(&mut self, slide: NotesSlide) -> usize {
+        let index = self.notes_slides.len();
+        self.notes_slides.push(slide);
+        index
+    }
+
+    /// The next free relationship Id counter for the presentation part's
+    /// relationships part.
+    ///
+    /// The presentation part's relationships are numbered starting at `rId2`,
+    /// after the package's root relationships; this returns the Id that the
+    /// next-added relationship would use, given the parts currently held.
+    fn presentation_rels_next_rid(&self) -> usize {
+        2 + self.slides.len() + self.slide_masters.len()
+    }
+
     /// The DrawingML theme part.
     pub fn theme(&self) -> &Theme {
         &self.theme
@@ -331,6 +438,18 @@ impl PresentationML {
                 content_types.set_override(&part_name, SLIDE_LAYOUT_MEDIA_TYPE);
             }
         }
+        if !self.notes_masters.is_empty() {
+            for i in 0..self.notes_masters.len() {
+                let part_name = format!("ppt/notesMasters/notesMaster{}.xml", i + 1);
+                content_types.set_override(&part_name, NOTES_MASTER_MEDIA_TYPE);
+            }
+        }
+        if !self.notes_slides.is_empty() {
+            for i in 0..self.notes_slides.len() {
+                let part_name = format!("ppt/notesSlides/notesSlide{}.xml", i + 1);
+                content_types.set_override(&part_name, NOTES_SLIDE_MEDIA_TYPE);
+            }
+        }
         if !self.theme.is_empty() {
             content_types.set_override(THEME_PART_NAME, THEME_MEDIA_TYPE);
         }
@@ -351,6 +470,14 @@ impl PresentationML {
         let slide_layout_relationship_type = match self.conformance {
             ConformanceClass::Strict => SLIDE_LAYOUT_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => SLIDE_LAYOUT_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let notes_master_relationship_type = match self.conformance {
+            ConformanceClass::Strict => NOTES_MASTER_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => NOTES_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let notes_slide_relationship_type = match self.conformance {
+            ConformanceClass::Strict => NOTES_SLIDE_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => NOTES_SLIDE_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -388,11 +515,40 @@ impl PresentationML {
             ConformanceClass::Transitional => THEME_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         if !self.theme.is_empty() {
-            let theme_rid = format!("rId{}", self.slides.len() + self.slide_masters.len() + 2);
+            let theme_rid = format!("rId{}", self.presentation_rels_next_rid());
             presentation_rels.insert(Relationship::new(
                 theme_rid,
                 theme_relationship_type,
                 "theme/theme1.xml",
+                RelationshipMode::Internal,
+            )?);
+        }
+        let notes_master_id_lst = self.presentation.notes_master_id_lst();
+        for (index, _master) in self.notes_masters.iter().enumerate() {
+            let fallback = format!("rId{}", self.presentation_rels_next_rid() + index);
+            let r_id = notes_master_id_lst
+                .and_then(|lst| lst.entries().get(index))
+                .map(|entry| entry.r_id().format())
+                .unwrap_or(&fallback);
+            let part_name = format!("notesMasters/notesMaster{}.xml", index + 1);
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                notes_master_relationship_type,
+                &part_name,
+                RelationshipMode::Internal,
+            )?);
+        }
+        let mut next_rid = self.presentation_rels_next_rid() + self.notes_masters.len();
+        if !self.theme.is_empty() {
+            next_rid += 1;
+        }
+        for (index, _slide) in self.notes_slides.iter().enumerate() {
+            let r_id = format!("rId{}", next_rid + index);
+            let part_name = format!("notesSlides/notesSlide{}.xml", index + 1);
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                notes_slide_relationship_type,
+                &part_name,
                 RelationshipMode::Internal,
             )?);
         }
@@ -448,6 +604,26 @@ impl PresentationML {
             package.insert_part(layout_part);
         }
 
+        for (index, master) in self.notes_masters.iter().enumerate() {
+            let part_name = format!("ppt/notesMasters/notesMaster{}.xml", index + 1);
+            let master_part = Part::new(
+                &part_name,
+                Some(NOTES_MASTER_MEDIA_TYPE),
+                master.to_xml(),
+            );
+            package.insert_part(master_part);
+        }
+
+        for (index, slide) in self.notes_slides.iter().enumerate() {
+            let part_name = format!("ppt/notesSlides/notesSlide{}.xml", index + 1);
+            let slide_part = Part::new(
+                &part_name,
+                Some(NOTES_SLIDE_MEDIA_TYPE),
+                slide.to_xml(),
+            );
+            package.insert_part(slide_part);
+        }
+
         if !self.theme.is_empty() {
             let theme_part = Part::new(
                 THEME_PART_NAME,
@@ -485,6 +661,8 @@ impl PresentationML {
         let slides = Self::resolve_slides(package, &presentation, conformance)?;
         let slide_masters = Self::resolve_slide_masters(package, &presentation, conformance)?;
         let slide_layouts = Self::resolve_slide_layouts(package, &slide_masters, conformance)?;
+        let notes_masters = Self::resolve_notes_masters(package, &presentation, conformance)?;
+        let notes_slides = Self::resolve_notes_slides(package, conformance)?;
         let theme = Self::resolve_theme(package, conformance)?;
         Ok(Self {
             presentation,
@@ -492,6 +670,8 @@ impl PresentationML {
             slides,
             slide_masters,
             slide_layouts,
+            notes_masters,
+            notes_slides,
             theme,
         })
     }
@@ -615,6 +795,72 @@ impl PresentationML {
             }
         }
         Ok(layouts)
+    }
+
+    /// Resolve notes master models for each entry of the presentation's notes
+    /// master ID list, through the presentation part's `notesMaster`
+    /// relationships (matched by each entry's `r:id`).
+    fn resolve_notes_masters(
+        package: &crate::opc::Package,
+        presentation: &Presentation,
+        conformance: ConformanceClass,
+    ) -> Result<Vec<NotesMaster>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(Vec::new());
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(Vec::new());
+        };
+        let is_notes_master = |r: &&Relationship| {
+            r.r#type() == NOTES_MASTER_RELATIONSHIP_TYPE
+                || r.r#type() == NOTES_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let mut masters = Vec::new();
+        if let Some(notes_master_id_lst) = presentation.notes_master_id_lst() {
+            for entry in notes_master_id_lst.entries() {
+                let r_id: &str = entry.r_id().format();
+                let Some(rel) = rels.iter().find(|r| r.id() == r_id && is_notes_master(r)) else {
+                    return Err(PackageError::MissingRequiredPart(format!(
+                        "notesMaster relationship {r_id}"
+                    )));
+                };
+                let part_name = rels.resolved(rel)?;
+                let Some(part) = package.part(&part_name) else {
+                    return Err(PackageError::MissingRequiredPart(part_name));
+                };
+                let xml = part.text()?;
+                masters.push(NotesMaster::from_xml(xml, conformance)?);
+            }
+        }
+        Ok(masters)
+    }
+
+    /// Resolve the notes slide models of a PresentationML package by scanning
+    /// the package's parts for `ppt/notesSlides/notesSlide{n}.xml`.
+    ///
+    /// Notes slides are referenced from the slide parts through `notesSlide`
+    /// relationships, not from any ID list on the presentation part; scanning
+    /// the parts resolves them without requiring every notes slide to be
+    /// reachable from the presentation part's relationships.
+    fn resolve_notes_slides(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Vec<NotesSlide>, PackageError> {
+        let mut indexed: Vec<(u64, NotesSlide)> = Vec::new();
+        for part in package.parts() {
+            let Some(number) = part
+                .part_name()
+                .strip_prefix("ppt/notesSlides/notesSlide")
+                .and_then(|s| s.strip_suffix(".xml"))
+                .and_then(|s| s.parse::<u64>().ok())
+            else {
+                continue;
+            };
+            let xml = part.text()?;
+            indexed.push((number, NotesSlide::from_xml(xml, conformance)?));
+        }
+        indexed.sort_by_key(|(number, _)| *number);
+        Ok(indexed.into_iter().map(|(_, slide)| slide).collect())
     }
 
     /// Resolve the DrawingML theme part of a PresentationML package, using the
@@ -769,5 +1015,46 @@ mod tests {
 
         let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
         assert_eq!(doc2.slide_masters().len(), 2);
+    }
+
+    #[test]
+    fn notes_master_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        doc.push_notes_master(NotesMaster::with_conformance(ConformanceClass::Strict));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/notesMasters/notesMaster1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.notes_masters().len(), 1);
+    }
+
+    #[test]
+    fn notes_slide_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        doc.push_notes_slide(NotesSlide::with_conformance(ConformanceClass::Strict));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/notesSlides/notesSlide1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.notes_slides().len(), 1);
+    }
+
+    #[test]
+    fn notes_master_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        // The schema permits at most one `p:notesMasterId` entry, so the
+        // transitional round trip covers a single notes master.
+        doc.push_notes_master(NotesMaster::with_conformance(ConformanceClass::Transitional));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/notesMasters/notesMaster1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert_eq!(doc2.notes_masters().len(), 1);
     }
 }
