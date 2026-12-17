@@ -227,6 +227,17 @@ impl PresentationIdEntry {
         }
     }
 
+    /// Create a notes-master ID entry (`p:notesMasterId`) from an optional ID
+    /// and a relationship id. The notes-master ID-list entry schema has no
+    /// `id` attribute, so the ID is always dropped.
+    pub fn new_notes_master_id(_id: Option<u64>, r_id: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            local_name: "notesMasterId",
+            id: None,
+            r_id: r_id.into(),
+        }
+    }
+
     /// The entry's ID (`id`), if present.
     pub fn id(&self) -> Option<u64> {
         self.id
@@ -1010,6 +1021,15 @@ impl Presentation {
     /// The notes-master ID list (`p:notesMasterIdLst`).
     pub fn notes_master_id_lst(&self) -> Option<&PresentationIdList> {
         self.notes_master_id_lst.as_ref()
+    }
+
+    /// The notes-master ID list (`p:notesMasterIdLst`), mutably. Creates the
+    /// list if absent.
+    pub fn notes_master_id_lst_mut(&mut self) -> &mut PresentationIdList {
+        if self.notes_master_id_lst.is_none() {
+            self.notes_master_id_lst = Some(PresentationIdList::new());
+        }
+        self.notes_master_id_lst.as_mut().expect("notesMasterIdLst must exist after initialization")
     }
 
     /// Set the notes-master ID list.
@@ -2192,18 +2212,374 @@ impl SlideMaster {
     }
 }
 
-/// Append an optional child element, moving the fragment's children into it.
+/// Append an optional child element, moving the fragment's root element into the parent.
 fn append_fragment(
     parent: &mut XmlElement,
-    doc: &anyxml::tree::Document,
-    ns: &str,
-    qname: &str,
+    _doc: &anyxml::tree::Document,
+    _ns: &str,
+    _qname: &str,
     fragment: Option<&Fragment>,
 ) {
     if let Some(fragment) = fragment {
-        let mut el = doc.create_element(qname, Some(ns.into())).expect(qname);
-        fragment.append_into(&mut el);
-        parent.append_child(el).expect("append fragment");
+        fragment.append_into(parent);
+    }
+}
+
+/// The PresentationML notes slide part (`p:notes`, the `notes/note{n}.xml`
+/// part family; ISO/IEC 29500-1 19.3.1.6, `p_CT_NotesSlide`).
+///
+/// The content model mirrors `p_CT_NotesSlide`: the shared child-slide group
+/// attributes (`@showMasterSp`, `@showMasterPhAnim`), the required `p:cSld`,
+/// the optional `p:clrMapOvr`, and the optional `p:extLst`.
+#[derive(Debug, Clone)]
+pub struct NotesSlide {
+    conformance: ConformanceClass,
+    show_master_sp: Option<bool>,
+    show_master_ph_anim: Option<bool>,
+    c_sld: CommonSlideData,
+    clr_map_ovr: Option<Fragment>,
+    ext_lst: Option<Fragment>,
+}
+
+impl Default for NotesSlide {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl NotesSlide {
+    /// Create a new empty notes slide with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            show_master_sp: None,
+            show_master_ph_anim: None,
+            c_sld: CommonSlideData::with_conformance(conformance),
+            clr_map_ovr: None,
+            ext_lst: None,
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// Whether shapes from the slide master are shown (`@showMasterSp`).
+    pub fn show_master_sp(&self) -> Option<bool> {
+        self.show_master_sp
+    }
+
+    /// Set the show-master-shapes flag.
+    pub fn set_show_master_sp(&mut self, v: Option<bool>) {
+        self.show_master_sp = v;
+    }
+
+    /// Whether master placeholder animations are shown
+    /// (`@showMasterPhAnim`).
+    pub fn show_master_ph_anim(&self) -> Option<bool> {
+        self.show_master_ph_anim
+    }
+
+    /// Set the show-master-placeholder-animation flag.
+    pub fn set_show_master_ph_anim(&mut self, v: Option<bool>) {
+        self.show_master_ph_anim = v;
+    }
+
+    /// The common slide data (`p:cSld`).
+    pub fn c_sld(&self) -> &CommonSlideData {
+        &self.c_sld
+    }
+
+    /// The common slide data, mutably.
+    pub fn c_sld_mut(&mut self) -> &mut CommonSlideData {
+        &mut self.c_sld
+    }
+
+    /// The color-map override (`p:clrMapOvr`), as a lossless fragment.
+    pub fn clr_map_ovr(&self) -> Option<&Fragment> {
+        self.clr_map_ovr.as_ref()
+    }
+
+    /// Set the color-map override.
+    pub fn set_clr_map_ovr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.clr_map_ovr = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    /// Parse a PresentationML notes slide from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:notes` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLNotesSlide, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "notes" {
+            return Err(unsupported(format!(
+                "expected <notes> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "notes slide root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let show_master_sp = parse_bool(el, "showMasterSp")?;
+        let show_master_ph_anim = parse_bool(el, "showMasterPhAnim")?;
+        let mut c_sld = None;
+        let mut clr_map_ovr = None;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "cSld" if c_sld.is_none() => {
+                    c_sld = Some(CommonSlideData::build(&child, conformance)?);
+                }
+                "clrMapOvr" if clr_map_ovr.is_none() => {
+                    clr_map_ovr = Some(Fragment::from_element(&child));
+                }
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        let c_sld = c_sld.ok_or_else(|| unsupported("missing <cSld> on p:notes"))?;
+        Ok(Self {
+            conformance,
+            show_master_sp,
+            show_master_ph_anim,
+            c_sld,
+            clr_map_ovr,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the notes slide to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:notes", Some(ns.into()))
+            .expect("p:notes");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        set_bool_attr(&mut root, "showMasterSp", self.show_master_sp);
+        set_bool_attr(&mut root, "showMasterPhAnim", self.show_master_ph_anim);
+        let c_sld_el = self.c_sld.to_element(&doc, self.conformance);
+        root.append_child(c_sld_el).expect("append p:cSld");
+        append_fragment(&mut root, &doc, ns, "p:clrMapOvr", self.clr_map_ovr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:extLst", self.ext_lst.as_ref());
+        doc.append_child(root).expect("append p:notes");
+        doc.to_string()
+    }
+}
+
+/// The PresentationML notes master part (`p:notesMaster`; ISO/IEC 29500-1
+/// 19.3.1.7, `p_CT_NotesMaster`).
+///
+/// The content model mirrors `p_CT_NotesMaster`: the required `p:cSld`, the
+/// required `p:clrMap`, the optional `p:hf`, the optional `p:notesStyle`
+/// (modeled losslessly as a fragment), and the optional `p:extLst`.
+#[derive(Debug, Clone)]
+pub struct NotesMaster {
+    conformance: ConformanceClass,
+    c_sld: CommonSlideData,
+    clr_map: Fragment,
+    hf: Option<Fragment>,
+    notes_style: Option<Fragment>,
+    ext_lst: Option<Fragment>,
+}
+
+impl Default for NotesMaster {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl NotesMaster {
+    /// Create a new empty notes master with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            c_sld: CommonSlideData::with_conformance(conformance),
+            clr_map: Fragment::new(empty_clr_map(conformance)),
+            hf: None,
+            notes_style: None,
+            ext_lst: None,
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// The common slide data (`p:cSld`).
+    pub fn c_sld(&self) -> &CommonSlideData {
+        &self.c_sld
+    }
+
+    /// The common slide data, mutably.
+    pub fn c_sld_mut(&mut self) -> &mut CommonSlideData {
+        &mut self.c_sld
+    }
+
+    /// The color map (`p:clrMap`), as a lossless fragment.
+    pub fn clr_map(&self) -> &Fragment {
+        &self.clr_map
+    }
+
+    /// Replace the color map.
+    pub fn set_clr_map(&mut self, v: impl Into<Fragment>) {
+        self.clr_map = v.into();
+    }
+
+    /// The header/footer (`p:hf`), as a lossless fragment.
+    pub fn hf(&self) -> Option<&Fragment> {
+        self.hf.as_ref()
+    }
+
+    /// Set the header/footer.
+    pub fn set_hf(&mut self, v: Option<impl Into<Fragment>>) {
+        self.hf = v.map(Into::into);
+    }
+
+    /// The notes text style (`p:notesStyle`), as a lossless fragment.
+    pub fn notes_style(&self) -> Option<&Fragment> {
+        self.notes_style.as_ref()
+    }
+
+    /// Set the notes text style.
+    pub fn set_notes_style(&mut self, v: Option<impl Into<Fragment>>) {
+        self.notes_style = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    /// Parse a PresentationML notes master from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:notesMaster` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLNotesMaster, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "notesMaster" {
+            return Err(unsupported(format!(
+                "expected <notesMaster> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "notes master root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut c_sld = None;
+        let mut clr_map = None;
+        let mut hf = None;
+        let mut notes_style = None;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "cSld" if c_sld.is_none() => {
+                    c_sld = Some(CommonSlideData::build(&child, conformance)?);
+                }
+                "clrMap" if clr_map.is_none() => {
+                    clr_map = Some(Fragment::from_element(&child));
+                }
+                "hf" if hf.is_none() => hf = Some(Fragment::from_element(&child)),
+                "notesStyle" if notes_style.is_none() => {
+                    notes_style = Some(Fragment::from_element(&child));
+                }
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        let c_sld = c_sld.ok_or_else(|| unsupported("missing <cSld> on p:notesMaster"))?;
+        let clr_map = clr_map.ok_or_else(|| unsupported("missing <clrMap> on p:notesMaster"))?;
+        Ok(Self {
+            conformance,
+            c_sld,
+            clr_map,
+            hf,
+            notes_style,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the notes master to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:notesMaster", Some(ns.into()))
+            .expect("p:notesMaster");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        let c_sld_el = self.c_sld.to_element(&doc, self.conformance);
+        root.append_child(c_sld_el).expect("append p:cSld");
+        self.clr_map.append_into(&mut root);
+        append_fragment(&mut root, &doc, ns, "p:hf", self.hf.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:notesStyle", self.notes_style.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:extLst", self.ext_lst.as_ref());
+        doc.append_child(root).expect("append p:notesMaster");
+        doc.to_string()
     }
 }
 
@@ -2652,4 +3028,215 @@ mod tests {
         assert_eq!(reparsed.notes_sz().cx().to_string(), "6858000");
         assert_eq!(reparsed.kinsoku().unwrap().inval_st_chars().format(), "(![{");
     }
+}
+
+#[cfg(test)]
+mod notes_master_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_notes_master_strict() {
+        let master = NotesMaster::from_xml(NOTES_MASTER_STRICT, ConformanceClass::Strict)
+            .expect("strict notes master must parse");
+        assert_eq!(master.conformance(), ConformanceClass::Strict);
+        assert!(master.hf().is_none());
+        assert!(master.notes_style().is_none());
+    }
+
+    #[test]
+    fn parse_minimal_notes_master_transitional() {
+        let master =
+            NotesMaster::from_xml(NOTES_MASTER_TRANSITIONAL, ConformanceClass::Transitional)
+                .expect("transitional notes master must parse");
+        assert_eq!(master.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn missing_clr_map_is_rejected() {
+        let xml = concat!(
+            "<p:notesMaster xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+            "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">",
+            "<p:cSld>",
+            "<p:spTree>",
+            "<p:nvGrpSpPr>",
+            "<p:cNvPr id=\"1\" name=\"\"/>",
+            "<p:cNvGrpSpPr/>",
+            "<p:nvPr/>",
+            "</p:nvGrpSpPr>",
+            "<p:grpSpPr/>",
+            "</p:spTree>",
+            "</p:cSld>",
+            "</p:notesMaster>",
+        );
+        assert!(NotesMaster::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn round_trip_minimal_notes_master() {
+        let master = NotesMaster::with_conformance(ConformanceClass::Strict);
+        let xml = master.to_xml();
+        let reparsed = NotesMaster::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal notes master must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+    }
+
+    #[test]
+    fn round_trip_minimal_notes_master_transitional() {
+        let master = NotesMaster::with_conformance(ConformanceClass::Transitional);
+        let xml = master.to_xml();
+        let reparsed = NotesMaster::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("minimal transitional notes master must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn round_trip_populated_notes_master() {
+        let mut master = NotesMaster::with_conformance(ConformanceClass::Strict);
+        master.c_sld_mut().set_name(Some(ST_Xstring::new("NotesMaster")));
+        master.set_notes_style(Some(Fragment::new(EMPTY_NOTES_STYLE_STRICT)));
+
+        let xml = master.to_xml();
+        let reparsed = NotesMaster::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped notes master must validate and parse");
+        assert!(reparsed.c_sld().name().is_some());
+        assert!(reparsed.notes_style().is_some());
+    }
+
+    const NOTES_MASTER_STRICT: &str = concat!(
+        "<p:notesMaster xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+        "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">",
+        "<p:cSld>",
+        "<p:spTree>",
+        "<p:nvGrpSpPr>",
+        "<p:cNvPr id=\"1\" name=\"\"/>",
+        "<p:cNvGrpSpPr/>",
+        "<p:nvPr/>",
+        "</p:nvGrpSpPr>",
+        "<p:grpSpPr/>",
+        "</p:spTree>",
+        "</p:cSld>",
+        "<p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" ",
+        "accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" ",
+        "accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" ",
+        "hlink=\"hlink\" folHlink=\"folHlink\"/>",
+        "</p:notesMaster>",
+    );
+
+    const NOTES_MASTER_TRANSITIONAL: &str = concat!(
+        "<p:notesMaster xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
+        "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">",
+        "<p:cSld>",
+        "<p:spTree>",
+        "<p:nvGrpSpPr>",
+        "<p:cNvPr id=\"1\" name=\"\"/>",
+        "<p:cNvGrpSpPr/>",
+        "<p:nvPr/>",
+        "</p:nvGrpSpPr>",
+        "<p:grpSpPr/>",
+        "</p:spTree>",
+        "</p:cSld>",
+        "<p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" ",
+        "accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" ",
+        "accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" ",
+        "hlink=\"hlink\" folHlink=\"folHlink\"/>",
+        "</p:notesMaster>",
+    );
+
+    const EMPTY_NOTES_STYLE_STRICT: &str = concat!(
+        "<p:notesStyle xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+        "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\"/>",
+    );
+}
+
+#[cfg(test)]
+mod notes_slide_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_notes_slide_strict() {
+        let notes = NotesSlide::from_xml(NOTES_SLIDE_STRICT, ConformanceClass::Strict)
+            .expect("strict notes slide must parse");
+        assert_eq!(notes.conformance(), ConformanceClass::Strict);
+        assert!(notes.clr_map_ovr().is_none());
+    }
+
+    #[test]
+    fn parse_minimal_notes_slide_transitional() {
+        let notes = NotesSlide::from_xml(NOTES_SLIDE_TRANSITIONAL, ConformanceClass::Transitional)
+            .expect("transitional notes slide must parse");
+        assert_eq!(notes.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn missing_csld_is_rejected() {
+        let xml = concat!(
+            "<p:notes xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+            "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\"/>",
+        );
+        assert!(NotesSlide::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn round_trip_minimal_notes_slide() {
+        let notes = NotesSlide::with_conformance(ConformanceClass::Strict);
+        let xml = notes.to_xml();
+        let reparsed = NotesSlide::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal notes slide must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+    }
+
+    #[test]
+    fn round_trip_populated_notes_slide() {
+        let mut notes = NotesSlide::with_conformance(ConformanceClass::Strict);
+        notes.set_show_master_sp(Some(false));
+        notes.c_sld_mut().set_name(Some(ST_Xstring::new("Notes1")));
+
+        let xml = notes.to_xml();
+        let reparsed = NotesSlide::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped notes slide must validate and parse");
+        assert_eq!(reparsed.show_master_sp(), Some(false));
+        assert_eq!(reparsed.c_sld().name().map(|n| n.format()), Some("Notes1"));
+    }
+
+    #[test]
+    fn round_trip_populated_notes_slide_transitional() {
+        let mut notes = NotesSlide::with_conformance(ConformanceClass::Transitional);
+        notes.set_show_master_ph_anim(Some(true));
+        let xml = notes.to_xml();
+        let reparsed = NotesSlide::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("round-tripped transitional notes slide must validate and parse");
+        assert_eq!(reparsed.show_master_ph_anim(), Some(true));
+    }
+
+    const NOTES_SLIDE_STRICT: &str = concat!(
+        "<p:notes xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+        "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">",
+        "<p:cSld>",
+        "<p:spTree>",
+        "<p:nvGrpSpPr>",
+        "<p:cNvPr id=\"1\" name=\"\"/>",
+        "<p:cNvGrpSpPr/>",
+        "<p:nvPr/>",
+        "</p:nvGrpSpPr>",
+        "<p:grpSpPr/>",
+        "</p:spTree>",
+        "</p:cSld>",
+        "</p:notes>",
+    );
+
+    const NOTES_SLIDE_TRANSITIONAL: &str = concat!(
+        "<p:notes xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
+        "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">",
+        "<p:cSld>",
+        "<p:spTree>",
+        "<p:nvGrpSpPr>",
+        "<p:cNvPr id=\"1\" name=\"\"/>",
+        "<p:cNvGrpSpPr/>",
+        "<p:nvPr/>",
+        "</p:nvGrpSpPr>",
+        "<p:grpSpPr/>",
+        "</p:spTree>",
+        "</p:cSld>",
+        "</p:notes>",
+    );
 }
