@@ -3546,6 +3546,137 @@ impl CommentAuthor {
     }
 }
 
+/// The PresentationML user-defined tags part (`p:tagLst`, the
+/// `customXml/item{n}.xml` part family; ISO/IEC 29500-1 19.3.1.14,
+/// `p_CT_TagList`).
+///
+/// The content model mirrors `p_CT_TagList`: a list of `p:tag` elements.
+#[derive(Debug, Clone)]
+pub struct UserDefinedTags {
+    conformance: ConformanceClass,
+    tags: Vec<StringTag>,
+}
+
+impl Default for UserDefinedTags {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl UserDefinedTags {
+    /// Create a new empty user-defined tags list with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            tags: Vec::new(),
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// The user-defined tags.
+    pub fn tags(&self) -> &[StringTag] {
+        &self.tags
+    }
+
+    /// Add a user-defined tag.
+    pub fn push_tag(&mut self, tag: StringTag) {
+        self.tags.push(tag);
+    }
+
+    /// Parse a PresentationML user-defined tags list from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:tagLst` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLUserDefinedTags, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "tagLst" {
+            return Err(unsupported(format!(
+                "expected <tagLst> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "user-defined tags root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut tags = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            if child.local_name().as_ref() == "tag" {
+                tags.push(StringTag::build(&child, conformance)?);
+            }
+        }
+        Ok(Self {
+            conformance,
+            tags,
+        })
+    }
+
+    /// Serialize the user-defined tags list to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:tagLst", Some(ns.into()))
+            .expect("p:tagLst");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        for tag in &self.tags {
+            let tag_el = tag.to_element(&doc, self.conformance);
+            root.append_child(tag_el).expect("append p:tag");
+        }
+        doc.append_child(root).expect("append p:tagLst");
+        doc.to_string()
+    }
+}
+
+/// A single user-defined tag in a PresentationML user-defined tags list.
+#[derive(Debug, Clone)]
+pub struct StringTag {
+    name: String,
+    val: String,
+}
+
+impl StringTag {
+    fn build(el: &XmlElement, _conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let name = attr(el, "name")
+            .ok_or_else(|| unsupported("missing name attribute on p:tag"))?;
+        let val = attr(el, "val")
+            .ok_or_else(|| unsupported("missing val attribute on p:tag"))?;
+        Ok(Self { name, val })
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, _conformance: ConformanceClass) -> anyxml::tree::Element {
+        let mut el = doc.create_element("p:tag", None).expect("p:tag");
+        el.set_attribute("name", None, Some(&self.name)).expect("set name");
+        el.set_attribute("val", None, Some(&self.val)).expect("set val");
+        el
+    }
+}
+
 /// An empty color map for the given conformance class, used as the default
 /// `p:clrMap` on a slide master.
 fn empty_clr_map(conformance: ConformanceClass) -> &'static str {
@@ -4509,5 +4640,47 @@ mod comment_authors_tests {
             .expect("minimal transitional comment authors must validate and parse");
         assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
         assert!(reparsed.authors().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod user_defined_tags_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_user_defined_tags_strict() {
+        let xml = "<p:tagLst xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\"/>";
+        let tags = UserDefinedTags::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict user-defined tags must parse");
+        assert_eq!(tags.conformance(), ConformanceClass::Strict);
+        assert!(tags.tags().is_empty());
+    }
+
+    #[test]
+    fn parse_minimal_user_defined_tags_transitional() {
+        let xml = "<p:tagLst xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"/>";
+        let tags = UserDefinedTags::from_xml(xml, ConformanceClass::Transitional)
+            .expect("transitional user-defined tags must parse");
+        assert_eq!(tags.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn round_trip_minimal_user_defined_tags() {
+        let tags = UserDefinedTags::with_conformance(ConformanceClass::Strict);
+        let xml = tags.to_xml();
+        let reparsed = UserDefinedTags::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal user-defined tags must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+        assert!(reparsed.tags().is_empty());
+    }
+
+    #[test]
+    fn round_trip_minimal_user_defined_tags_transitional() {
+        let tags = UserDefinedTags::with_conformance(ConformanceClass::Transitional);
+        let xml = tags.to_xml();
+        let reparsed = UserDefinedTags::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("minimal transitional user-defined tags must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+        assert!(reparsed.tags().is_empty());
     }
 }
