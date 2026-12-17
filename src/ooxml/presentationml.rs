@@ -238,6 +238,17 @@ impl PresentationIdEntry {
         }
     }
 
+    /// Create a handout-master ID entry (`p:handoutMasterId`) from an optional ID
+    /// and a relationship id. The handout-master ID-list entry schema has no
+    /// `id` attribute, so the ID is always dropped.
+    pub fn new_handout_master_id(_id: Option<u64>, r_id: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            local_name: "handoutMasterId",
+            id: None,
+            r_id: r_id.into(),
+        }
+    }
+
     /// The entry's ID (`id`), if present.
     pub fn id(&self) -> Option<u64> {
         self.id
@@ -1045,6 +1056,15 @@ impl Presentation {
     /// Set the handout-master ID list.
     pub fn set_handout_master_id_lst(&mut self, v: Option<PresentationIdList>) {
         self.handout_master_id_lst = v;
+    }
+
+    /// The handout-master ID list (`p:handoutMasterIdLst`), mutably. Creates the
+    /// list if absent.
+    pub fn handout_master_id_lst_mut(&mut self) -> &mut PresentationIdList {
+        if self.handout_master_id_lst.is_none() {
+            self.handout_master_id_lst = Some(PresentationIdList::new());
+        }
+        self.handout_master_id_lst.as_mut().expect("handoutMasterIdLst must exist after initialization")
     }
 
     /// The slide ID list (`p:sldIdLst`).
@@ -2583,6 +2603,169 @@ impl NotesMaster {
     }
 }
 
+/// The PresentationML handout master part (`p:handoutMaster`, the
+/// `handout/handoutmaster{n}.xml` part family; ISO/IEC 29500-1 19.3.1.7,
+/// `p_CT_HandoutMaster`).
+///
+/// The content model mirrors `p_CT_HandoutMaster`: the required `p:cSld`,
+/// the required `p:clrMap`, the optional `p:hf`, and the optional `p:extLst`.
+#[derive(Debug, Clone)]
+pub struct HandoutMaster {
+    conformance: ConformanceClass,
+    c_sld: CommonSlideData,
+    clr_map: Fragment,
+    hf: Option<Fragment>,
+    ext_lst: Option<Fragment>,
+}
+
+impl Default for HandoutMaster {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl HandoutMaster {
+    /// Create a new empty handout master with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            c_sld: CommonSlideData::with_conformance(conformance),
+            clr_map: Fragment::new(empty_clr_map(conformance)),
+            hf: None,
+            ext_lst: None,
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// The common slide data (`p:cSld`).
+    pub fn c_sld(&self) -> &CommonSlideData {
+        &self.c_sld
+    }
+
+    /// The common slide data, mutably.
+    pub fn c_sld_mut(&mut self) -> &mut CommonSlideData {
+        &mut self.c_sld
+    }
+
+    /// The color map (`p:clrMap`), as a lossless fragment.
+    pub fn clr_map(&self) -> &Fragment {
+        &self.clr_map
+    }
+
+    /// Replace the color map.
+    pub fn set_clr_map(&mut self, v: impl Into<Fragment>) {
+        self.clr_map = v.into();
+    }
+
+    /// The header/footer (`p:hf`), as a lossless fragment.
+    pub fn hf(&self) -> Option<&Fragment> {
+        self.hf.as_ref()
+    }
+
+    /// Set the header/footer.
+    pub fn set_hf(&mut self, v: Option<impl Into<Fragment>>) {
+        self.hf = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    /// Parse a PresentationML handout master from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:handoutMaster` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLHandoutMaster, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "handoutMaster" {
+            return Err(unsupported(format!(
+                "expected <handoutMaster> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "handout master root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut c_sld = None;
+        let mut clr_map = None;
+        let mut hf = None;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "cSld" if c_sld.is_none() => {
+                    c_sld = Some(CommonSlideData::build(&child, conformance)?);
+                }
+                "clrMap" if clr_map.is_none() => {
+                    clr_map = Some(Fragment::from_element(&child));
+                }
+                "hf" if hf.is_none() => hf = Some(Fragment::from_element(&child)),
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        let c_sld = c_sld.ok_or_else(|| unsupported("missing <cSld> on p:handoutMaster"))?;
+        let clr_map = clr_map.ok_or_else(|| unsupported("missing <clrMap> on p:handoutMaster"))?;
+        Ok(Self {
+            conformance,
+            c_sld,
+            clr_map,
+            hf,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the handout master to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:handoutMaster", Some(ns.into()))
+            .expect("p:handoutMaster");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        let c_sld_el = self.c_sld.to_element(&doc, self.conformance);
+        root.append_child(c_sld_el).expect("append p:cSld");
+        self.clr_map.append_into(&mut root);
+        append_fragment(&mut root, &doc, ns, "p:hf", self.hf.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:extLst", self.ext_lst.as_ref());
+        doc.append_child(root).expect("append p:handoutMaster");
+        doc.to_string()
+    }
+}
+
 /// An empty color map for the given conformance class, used as the default
 /// `p:clrMap` on a slide master.
 fn empty_clr_map(conformance: ConformanceClass) -> &'static str {
@@ -3238,5 +3421,115 @@ mod notes_slide_tests {
         "</p:spTree>",
         "</p:cSld>",
         "</p:notes>",
+    );
+}
+
+#[cfg(test)]
+mod handout_master_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_handout_master_strict() {
+        let master = HandoutMaster::from_xml(HANDOUT_MASTER_STRICT, ConformanceClass::Strict)
+            .expect("strict handout master must parse");
+        assert_eq!(master.conformance(), ConformanceClass::Strict);
+        assert!(master.hf().is_none());
+    }
+
+    #[test]
+    fn parse_minimal_handout_master_transitional() {
+        let master =
+            HandoutMaster::from_xml(HANDOUT_MASTER_TRANSITIONAL, ConformanceClass::Transitional)
+                .expect("transitional handout master must parse");
+        assert_eq!(master.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn missing_clr_map_is_rejected() {
+        let xml = concat!(
+            "<p:handoutMaster xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+            "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">",
+            "<p:cSld>",
+            "<p:spTree>",
+            "<p:nvGrpSpPr>",
+            "<p:cNvPr id=\"1\" name=\"\"/>",
+            "<p:cNvGrpSpPr/>",
+            "<p:nvPr/>",
+            "</p:nvGrpSpPr>",
+            "<p:grpSpPr/>",
+            "</p:spTree>",
+            "</p:cSld>",
+            "</p:handoutMaster>",
+        );
+        assert!(HandoutMaster::from_xml(xml, ConformanceClass::Strict).is_err());
+    }
+
+    #[test]
+    fn round_trip_minimal_handout_master() {
+        let master = HandoutMaster::with_conformance(ConformanceClass::Strict);
+        let xml = master.to_xml();
+        let reparsed = HandoutMaster::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal handout master must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+    }
+
+    #[test]
+    fn round_trip_minimal_handout_master_transitional() {
+        let master = HandoutMaster::with_conformance(ConformanceClass::Transitional);
+        let xml = master.to_xml();
+        let reparsed = HandoutMaster::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("minimal transitional handout master must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn round_trip_populated_handout_master() {
+        let mut master = HandoutMaster::with_conformance(ConformanceClass::Strict);
+        master.c_sld_mut().set_name(Some(ST_Xstring::new("HandoutMaster")));
+
+        let xml = master.to_xml();
+        let reparsed = HandoutMaster::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped handout master must validate and parse");
+        assert!(reparsed.c_sld().name().is_some());
+    }
+
+    const HANDOUT_MASTER_STRICT: &str = concat!(
+        "<p:handoutMaster xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+        "xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">",
+        "<p:cSld>",
+        "<p:spTree>",
+        "<p:nvGrpSpPr>",
+        "<p:cNvPr id=\"1\" name=\"\"/>",
+        "<p:cNvGrpSpPr/>",
+        "<p:nvPr/>",
+        "</p:nvGrpSpPr>",
+        "<p:grpSpPr/>",
+        "</p:spTree>",
+        "</p:cSld>",
+        "<p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" ",
+        "accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" ",
+        "accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" ",
+        "hlink=\"hlink\" folHlink=\"folHlink\"/>",
+        "</p:handoutMaster>",
+    );
+
+    const HANDOUT_MASTER_TRANSITIONAL: &str = concat!(
+        "<p:handoutMaster xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
+        "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">",
+        "<p:cSld>",
+        "<p:spTree>",
+        "<p:nvGrpSpPr>",
+        "<p:cNvPr id=\"1\" name=\"\"/>",
+        "<p:cNvGrpSpPr/>",
+        "<p:nvPr/>",
+        "</p:nvGrpSpPr>",
+        "<p:grpSpPr/>",
+        "</p:spTree>",
+        "</p:cSld>",
+        "<p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" ",
+        "accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" ",
+        "accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" ",
+        "hlink=\"hlink\" folHlink=\"folHlink\"/>",
+        "</p:handoutMaster>",
     );
 }
