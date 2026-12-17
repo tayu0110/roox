@@ -3677,6 +3677,92 @@ impl StringTag {
     }
 }
 
+/// The PresentationML slide synchronization data part (`p:sldSyncPr`, the
+/// `slideSyncData/slide{n}.xml` part family; ISO/IEC 29500-1 19.3.1.15,
+/// `p_CT_SlideSyncProperties`).
+///
+/// The content model mirrors `p_CT_SlideSyncProperties`: the required attributes
+/// `serverSldId`, `serverSldModifiedTime`, and `clientInsertedTime`, and the
+/// optional `p:extLst`.
+#[derive(Debug, Clone)]
+pub struct SlideSyncData {
+    conformance: ConformanceClass,
+    server_sld_id: String,
+    server_sld_modified_time: String,
+    client_inserted_time: String,
+    ext_lst: Option<Fragment>,
+}
+
+impl SlideSyncData {
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// Parse a PresentationML slide synchronization data from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:sldSyncPr` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLSlideSynchronizationData, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "sldSyncPr" {
+            return Err(unsupported(format!(
+                "expected <sldSyncPr> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "slide sync data root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let server_sld_id = attr(el, "serverSldId")
+            .ok_or_else(|| unsupported("missing serverSldId attribute on p:sldSyncPr"))?;
+        let server_sld_modified_time = attr(el, "serverSldModifiedTime")
+            .ok_or_else(|| unsupported("missing serverSldModifiedTime attribute on p:sldSyncPr"))?;
+        let client_inserted_time = attr(el, "clientInsertedTime")
+            .ok_or_else(|| unsupported("missing clientInsertedTime attribute on p:sldSyncPr"))?;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "extLst" && ext_lst.is_none() {
+                ext_lst = Some(Fragment::from_element(&child));
+            }
+        }
+        Ok(Self {
+            conformance,
+            server_sld_id,
+            server_sld_modified_time,
+            client_inserted_time,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the slide synchronization data to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:sldSyncPr", Some(ns.into()))
+            .expect("p:sldSyncPr");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        root.set_attribute("serverSldId", None, Some(&self.server_sld_id)).expect("set serverSldId");
+        root.set_attribute("serverSldModifiedTime", None, Some(&self.server_sld_modified_time)).expect("set serverSldModifiedTime");
+        root.set_attribute("clientInsertedTime", None, Some(&self.client_inserted_time)).expect("set clientInsertedTime");
+        if let Some(ext_lst) = &self.ext_lst {
+            ext_lst.append_into(&mut root);
+        }
+        doc.append_child(root).expect("append p:sldSyncPr");
+        doc.to_string()
+    }
+}
+
 /// An empty color map for the given conformance class, used as the default
 /// `p:clrMap` on a slide master.
 fn empty_clr_map(conformance: ConformanceClass) -> &'static str {
@@ -4682,5 +4768,66 @@ mod user_defined_tags_tests {
             .expect("minimal transitional user-defined tags must validate and parse");
         assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
         assert!(reparsed.tags().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod slide_sync_data_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_slide_sync_data_strict() {
+        let xml = concat!(
+            "<p:sldSyncPr xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+            "serverSldId=\"slide1\" ",
+            "serverSldModifiedTime=\"2024-01-01T00:00:00Z\" ",
+            "clientInsertedTime=\"2024-01-01T00:00:00Z\"/>",
+        );
+        let sync_data = SlideSyncData::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict slide sync data must parse");
+        assert_eq!(sync_data.conformance, ConformanceClass::Strict);
+    }
+
+    #[test]
+    fn parse_minimal_slide_sync_data_transitional() {
+        let xml = concat!(
+            "<p:sldSyncPr xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
+            "serverSldId=\"slide1\" ",
+            "serverSldModifiedTime=\"2024-01-01T00:00:00Z\" ",
+            "clientInsertedTime=\"2024-01-01T00:00:00Z\"/>",
+        );
+        let sync_data = SlideSyncData::from_xml(xml, ConformanceClass::Transitional)
+            .expect("transitional slide sync data must parse");
+        assert_eq!(sync_data.conformance, ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn round_trip_minimal_slide_sync_data() {
+        let sync_data = SlideSyncData {
+            conformance: ConformanceClass::Strict,
+            server_sld_id: "slide1".to_string(),
+            server_sld_modified_time: "2024-01-01T00:00:00Z".to_string(),
+            client_inserted_time: "2024-01-01T00:00:00Z".to_string(),
+            ext_lst: None,
+        };
+        let xml = sync_data.to_xml();
+        let reparsed = SlideSyncData::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal slide sync data must validate and parse");
+        assert_eq!(reparsed.conformance, ConformanceClass::Strict);
+    }
+
+    #[test]
+    fn round_trip_minimal_slide_sync_data_transitional() {
+        let sync_data = SlideSyncData {
+            conformance: ConformanceClass::Transitional,
+            server_sld_id: "slide1".to_string(),
+            server_sld_modified_time: "2024-01-01T00:00:00Z".to_string(),
+            client_inserted_time: "2024-01-01T00:00:00Z".to_string(),
+            ext_lst: None,
+        };
+        let xml = sync_data.to_xml();
+        let reparsed = SlideSyncData::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("minimal transitional slide sync data must validate and parse");
+        assert_eq!(reparsed.conformance, ConformanceClass::Transitional);
     }
 }
