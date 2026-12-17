@@ -64,13 +64,15 @@ fn unsupported(what: impl Into<String>) -> OOXMLPartError {
     OOXMLPartError::UnsupportedContent(what.into())
 }
 
-/// Read an optional attribute of the given local name, whatever its namespace.
+/// Read an optional unqualified attribute of the given local name.
 ///
-/// The presentation's own attributes are unqualified in the schema, while foreign
-/// attributes can be qualified; the lookup ignores the namespace to stay lenient.
+/// Only attributes without a namespace are matched; qualified attributes such
+/// as `r:id` are ignored, so that reading the plain `id` attribute of an
+/// ID-list entry does not pick up a same-local-name attribute in a foreign
+/// namespace.
 fn attr(el: &XmlElement, name: &str) -> Option<String> {
     el.attributes()
-        .find(|a| a.local_name().as_ref() == name)
+        .find(|a| a.local_name().as_ref() == name && a.namespace_name().is_none())
         .map(|a| a.value().to_string())
 }
 
@@ -3696,6 +3698,69 @@ pub struct SlideSyncData {
 impl SlideSyncData {
     fn expected_ns(conformance: ConformanceClass) -> &'static str {
         Presentation::expected_ns(conformance)
+    }
+
+    /// Create a new empty slide synchronization data with the given
+    /// conformance class. The server slide ID, the server slide modified time
+    /// and the client inserted time are empty strings.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            server_sld_id: String::new(),
+            server_sld_modified_time: String::new(),
+            client_inserted_time: String::new(),
+            ext_lst: None,
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The server slide ID (`@serverSldId`).
+    pub fn server_sld_id(&self) -> &str {
+        &self.server_sld_id
+    }
+
+    /// Set the server slide ID.
+    pub fn set_server_sld_id(&mut self, v: impl Into<String>) {
+        self.server_sld_id = v.into();
+    }
+
+    /// The server slide modified time (`@serverSldModifiedTime`).
+    pub fn server_sld_modified_time(&self) -> &str {
+        &self.server_sld_modified_time
+    }
+
+    /// Set the server slide modified time.
+    pub fn set_server_sld_modified_time(&mut self, v: impl Into<String>) {
+        self.server_sld_modified_time = v.into();
+    }
+
+    /// The client inserted time (`@clientInsertedTime`).
+    pub fn client_inserted_time(&self) -> &str {
+        &self.client_inserted_time
+    }
+
+    /// Set the client inserted time.
+    pub fn set_client_inserted_time(&mut self, v: impl Into<String>) {
+        self.client_inserted_time = v.into();
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
     }
 
     /// Parse a PresentationML slide synchronization data from XML.
