@@ -3197,6 +3197,183 @@ impl PresProps {
     }
 }
 
+/// The PresentationML comments part (`p:cmLst`, the `comments/comment{n}.xml`
+/// part family; ISO/IEC 29500-1 19.3.1.8, `p_CT_CommentList`).
+///
+/// The content model mirrors `p_CT_CommentList`: a list of `p:cm` elements.
+#[derive(Debug, Clone)]
+pub struct Comments {
+    conformance: ConformanceClass,
+    comments: Vec<Comment>,
+}
+
+impl Default for Comments {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl Comments {
+    /// Create a new empty comments list with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            comments: Vec::new(),
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// The comments.
+    pub fn comments(&self) -> &[Comment] {
+        &self.comments
+    }
+
+    /// Add a comment.
+    pub fn push_comment(&mut self, comment: Comment) {
+        self.comments.push(comment);
+    }
+
+    /// Parse a PresentationML comments list from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:cmLst` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLComments, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "cmLst" {
+            return Err(unsupported(format!(
+                "expected <cmLst> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "comments root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut comments = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            if child.local_name().as_ref() == "cm" {
+                comments.push(Comment::build(&child, conformance)?);
+            }
+        }
+        Ok(Self {
+            conformance,
+            comments,
+        })
+    }
+
+    /// Serialize the comments list to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:cmLst", Some(ns.into()))
+            .expect("p:cmLst");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        for comment in &self.comments {
+            let comment_el = comment.to_element(&doc, self.conformance);
+            root.append_child(comment_el).expect("append p:cm");
+        }
+        doc.append_child(root).expect("append p:cmLst");
+        doc.to_string()
+    }
+}
+
+/// A single comment in a PresentationML comments list.
+#[derive(Debug, Clone)]
+pub struct Comment {
+    author_id: u64,
+    dt: Option<String>,
+    idx: String,
+    pos: Fragment,
+    text: String,
+    ext_lst: Option<Fragment>,
+}
+
+impl Comment {
+    fn build(el: &XmlElement, _conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let author_id = attr(el, "authorId")
+            .ok_or_else(|| unsupported("missing authorId attribute on p:cm"))?
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| unsupported("invalid authorId attribute on p:cm"))?;
+        let dt = attr(el, "dt");
+        let idx = attr(el, "idx")
+            .ok_or_else(|| unsupported("missing idx attribute on p:cm"))?;
+        let mut pos = None;
+        let mut text = None;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            match child.local_name().as_ref() {
+                "pos" if pos.is_none() => {
+                    pos = Some(Fragment::from_element(&child));
+                }
+                "text" if text.is_none() => {
+                    text = Some(child.text_content().to_string());
+                }
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        let pos = pos.ok_or_else(|| unsupported("missing pos element on p:cm"))?;
+        let text = text.ok_or_else(|| unsupported("missing text element on p:cm"))?;
+        Ok(Self {
+            author_id,
+            dt,
+            idx,
+            pos,
+            text,
+            ext_lst,
+        })
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, _conformance: ConformanceClass) -> anyxml::tree::Element {
+        let mut el = doc.create_element("p:cm", None).expect("p:cm");
+        el.set_attribute("authorId", None, Some(&self.author_id.to_string())).expect("set authorId");
+        el.set_attribute("idx", None, Some(&self.idx)).expect("set idx");
+        if let Some(dt) = &self.dt {
+            el.set_attribute("dt", None, Some(dt)).expect("set dt");
+        }
+        self.pos.append_into(&mut el);
+        let mut text_el = doc.create_element("p:text", None).expect("p:text");
+        let text_node = doc.create_text(&self.text).expect("text");
+        text_el.append_child(text_node).expect("append text");
+        el.append_child(text_el).expect("append p:text");
+        if let Some(ext_lst) = &self.ext_lst {
+            ext_lst.append_into(&mut el);
+        }
+        el
+    }
+}
+
 /// An empty color map for the given conformance class, used as the default
 /// `p:clrMap` on a slide master.
 fn empty_clr_map(conformance: ConformanceClass) -> &'static str {
@@ -4076,5 +4253,47 @@ mod pres_props_tests {
         let reparsed = PresProps::from_xml(&xml, ConformanceClass::Transitional)
             .expect("minimal transitional presentation properties must validate and parse");
         assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+    }
+}
+
+#[cfg(test)]
+mod comments_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_comments_strict() {
+        let xml = "<p:cmLst xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\"/>";
+        let comments = Comments::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict comments must parse");
+        assert_eq!(comments.conformance(), ConformanceClass::Strict);
+        assert!(comments.comments().is_empty());
+    }
+
+    #[test]
+    fn parse_minimal_comments_transitional() {
+        let xml = "<p:cmLst xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"/>";
+        let comments = Comments::from_xml(xml, ConformanceClass::Transitional)
+            .expect("transitional comments must parse");
+        assert_eq!(comments.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn round_trip_minimal_comments() {
+        let comments = Comments::with_conformance(ConformanceClass::Strict);
+        let xml = comments.to_xml();
+        let reparsed = Comments::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal comments must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+        assert!(reparsed.comments().is_empty());
+    }
+
+    #[test]
+    fn round_trip_minimal_comments_transitional() {
+        let comments = Comments::with_conformance(ConformanceClass::Transitional);
+        let xml = comments.to_xml();
+        let reparsed = Comments::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("minimal transitional comments must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+        assert!(reparsed.comments().is_empty());
     }
 }
