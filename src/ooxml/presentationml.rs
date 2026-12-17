@@ -3374,6 +3374,178 @@ impl Comment {
     }
 }
 
+/// The PresentationML comment authors part (`p:cmAuthorLst`, the
+/// `commentAuthors/authors{n}.xml` part family; ISO/IEC 29500-1 19.3.1.9,
+/// `p_CT_CommentAuthorList`).
+///
+/// The content model mirrors `p_CT_CommentAuthorList`: a list of `p:cmAuthor`
+/// elements.
+#[derive(Debug, Clone)]
+pub struct CommentAuthors {
+    conformance: ConformanceClass,
+    authors: Vec<CommentAuthor>,
+}
+
+impl Default for CommentAuthors {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl CommentAuthors {
+    /// Create a new empty comment authors list with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            authors: Vec::new(),
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// The comment authors.
+    pub fn authors(&self) -> &[CommentAuthor] {
+        &self.authors
+    }
+
+    /// Add a comment author.
+    pub fn push_author(&mut self, author: CommentAuthor) {
+        self.authors.push(author);
+    }
+
+    /// Parse a PresentationML comment authors list from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:cmAuthorLst` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLCommentAuthors, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "cmAuthorLst" {
+            return Err(unsupported(format!(
+                "expected <cmAuthorLst> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "comment authors root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut authors = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            if child.local_name().as_ref() == "cmAuthor" {
+                authors.push(CommentAuthor::build(&child, conformance)?);
+            }
+        }
+        Ok(Self {
+            conformance,
+            authors,
+        })
+    }
+
+    /// Serialize the comment authors list to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:cmAuthorLst", Some(ns.into()))
+            .expect("p:cmAuthorLst");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        for author in &self.authors {
+            let author_el = author.to_element(&doc, self.conformance);
+            root.append_child(author_el).expect("append p:cmAuthor");
+        }
+        doc.append_child(root).expect("append p:cmAuthorLst");
+        doc.to_string()
+    }
+}
+
+/// A single comment author in a PresentationML comment authors list.
+#[derive(Debug, Clone)]
+pub struct CommentAuthor {
+    id: u64,
+    name: String,
+    initials: String,
+    last_idx: u64,
+    clr_idx: u64,
+    ext_lst: Option<Fragment>,
+}
+
+impl CommentAuthor {
+    fn build(el: &XmlElement, _conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let id = attr(el, "id")
+            .ok_or_else(|| unsupported("missing id attribute on p:cmAuthor"))?
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| unsupported("invalid id attribute on p:cmAuthor"))?;
+        let name = attr(el, "name")
+            .ok_or_else(|| unsupported("missing name attribute on p:cmAuthor"))?;
+        let initials = attr(el, "initials")
+            .ok_or_else(|| unsupported("missing initials attribute on p:cmAuthor"))?;
+        let last_idx = attr(el, "lastIdx")
+            .ok_or_else(|| unsupported("missing lastIdx attribute on p:cmAuthor"))?
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| unsupported("invalid lastIdx attribute on p:cmAuthor"))?;
+        let clr_idx = attr(el, "clrIdx")
+            .ok_or_else(|| unsupported("missing clrIdx attribute on p:cmAuthor"))?
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| unsupported("invalid clrIdx attribute on p:cmAuthor"))?;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "extLst" && ext_lst.is_none() {
+                ext_lst = Some(Fragment::from_element(&child));
+            }
+        }
+        Ok(Self {
+            id,
+            name,
+            initials,
+            last_idx,
+            clr_idx,
+            ext_lst,
+        })
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, _conformance: ConformanceClass) -> anyxml::tree::Element {
+        let mut el = doc.create_element("p:cmAuthor", None).expect("p:cmAuthor");
+        el.set_attribute("id", None, Some(&self.id.to_string())).expect("set id");
+        el.set_attribute("name", None, Some(&self.name)).expect("set name");
+        el.set_attribute("initials", None, Some(&self.initials)).expect("set initials");
+        el.set_attribute("lastIdx", None, Some(&self.last_idx.to_string())).expect("set lastIdx");
+        el.set_attribute("clrIdx", None, Some(&self.clr_idx.to_string())).expect("set clrIdx");
+        if let Some(ext_lst) = &self.ext_lst {
+            ext_lst.append_into(&mut el);
+        }
+        el
+    }
+}
+
 /// An empty color map for the given conformance class, used as the default
 /// `p:clrMap` on a slide master.
 fn empty_clr_map(conformance: ConformanceClass) -> &'static str {
@@ -4295,5 +4467,47 @@ mod comments_tests {
             .expect("minimal transitional comments must validate and parse");
         assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
         assert!(reparsed.comments().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod comment_authors_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_comment_authors_strict() {
+        let xml = "<p:cmAuthorLst xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\"/>";
+        let authors = CommentAuthors::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict comment authors must parse");
+        assert_eq!(authors.conformance(), ConformanceClass::Strict);
+        assert!(authors.authors().is_empty());
+    }
+
+    #[test]
+    fn parse_minimal_comment_authors_transitional() {
+        let xml = "<p:cmAuthorLst xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"/>";
+        let authors = CommentAuthors::from_xml(xml, ConformanceClass::Transitional)
+            .expect("transitional comment authors must parse");
+        assert_eq!(authors.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn round_trip_minimal_comment_authors() {
+        let authors = CommentAuthors::with_conformance(ConformanceClass::Strict);
+        let xml = authors.to_xml();
+        let reparsed = CommentAuthors::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal comment authors must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+        assert!(reparsed.authors().is_empty());
+    }
+
+    #[test]
+    fn round_trip_minimal_comment_authors_transitional() {
+        let authors = CommentAuthors::with_conformance(ConformanceClass::Transitional);
+        let xml = authors.to_xml();
+        let reparsed = CommentAuthors::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("minimal transitional comment authors must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+        assert!(reparsed.authors().is_empty());
     }
 }
