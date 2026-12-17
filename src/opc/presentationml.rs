@@ -16,6 +16,17 @@
 //!   is `application/vnd.openxmlformats-officedocument.presentationml.slide+xml`,
 //!   referenced from the presentation part through the `slide` relationship
 //!   type;
+//! - optionally, notes master parts `ppt/notesMasters/notesMaster{n}.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml`),
+//!   notes slide parts `ppt/notesSlides/notesSlide{n}.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml`),
+//!   handout master parts `ppt/handoutMasters/handoutMaster{n}.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.handoutMaster+xml`),
+//!   a view properties part `docProps/viewProps1.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml`),
+//!   and a presentation properties part `docProps/presProps1.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.presProps+xml`),
+//!   each referenced from the presentation part through its relationship type;
 //! - optionally, a DrawingML theme part `ppt/theme/theme1.xml`, referenced
 //!   from the presentation part through the `theme` relationship type.
 //!
@@ -32,7 +43,8 @@ use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
 use crate::ooxml::presentationml::{
-    NotesMaster, NotesSlide, Presentation, Slide, SlideLayout, SlideMaster,
+    HandoutMaster, NotesMaster, NotesSlide, Presentation, PresProps, Slide, SlideLayout,
+    SlideMaster, ViewProps,
 };
 use crate::ooxml::theme::Theme;
 use crate::opc::{
@@ -123,6 +135,48 @@ pub const NOTES_SLIDE_RELATIONSHIP_TYPE: &str =
 pub const NOTES_SLIDE_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
 
+/// The media type of a PresentationML handout master part.
+pub const HANDOUT_MASTER_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.handoutMaster+xml";
+
+/// The handout master relationship type that names a handout master part
+/// (strict).
+pub const HANDOUT_MASTER_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/handoutMaster";
+
+/// The handout master relationship type that names a handout master part
+/// (transitional).
+pub const HANDOUT_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/handoutMaster";
+
+/// The media type of a PresentationML view properties part.
+pub const VIEW_PROPS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml";
+
+/// The view properties relationship type that names a view properties part
+/// (strict).
+pub const VIEW_PROPS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/viewProps";
+
+/// The view properties relationship type that names a view properties part
+/// (transitional).
+pub const VIEW_PROPS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps";
+
+/// The media type of a PresentationML presentation properties part.
+pub const PRES_PROPS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.presProps+xml";
+
+/// The presentation properties relationship type that names a presentation
+/// properties part (strict).
+pub const PRES_PROPS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/presProps";
+
+/// The presentation properties relationship type that names a presentation
+/// properties part (transitional).
+pub const PRES_PROPS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps";
+
 /// The part name of the DrawingML theme of a PresentationML package.
 pub const THEME_PART_NAME: &str = "ppt/theme/theme1.xml";
 
@@ -153,6 +207,9 @@ pub struct PresentationML {
     slide_layouts: Vec<SlideLayout>,
     notes_masters: Vec<NotesMaster>,
     notes_slides: Vec<NotesSlide>,
+    handout_masters: Vec<HandoutMaster>,
+    view_props: Option<ViewProps>,
+    pres_props: Option<PresProps>,
     theme: Theme,
 }
 
@@ -167,6 +224,9 @@ impl PresentationML {
             slide_layouts: Vec::new(),
             notes_masters: Vec::new(),
             notes_slides: Vec::new(),
+            handout_masters: Vec::new(),
+            view_props: None,
+            pres_props: None,
             theme: Theme::with_conformance(conformance),
         }
     }
@@ -381,6 +441,67 @@ impl PresentationML {
         2 + self.slides.len() + self.slide_masters.len()
     }
 
+    /// The handout master models, one per entry of the presentation's handout
+    /// master ID list.
+    pub fn handout_masters(&self) -> &[HandoutMaster] {
+        &self.handout_masters
+    }
+
+    /// The handout master at `index`, if present.
+    pub fn handout_master(&self, index: usize) -> Option<&HandoutMaster> {
+        self.handout_masters.get(index)
+    }
+
+    /// The handout master at `index`, mutably.
+    pub fn handout_master_mut(&mut self, index: usize) -> Option<&mut HandoutMaster> {
+        self.handout_masters.get_mut(index)
+    }
+
+    /// Append a handout master to the presentation and record its
+    /// `p:handoutMasterIdLst` entry. Returns the index of the new handout
+    /// master.
+    ///
+    /// The schema permits at most one `p:handoutMasterId` entry, so the ID-list
+    /// entry is only recorded for the first handout master; subsequent handout
+    /// masters are still written as parts and resolved back.
+    pub fn push_handout_master(&mut self, master: HandoutMaster) -> usize {
+        let index = self.handout_masters.len();
+        self.handout_masters.push(master);
+        if index == 0 {
+            use crate::ooxml::presentationml::{PresentationIdEntry, PresentationIdList};
+            use crate::ooxml::shared_types::ST_RelationshipId;
+            let next_rid = self.presentation_rels_next_rid();
+            let r_id = ST_RelationshipId::new(format!("rId{next_rid}"));
+            let entry = PresentationIdEntry::new_handout_master_id(None, r_id);
+            if self.presentation.handout_master_id_lst().is_none() {
+                self.presentation
+                    .set_handout_master_id_lst(Some(PresentationIdList::new()));
+            }
+            self.presentation.handout_master_id_lst_mut().push(entry);
+        }
+        index
+    }
+
+    /// The view properties part, if present.
+    pub fn view_props(&self) -> Option<&ViewProps> {
+        self.view_props.as_ref()
+    }
+
+    /// Set the view properties part.
+    pub fn set_view_props(&mut self, v: Option<ViewProps>) {
+        self.view_props = v;
+    }
+
+    /// The presentation properties part, if present.
+    pub fn pres_props(&self) -> Option<&PresProps> {
+        self.pres_props.as_ref()
+    }
+
+    /// Set the presentation properties part.
+    pub fn set_pres_props(&mut self, v: Option<PresProps>) {
+        self.pres_props = v;
+    }
+
     /// The DrawingML theme part.
     pub fn theme(&self) -> &Theme {
         &self.theme
@@ -450,6 +571,18 @@ impl PresentationML {
                 content_types.set_override(&part_name, NOTES_SLIDE_MEDIA_TYPE);
             }
         }
+        if !self.handout_masters.is_empty() {
+            for i in 0..self.handout_masters.len() {
+                let part_name = format!("ppt/handoutMasters/handoutMaster{}.xml", i + 1);
+                content_types.set_override(&part_name, HANDOUT_MASTER_MEDIA_TYPE);
+            }
+        }
+        if self.view_props.is_some() {
+            content_types.set_override("docProps/viewProps1.xml", VIEW_PROPS_MEDIA_TYPE);
+        }
+        if self.pres_props.is_some() {
+            content_types.set_override("docProps/presProps1.xml", PRES_PROPS_MEDIA_TYPE);
+        }
         if !self.theme.is_empty() {
             content_types.set_override(THEME_PART_NAME, THEME_MEDIA_TYPE);
         }
@@ -478,6 +611,18 @@ impl PresentationML {
         let notes_slide_relationship_type = match self.conformance {
             ConformanceClass::Strict => NOTES_SLIDE_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => NOTES_SLIDE_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let handout_master_relationship_type = match self.conformance {
+            ConformanceClass::Strict => HANDOUT_MASTER_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => HANDOUT_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let view_props_relationship_type = match self.conformance {
+            ConformanceClass::Strict => VIEW_PROPS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => VIEW_PROPS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let pres_props_relationship_type = match self.conformance {
+            ConformanceClass::Strict => PRES_PROPS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => PRES_PROPS_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -529,7 +674,7 @@ impl PresentationML {
             let r_id = notes_master_id_lst
                 .and_then(|lst| lst.entries().get(index))
                 .map(|entry| entry.r_id().format())
-                .unwrap_or(&fallback);
+                .unwrap_or(fallback.as_str());
             let part_name = format!("notesMasters/notesMaster{}.xml", index + 1);
             presentation_rels.insert(Relationship::new(
                 r_id,
@@ -549,6 +694,42 @@ impl PresentationML {
                 r_id,
                 notes_slide_relationship_type,
                 &part_name,
+                RelationshipMode::Internal,
+            )?);
+        }
+        let mut next_rid = next_rid + self.notes_slides.len();
+        let handout_master_id_lst = self.presentation.handout_master_id_lst();
+        for (index, _master) in self.handout_masters.iter().enumerate() {
+            let fallback = format!("rId{next_rid}");
+            let r_id = handout_master_id_lst
+                .and_then(|lst| lst.entries().get(index))
+                .map(|entry| entry.r_id().format())
+                .unwrap_or(fallback.as_str());
+            let part_name = format!("handoutMasters/handoutMaster{}.xml", index + 1);
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                handout_master_relationship_type,
+                &part_name,
+                RelationshipMode::Internal,
+            )?);
+            next_rid += 1;
+        }
+        if self.view_props.is_some() {
+            let r_id = format!("rId{next_rid}");
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                view_props_relationship_type,
+                "../docProps/viewProps1.xml",
+                RelationshipMode::Internal,
+            )?);
+            next_rid += 1;
+        }
+        if self.pres_props.is_some() {
+            let r_id = format!("rId{next_rid}");
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                pres_props_relationship_type,
+                "../docProps/presProps1.xml",
                 RelationshipMode::Internal,
             )?);
         }
@@ -624,6 +805,34 @@ impl PresentationML {
             package.insert_part(slide_part);
         }
 
+        for (index, master) in self.handout_masters.iter().enumerate() {
+            let part_name = format!("ppt/handoutMasters/handoutMaster{}.xml", index + 1);
+            let master_part = Part::new(
+                &part_name,
+                Some(HANDOUT_MASTER_MEDIA_TYPE),
+                master.to_xml(),
+            );
+            package.insert_part(master_part);
+        }
+
+        if let Some(view_props) = &self.view_props {
+            let view_props_part = Part::new(
+                "docProps/viewProps1.xml",
+                Some(VIEW_PROPS_MEDIA_TYPE),
+                view_props.to_xml(),
+            );
+            package.insert_part(view_props_part);
+        }
+
+        if let Some(pres_props) = &self.pres_props {
+            let pres_props_part = Part::new(
+                "docProps/presProps1.xml",
+                Some(PRES_PROPS_MEDIA_TYPE),
+                pres_props.to_xml(),
+            );
+            package.insert_part(pres_props_part);
+        }
+
         if !self.theme.is_empty() {
             let theme_part = Part::new(
                 THEME_PART_NAME,
@@ -663,6 +872,9 @@ impl PresentationML {
         let slide_layouts = Self::resolve_slide_layouts(package, &slide_masters, conformance)?;
         let notes_masters = Self::resolve_notes_masters(package, &presentation, conformance)?;
         let notes_slides = Self::resolve_notes_slides(package, conformance)?;
+        let handout_masters = Self::resolve_handout_masters(package, &presentation, conformance)?;
+        let view_props = Self::resolve_view_props(package, conformance)?;
+        let pres_props = Self::resolve_pres_props(package, conformance)?;
         let theme = Self::resolve_theme(package, conformance)?;
         Ok(Self {
             presentation,
@@ -672,6 +884,9 @@ impl PresentationML {
             slide_layouts,
             notes_masters,
             notes_slides,
+            handout_masters,
+            view_props,
+            pres_props,
             theme,
         })
     }
@@ -891,6 +1106,101 @@ impl PresentationML {
         Ok(Theme::from_xml(xml, conformance)?)
     }
 
+    /// Resolve handout master models for each entry of the presentation's
+    /// handout master ID list, through the presentation part's
+    /// `handoutMaster` relationships (matched by each entry's `r:id`).
+    fn resolve_handout_masters(
+        package: &crate::opc::Package,
+        presentation: &Presentation,
+        conformance: ConformanceClass,
+    ) -> Result<Vec<HandoutMaster>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(Vec::new());
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(Vec::new());
+        };
+        let is_handout_master = |r: &&Relationship| {
+            r.r#type() == HANDOUT_MASTER_RELATIONSHIP_TYPE
+                || r.r#type() == HANDOUT_MASTER_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let mut masters = Vec::new();
+        if let Some(handout_master_id_lst) = presentation.handout_master_id_lst() {
+            for entry in handout_master_id_lst.entries() {
+                let r_id: &str = entry.r_id().format();
+                let Some(rel) = rels.iter().find(|r| r.id() == r_id && is_handout_master(r))
+                else {
+                    return Err(PackageError::MissingRequiredPart(format!(
+                        "handoutMaster relationship {r_id}"
+                    )));
+                };
+                let part_name = rels.resolved(rel)?;
+                let Some(part) = package.part(&part_name) else {
+                    return Err(PackageError::MissingRequiredPart(part_name));
+                };
+                let xml = part.text()?;
+                masters.push(HandoutMaster::from_xml(xml, conformance)?);
+            }
+        }
+        Ok(masters)
+    }
+
+    /// Resolve the view properties part of a PresentationML package, using the
+    /// presentation part's `viewProps` relationship to find its part name.
+    /// Returns `None` when the relationship is absent.
+    fn resolve_view_props(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<ViewProps>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(None);
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(None);
+        };
+        let is_view_props = |r: &&Relationship| {
+            r.r#type() == VIEW_PROPS_RELATIONSHIP_TYPE
+                || r.r#type() == VIEW_PROPS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels.iter().find(is_view_props) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Err(PackageError::MissingRequiredPart(part_name));
+        };
+        let xml = part.text()?;
+        Ok(Some(ViewProps::from_xml(xml, conformance)?))
+    }
+
+    /// Resolve the presentation properties part of a PresentationML package,
+    /// using the presentation part's `presProps` relationship to find its part
+    /// name. Returns `None` when the relationship is absent.
+    fn resolve_pres_props(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<PresProps>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(None);
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(None);
+        };
+        let is_pres_props = |r: &&Relationship| {
+            r.r#type() == PRES_PROPS_RELATIONSHIP_TYPE
+                || r.r#type() == PRES_PROPS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels.iter().find(is_pres_props) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Err(PackageError::MissingRequiredPart(part_name));
+        };
+        let xml = part.text()?;
+        Ok(Some(PresProps::from_xml(xml, conformance)?))
+    }
+
     /// The resolved part name of the presentation part, if the package's root
     /// relationships name one through an `officeDocument` relationship.
     fn presentation_part_name(package: &crate::opc::Package) -> Option<String> {
@@ -1056,5 +1366,85 @@ mod tests {
 
         let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
         assert_eq!(doc2.notes_masters().len(), 1);
+    }
+
+    #[test]
+    fn handout_master_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        doc.push_handout_master(HandoutMaster::with_conformance(ConformanceClass::Strict));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/handoutMasters/handoutMaster1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.handout_masters().len(), 1);
+    }
+
+    #[test]
+    fn handout_master_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        // The schema permits at most one `p:handoutMasterId` entry, so the
+        // transitional round trip covers a single handout master.
+        doc.push_handout_master(HandoutMaster::with_conformance(ConformanceClass::Transitional));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/handoutMasters/handoutMaster1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert_eq!(doc2.handout_masters().len(), 1);
+    }
+
+    #[test]
+    fn view_props_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        doc.set_view_props(Some(ViewProps::with_conformance(ConformanceClass::Strict)));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("docProps/viewProps1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert!(doc2.view_props().is_some());
+    }
+
+    #[test]
+    fn pres_props_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        doc.set_pres_props(Some(PresProps::with_conformance(ConformanceClass::Strict)));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("docProps/presProps1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert!(doc2.pres_props().is_some());
+    }
+
+    #[test]
+    fn view_props_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        doc.set_view_props(Some(ViewProps::with_conformance(ConformanceClass::Transitional)));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("docProps/viewProps1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert!(doc2.view_props().is_some());
+    }
+
+    #[test]
+    fn pres_props_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        doc.set_pres_props(Some(PresProps::with_conformance(ConformanceClass::Transitional)));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("docProps/presProps1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert!(doc2.pres_props().is_some());
     }
 }
