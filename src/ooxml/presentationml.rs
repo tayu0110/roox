@@ -2766,6 +2766,275 @@ impl HandoutMaster {
     }
 }
 
+/// The PresentationML view properties part (`p:viewPr`, the
+/// `docProps/view{n}.xml` part family; ISO/IEC 29500-1 19.3.1.13,
+/// `p_CT_ViewProperties`).
+///
+/// The content model mirrors `p_CT_ViewProperties`: the optional attributes
+/// `lastView` and `showComments`, and the optional child elements for various
+/// view properties.
+#[derive(Debug, Clone)]
+pub struct ViewProps {
+    conformance: ConformanceClass,
+    last_view: Option<String>,
+    show_comments: Option<bool>,
+    normal_view_pr: Option<Fragment>,
+    slide_view_pr: Option<Fragment>,
+    outline_view_pr: Option<Fragment>,
+    notes_text_view_pr: Option<Fragment>,
+    sorter_view_pr: Option<Fragment>,
+    notes_view_pr: Option<Fragment>,
+    grid_spacing: Option<Fragment>,
+    ext_lst: Option<Fragment>,
+}
+
+impl Default for ViewProps {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl ViewProps {
+    /// Create a new empty view properties with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            last_view: None,
+            show_comments: None,
+            normal_view_pr: None,
+            slide_view_pr: None,
+            outline_view_pr: None,
+            notes_text_view_pr: None,
+            sorter_view_pr: None,
+            notes_view_pr: None,
+            grid_spacing: None,
+            ext_lst: None,
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        Presentation::expected_ns(conformance)
+    }
+
+    /// The last view type (`lastView` attribute).
+    pub fn last_view(&self) -> Option<&str> {
+        self.last_view.as_deref()
+    }
+
+    /// Set the last view type.
+    pub fn set_last_view(&mut self, v: Option<impl Into<String>>) {
+        self.last_view = v.map(Into::into);
+    }
+
+    /// The show comments flag (`showComments` attribute).
+    pub fn show_comments(&self) -> Option<bool> {
+        self.show_comments
+    }
+
+    /// Set the show comments flag.
+    pub fn set_show_comments(&mut self, v: Option<bool>) {
+        self.show_comments = v;
+    }
+
+    /// The normal view properties (`p:normalViewPr`), as a lossless fragment.
+    pub fn normal_view_pr(&self) -> Option<&Fragment> {
+        self.normal_view_pr.as_ref()
+    }
+
+    /// Set the normal view properties.
+    pub fn set_normal_view_pr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.normal_view_pr = v.map(Into::into);
+    }
+
+    /// The slide view properties (`p:slideViewPr`), as a lossless fragment.
+    pub fn slide_view_pr(&self) -> Option<&Fragment> {
+        self.slide_view_pr.as_ref()
+    }
+
+    /// Set the slide view properties.
+    pub fn set_slide_view_pr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.slide_view_pr = v.map(Into::into);
+    }
+
+    /// The outline view properties (`p:outlineViewPr`), as a lossless fragment.
+    pub fn outline_view_pr(&self) -> Option<&Fragment> {
+        self.outline_view_pr.as_ref()
+    }
+
+    /// Set the outline view properties.
+    pub fn set_outline_view_pr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.outline_view_pr = v.map(Into::into);
+    }
+
+    /// The notes text view properties (`p:notesTextViewPr`), as a lossless fragment.
+    pub fn notes_text_view_pr(&self) -> Option<&Fragment> {
+        self.notes_text_view_pr.as_ref()
+    }
+
+    /// Set the notes text view properties.
+    pub fn set_notes_text_view_pr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.notes_text_view_pr = v.map(Into::into);
+    }
+
+    /// The sorter view properties (`p:sorterViewPr`), as a lossless fragment.
+    pub fn sorter_view_pr(&self) -> Option<&Fragment> {
+        self.sorter_view_pr.as_ref()
+    }
+
+    /// Set the sorter view properties.
+    pub fn set_sorter_view_pr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.sorter_view_pr = v.map(Into::into);
+    }
+
+    /// The notes view properties (`p:notesViewPr`), as a lossless fragment.
+    pub fn notes_view_pr(&self) -> Option<&Fragment> {
+        self.notes_view_pr.as_ref()
+    }
+
+    /// Set the notes view properties.
+    pub fn set_notes_view_pr(&mut self, v: Option<impl Into<Fragment>>) {
+        self.notes_view_pr = v.map(Into::into);
+    }
+
+    /// The grid spacing (`p:gridSpacing`), as a lossless fragment.
+    pub fn grid_spacing(&self) -> Option<&Fragment> {
+        self.grid_spacing.as_ref()
+    }
+
+    /// Set the grid spacing.
+    pub fn set_grid_spacing(&mut self, v: Option<impl Into<Fragment>>) {
+        self.grid_spacing = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    /// Parse a PresentationML view properties from XML.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML fails validation or the root
+    /// element is not a `p:viewPr` in the expected namespace.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root = validate_xml(PartName::PresentationMLViewProperties, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if el.local_name().as_ref() != "viewPr" {
+            return Err(unsupported(format!(
+                "expected <viewPr> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "view properties root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let last_view = attr(el, "lastView");
+        let show_comments = attr(el, "showComments").map(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"));
+        let mut normal_view_pr = None;
+        let mut slide_view_pr = None;
+        let mut outline_view_pr = None;
+        let mut notes_text_view_pr = None;
+        let mut sorter_view_pr = None;
+        let mut notes_view_pr = None;
+        let mut grid_spacing = None;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "normalViewPr" if normal_view_pr.is_none() => {
+                    normal_view_pr = Some(Fragment::from_element(&child));
+                }
+                "slideViewPr" if slide_view_pr.is_none() => {
+                    slide_view_pr = Some(Fragment::from_element(&child));
+                }
+                "outlineViewPr" if outline_view_pr.is_none() => {
+                    outline_view_pr = Some(Fragment::from_element(&child));
+                }
+                "notesTextViewPr" if notes_text_view_pr.is_none() => {
+                    notes_text_view_pr = Some(Fragment::from_element(&child));
+                }
+                "sorterViewPr" if sorter_view_pr.is_none() => {
+                    sorter_view_pr = Some(Fragment::from_element(&child));
+                }
+                "notesViewPr" if notes_view_pr.is_none() => {
+                    notes_view_pr = Some(Fragment::from_element(&child));
+                }
+                "gridSpacing" if grid_spacing.is_none() => {
+                    grid_spacing = Some(Fragment::from_element(&child));
+                }
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        Ok(Self {
+            conformance,
+            last_view,
+            show_comments,
+            normal_view_pr,
+            slide_view_pr,
+            outline_view_pr,
+            notes_text_view_pr,
+            sorter_view_pr,
+            notes_view_pr,
+            grid_spacing,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the view properties to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:viewPr", Some(ns.into()))
+            .expect("p:viewPr");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        if let Some(last_view) = &self.last_view {
+            root.set_attribute("lastView", None, Some(last_view)).expect("set lastView");
+        }
+        if let Some(show_comments) = self.show_comments {
+            root.set_attribute("showComments", None, Some(if show_comments { "1" } else { "0" })).expect("set showComments");
+        }
+        append_fragment(&mut root, &doc, ns, "p:normalViewPr", self.normal_view_pr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:slideViewPr", self.slide_view_pr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:outlineViewPr", self.outline_view_pr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:notesTextViewPr", self.notes_text_view_pr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:sorterViewPr", self.sorter_view_pr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:notesViewPr", self.notes_view_pr.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:gridSpacing", self.grid_spacing.as_ref());
+        append_fragment(&mut root, &doc, ns, "p:extLst", self.ext_lst.as_ref());
+        doc.append_child(root).expect("append p:viewPr");
+        doc.to_string()
+    }
+}
+
 /// An empty color map for the given conformance class, used as the default
 /// `p:clrMap` on a slide master.
 fn empty_clr_map(conformance: ConformanceClass) -> &'static str {
@@ -3531,5 +3800,76 @@ mod handout_master_tests {
         "accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" ",
         "hlink=\"hlink\" folHlink=\"folHlink\"/>",
         "</p:handoutMaster>",
+    );
+}
+
+#[cfg(test)]
+mod view_props_tests {
+    use super::*;
+
+    #[test]
+    fn parse_minimal_view_props_strict() {
+        let xml = "<p:viewPr xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\"/>";
+        let view_props = ViewProps::from_xml(xml, ConformanceClass::Strict)
+            .expect("strict view properties must parse");
+        assert_eq!(view_props.conformance(), ConformanceClass::Strict);
+        assert!(view_props.last_view().is_none());
+        assert!(view_props.show_comments().is_none());
+    }
+
+    #[test]
+    fn parse_minimal_view_props_transitional() {
+        let view_props =
+            ViewProps::from_xml(VIEW_PROPS_TRANSITIONAL, ConformanceClass::Transitional)
+                .expect("transitional view properties must parse");
+        assert_eq!(view_props.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn parse_view_props_with_attributes() {
+        let xml = concat!(
+            "<p:viewPr xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
+            "lastView=\"sldView\" showComments=\"1\"/>",
+        );
+        let view_props = ViewProps::from_xml(xml, ConformanceClass::Strict)
+            .expect("view properties with attributes must parse");
+        assert!(view_props.last_view().is_some());
+        assert_eq!(view_props.show_comments(), Some(true));
+    }
+
+    #[test]
+    fn round_trip_minimal_view_props() {
+        let view_props = ViewProps::with_conformance(ConformanceClass::Strict);
+        let xml = view_props.to_xml();
+        let reparsed = ViewProps::from_xml(&xml, ConformanceClass::Strict)
+            .expect("minimal view properties must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+    }
+
+    #[test]
+    fn round_trip_minimal_view_props_transitional() {
+        let view_props = ViewProps::with_conformance(ConformanceClass::Transitional);
+        let xml = view_props.to_xml();
+        let reparsed = ViewProps::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("minimal transitional view properties must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+    }
+
+    #[test]
+    fn round_trip_view_props_with_attributes() {
+        let mut view_props = ViewProps::with_conformance(ConformanceClass::Strict);
+        view_props.set_last_view(Some("sldView".to_string()));
+        view_props.set_show_comments(Some(true));
+
+        let xml = view_props.to_xml();
+        let reparsed = ViewProps::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped view properties must validate and parse");
+        assert_eq!(reparsed.last_view(), Some("sldView"));
+        assert_eq!(reparsed.show_comments(), Some(true));
+    }
+
+    const VIEW_PROPS_TRANSITIONAL: &str = concat!(
+        "<p:viewPr xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" ",
+        "lastView=\"sldView\" showComments=\"1\"/>",
     );
 }
