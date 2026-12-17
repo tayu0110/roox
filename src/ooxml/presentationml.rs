@@ -3317,6 +3317,73 @@ pub struct Comment {
 }
 
 impl Comment {
+    /// Create a new comment with the given author id, index, position, and text.
+    pub fn new(author_id: u64, idx: impl Into<String>, pos: impl Into<Fragment>, text: impl Into<String>) -> Self {
+        Self {
+            author_id,
+            dt: None,
+            idx: idx.into(),
+            pos: pos.into(),
+            text: text.into(),
+            ext_lst: None,
+        }
+    }
+
+    /// The comment's author id.
+    pub fn author_id(&self) -> u64 {
+        self.author_id
+    }
+
+    /// The comment's index (`@idx`).
+    pub fn idx(&self) -> &str {
+        &self.idx
+    }
+
+    /// Set the comment's index.
+    pub fn set_idx(&mut self, v: impl Into<String>) {
+        self.idx = v.into();
+    }
+
+    /// The comment's position (`p:pos`), as a lossless fragment.
+    pub fn pos(&self) -> &Fragment {
+        &self.pos
+    }
+
+    /// Set the comment's position.
+    pub fn set_pos(&mut self, v: impl Into<Fragment>) {
+        self.pos = v.into();
+    }
+
+    /// The comment text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Set the comment text.
+    pub fn set_text(&mut self, v: impl Into<String>) {
+        self.text = v.into();
+    }
+
+    /// The comment's date (`@dt`), if present.
+    pub fn dt(&self) -> Option<&str> {
+        self.dt.as_deref()
+    }
+
+    /// Set the comment's date, or `None` to clear.
+    pub fn set_dt(&mut self, v: Option<impl Into<String>>) {
+        self.dt = v.map(Into::into);
+    }
+
+    /// The comment's extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the comment's extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
     fn build(el: &XmlElement, _conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         let author_id = attr(el, "authorId")
             .ok_or_else(|| unsupported("missing authorId attribute on p:cm"))?
@@ -3358,14 +3425,17 @@ impl Comment {
     }
 
     fn to_element(&self, doc: &anyxml::tree::Document, _conformance: ConformanceClass) -> anyxml::tree::Element {
-        let mut el = doc.create_element("p:cm", None).expect("p:cm");
+        let ns = Presentation::expected_ns(_conformance);
+        let mut el = doc.create_element("p:cm", Some(ns.into())).expect("p:cm");
+        el.declare_namespace(Some("p"), ns).expect("xmlns:p");
         el.set_attribute("authorId", None, Some(&self.author_id.to_string())).expect("set authorId");
         el.set_attribute("idx", None, Some(&self.idx)).expect("set idx");
         if let Some(dt) = &self.dt {
             el.set_attribute("dt", None, Some(dt)).expect("set dt");
         }
         self.pos.append_into(&mut el);
-        let mut text_el = doc.create_element("p:text", None).expect("p:text");
+        let mut text_el = doc.create_element("p:text", Some(ns.into())).expect("p:text");
+        text_el.declare_namespace(Some("p"), ns).expect("xmlns:p");
         let text_node = doc.create_text(&self.text).expect("text");
         text_el.append_child(text_node).expect("append text");
         el.append_child(text_el).expect("append p:text");
@@ -3496,6 +3566,74 @@ pub struct CommentAuthor {
 }
 
 impl CommentAuthor {
+    /// Create a new comment author with the given id, name, initials, last
+    /// index, and color index.
+    pub fn new(id: u64, name: impl Into<String>, initials: impl Into<String>, last_idx: u64, clr_idx: u64) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            initials: initials.into(),
+            last_idx,
+            clr_idx,
+            ext_lst: None,
+        }
+    }
+
+    /// The author's id.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// The author's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Set the author's name.
+    pub fn set_name(&mut self, v: impl Into<String>) {
+        self.name = v.into();
+    }
+
+    /// The author's initials.
+    pub fn initials(&self) -> &str {
+        &self.initials
+    }
+
+    /// Set the author's initials.
+    pub fn set_initials(&mut self, v: impl Into<String>) {
+        self.initials = v.into();
+    }
+
+    /// The author's last comment index (`@lastIdx`).
+    pub fn last_idx(&self) -> u64 {
+        self.last_idx
+    }
+
+    /// Set the author's last comment index.
+    pub fn set_last_idx(&mut self, v: u64) {
+        self.last_idx = v;
+    }
+
+    /// The author's color index (`@clrIdx`).
+    pub fn clr_idx(&self) -> u64 {
+        self.clr_idx
+    }
+
+    /// Set the author's color index.
+    pub fn set_clr_idx(&mut self, v: u64) {
+        self.clr_idx = v;
+    }
+
+    /// The author's extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the author's extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
     fn build(el: &XmlElement, _conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         let id = attr(el, "id")
             .ok_or_else(|| unsupported("missing id attribute on p:cmAuthor"))?
@@ -3535,7 +3673,9 @@ impl CommentAuthor {
     }
 
     fn to_element(&self, doc: &anyxml::tree::Document, _conformance: ConformanceClass) -> anyxml::tree::Element {
-        let mut el = doc.create_element("p:cmAuthor", None).expect("p:cmAuthor");
+        let ns = Presentation::expected_ns(_conformance);
+        let mut el = doc.create_element("p:cmAuthor", Some(ns.into())).expect("p:cmAuthor");
+        el.declare_namespace(Some("p"), ns).expect("xmlns:p");
         el.set_attribute("id", None, Some(&self.id.to_string())).expect("set id");
         el.set_attribute("name", None, Some(&self.name)).expect("set name");
         el.set_attribute("initials", None, Some(&self.initials)).expect("set initials");
@@ -3663,6 +3803,34 @@ pub struct StringTag {
 }
 
 impl StringTag {
+    /// Create a new user-defined tag with the given name and value.
+    pub fn new(name: impl Into<String>, val: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            val: val.into(),
+        }
+    }
+
+    /// The tag's name (`@name`).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Set the tag's name.
+    pub fn set_name(&mut self, v: impl Into<String>) {
+        self.name = v.into();
+    }
+
+    /// The tag's value (`@val`).
+    pub fn val(&self) -> &str {
+        &self.val
+    }
+
+    /// Set the tag's value.
+    pub fn set_val(&mut self, v: impl Into<String>) {
+        self.val = v.into();
+    }
+
     fn build(el: &XmlElement, _conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         let name = attr(el, "name")
             .ok_or_else(|| unsupported("missing name attribute on p:tag"))?;
@@ -3672,7 +3840,9 @@ impl StringTag {
     }
 
     fn to_element(&self, doc: &anyxml::tree::Document, _conformance: ConformanceClass) -> anyxml::tree::Element {
-        let mut el = doc.create_element("p:tag", None).expect("p:tag");
+        let ns = Presentation::expected_ns(_conformance);
+        let mut el = doc.create_element("p:tag", Some(ns.into())).expect("p:tag");
+        el.declare_namespace(Some("p"), ns).expect("xmlns:p");
         el.set_attribute("name", None, Some(&self.name)).expect("set name");
         el.set_attribute("val", None, Some(&self.val)).expect("set val");
         el

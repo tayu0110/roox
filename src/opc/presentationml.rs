@@ -43,8 +43,8 @@ use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
 use crate::ooxml::presentationml::{
-    HandoutMaster, NotesMaster, NotesSlide, Presentation, PresProps, Slide, SlideLayout,
-    SlideMaster, ViewProps,
+    CommentAuthors, Comments, HandoutMaster, NotesMaster, NotesSlide, Presentation, PresProps,
+    Slide, SlideLayout, SlideMaster, SlideSyncData, UserDefinedTags, ViewProps,
 };
 use crate::ooxml::theme::Theme;
 use crate::opc::{
@@ -177,6 +177,59 @@ pub const PRES_PROPS_RELATIONSHIP_TYPE: &str =
 pub const PRES_PROPS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps";
 
+/// The comments relationship type that names a comments part (strict).
+pub const COMMENTS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/comments";
+
+/// The comments relationship type that names a comments part (transitional).
+pub const COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
+
+/// The comment authors relationship type that names a comment authors part
+/// (strict).
+pub const COMMENT_AUTHORS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/commentAuthors";
+
+/// The comment authors relationship type that names a comment authors part
+/// (transitional).
+pub const COMMENT_AUTHORS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/commentAuthors";
+
+/// The tags relationship type that names a user-defined tags part (strict).
+pub const TAGS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/tags";
+
+/// The tags relationship type that names a user-defined tags part
+/// (transitional).
+pub const TAGS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/tags";
+
+/// The slide synchronization data relationship type that names a slide sync
+/// data part (strict).
+pub const SLIDE_SYNC_DATA_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/slideSyncData";
+
+/// The slide synchronization data relationship type that names a slide sync
+/// data part (transitional).
+pub const SLIDE_SYNC_DATA_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideSyncData";
+
+/// The media type of a PresentationML comments part.
+pub const COMMENTS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.comments+xml";
+
+/// The media type of a PresentationML comment authors part.
+pub const COMMENT_AUTHORS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml";
+
+/// The media type of a PresentationML user-defined tags part.
+pub const TAGS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.tags+xml";
+
+/// The media type of a PresentationML slide synchronization data part.
+pub const SLIDE_SYNC_DATA_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.slideSyncData+xml";
+
 /// The part name of the DrawingML theme of a PresentationML package.
 pub const THEME_PART_NAME: &str = "ppt/theme/theme1.xml";
 
@@ -210,6 +263,10 @@ pub struct PresentationML {
     handout_masters: Vec<HandoutMaster>,
     view_props: Option<ViewProps>,
     pres_props: Option<PresProps>,
+    comments: Option<Comments>,
+    comment_authors: Option<CommentAuthors>,
+    tags: Option<UserDefinedTags>,
+    slide_sync_data: Option<SlideSyncData>,
     theme: Theme,
 }
 
@@ -227,6 +284,10 @@ impl PresentationML {
             handout_masters: Vec::new(),
             view_props: None,
             pres_props: None,
+            comments: None,
+            comment_authors: None,
+            tags: None,
+            slide_sync_data: None,
             theme: Theme::with_conformance(conformance),
         }
     }
@@ -502,6 +563,46 @@ impl PresentationML {
         self.pres_props = v;
     }
 
+    /// The comments part, if present.
+    pub fn comments(&self) -> Option<&Comments> {
+        self.comments.as_ref()
+    }
+
+    /// Set the comments part.
+    pub fn set_comments(&mut self, v: Option<Comments>) {
+        self.comments = v;
+    }
+
+    /// The comment authors part, if present.
+    pub fn comment_authors(&self) -> Option<&CommentAuthors> {
+        self.comment_authors.as_ref()
+    }
+
+    /// Set the comment authors part.
+    pub fn set_comment_authors(&mut self, v: Option<CommentAuthors>) {
+        self.comment_authors = v;
+    }
+
+    /// The user-defined tags part, if present.
+    pub fn tags(&self) -> Option<&UserDefinedTags> {
+        self.tags.as_ref()
+    }
+
+    /// Set the user-defined tags part.
+    pub fn set_tags(&mut self, v: Option<UserDefinedTags>) {
+        self.tags = v;
+    }
+
+    /// The slide synchronization data part, if present.
+    pub fn slide_sync_data(&self) -> Option<&SlideSyncData> {
+        self.slide_sync_data.as_ref()
+    }
+
+    /// Set the slide synchronization data part.
+    pub fn set_slide_sync_data(&mut self, v: Option<SlideSyncData>) {
+        self.slide_sync_data = v;
+    }
+
     /// The DrawingML theme part.
     pub fn theme(&self) -> &Theme {
         &self.theme
@@ -583,6 +684,27 @@ impl PresentationML {
         if self.pres_props.is_some() {
             content_types.set_override("docProps/presProps1.xml", PRES_PROPS_MEDIA_TYPE);
         }
+        if let Some(comments) = &self.comments
+            && !comments.comments().is_empty()
+        {
+            content_types.set_override("comments/comment1.xml", COMMENTS_MEDIA_TYPE);
+        }
+        if let Some(comment_authors) = &self.comment_authors
+            && !comment_authors.authors().is_empty()
+        {
+            content_types.set_override("commentAuthors/authors1.xml", COMMENT_AUTHORS_MEDIA_TYPE);
+        }
+        if let Some(tags) = &self.tags
+            && !tags.tags().is_empty()
+        {
+            content_types.set_override("tags/tag1.xml", TAGS_MEDIA_TYPE);
+        }
+        if self.slide_sync_data.is_some() {
+            content_types.set_override(
+                "slideSyncData/slideSyncData1.xml",
+                SLIDE_SYNC_DATA_MEDIA_TYPE,
+            );
+        }
         if !self.theme.is_empty() {
             content_types.set_override(THEME_PART_NAME, THEME_MEDIA_TYPE);
         }
@@ -623,6 +745,22 @@ impl PresentationML {
         let pres_props_relationship_type = match self.conformance {
             ConformanceClass::Strict => PRES_PROPS_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => PRES_PROPS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let comments_relationship_type = match self.conformance {
+            ConformanceClass::Strict => COMMENTS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let comment_authors_relationship_type = match self.conformance {
+            ConformanceClass::Strict => COMMENT_AUTHORS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => COMMENT_AUTHORS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let tags_relationship_type = match self.conformance {
+            ConformanceClass::Strict => TAGS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => TAGS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let slide_sync_data_relationship_type = match self.conformance {
+            ConformanceClass::Strict => SLIDE_SYNC_DATA_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => SLIDE_SYNC_DATA_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -732,6 +870,52 @@ impl PresentationML {
                 "../docProps/presProps1.xml",
                 RelationshipMode::Internal,
             )?);
+            next_rid += 1;
+        }
+        if let Some(comments) = &self.comments
+            && !comments.comments().is_empty()
+        {
+            let r_id = format!("rId{next_rid}");
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                comments_relationship_type,
+                "../comments/comment1.xml",
+                RelationshipMode::Internal,
+            )?);
+            next_rid += 1;
+        }
+        if let Some(comment_authors) = &self.comment_authors
+            && !comment_authors.authors().is_empty()
+        {
+            let r_id = format!("rId{next_rid}");
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                comment_authors_relationship_type,
+                "../commentAuthors/authors1.xml",
+                RelationshipMode::Internal,
+            )?);
+            next_rid += 1;
+        }
+        if let Some(tags) = &self.tags
+            && !tags.tags().is_empty()
+        {
+            let r_id = format!("rId{next_rid}");
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                tags_relationship_type,
+                "../tags/tag1.xml",
+                RelationshipMode::Internal,
+            )?);
+            next_rid += 1;
+        }
+        if self.slide_sync_data.is_some() {
+            let r_id = format!("rId{next_rid}");
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                slide_sync_data_relationship_type,
+                "../slideSyncData/slideSyncData1.xml",
+                RelationshipMode::Internal,
+            )?);
         }
         package.insert_relationships(PRESENTATION_PART_NAME, presentation_rels);
 
@@ -833,6 +1017,44 @@ impl PresentationML {
             package.insert_part(pres_props_part);
         }
 
+        if let Some(comments) = &self.comments
+            && !comments.comments().is_empty()
+        {
+            let comments_part = Part::new(
+                "comments/comment1.xml",
+                Some(COMMENTS_MEDIA_TYPE),
+                comments.to_xml(),
+            );
+            package.insert_part(comments_part);
+        }
+
+        if let Some(comment_authors) = &self.comment_authors
+            && !comment_authors.authors().is_empty()
+        {
+            let comment_authors_part = Part::new(
+                "commentAuthors/authors1.xml",
+                Some(COMMENT_AUTHORS_MEDIA_TYPE),
+                comment_authors.to_xml(),
+            );
+            package.insert_part(comment_authors_part);
+        }
+
+        if let Some(tags) = &self.tags
+            && !tags.tags().is_empty()
+        {
+            let tags_part = Part::new("tags/tag1.xml", Some(TAGS_MEDIA_TYPE), tags.to_xml());
+            package.insert_part(tags_part);
+        }
+
+        if let Some(slide_sync_data) = &self.slide_sync_data {
+            let slide_sync_data_part = Part::new(
+                "slideSyncData/slideSyncData1.xml",
+                Some(SLIDE_SYNC_DATA_MEDIA_TYPE),
+                slide_sync_data.to_xml(),
+            );
+            package.insert_part(slide_sync_data_part);
+        }
+
         if !self.theme.is_empty() {
             let theme_part = Part::new(
                 THEME_PART_NAME,
@@ -875,6 +1097,10 @@ impl PresentationML {
         let handout_masters = Self::resolve_handout_masters(package, &presentation, conformance)?;
         let view_props = Self::resolve_view_props(package, conformance)?;
         let pres_props = Self::resolve_pres_props(package, conformance)?;
+        let comments = Self::resolve_comments(package, conformance)?;
+        let comment_authors = Self::resolve_comment_authors(package, conformance)?;
+        let tags = Self::resolve_tags(package, conformance)?;
+        let slide_sync_data = Self::resolve_slide_sync_data(package, conformance)?;
         let theme = Self::resolve_theme(package, conformance)?;
         Ok(Self {
             presentation,
@@ -887,6 +1113,10 @@ impl PresentationML {
             handout_masters,
             view_props,
             pres_props,
+            comments,
+            comment_authors,
+            tags,
+            slide_sync_data,
             theme,
         })
     }
@@ -1201,6 +1431,117 @@ impl PresentationML {
         Ok(Some(PresProps::from_xml(xml, conformance)?))
     }
 
+    /// Resolve the comments part of a PresentationML package, using the
+    /// presentation part's `comments` relationship to find its part name.
+    /// Returns `None` when the relationship is absent.
+    fn resolve_comments(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<Comments>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(None);
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(None);
+        };
+        let is_comments = |r: &&Relationship| {
+            r.r#type() == COMMENTS_RELATIONSHIP_TYPE
+                || r.r#type() == COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels.iter().find(is_comments) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Err(PackageError::MissingRequiredPart(part_name));
+        };
+        let xml = part.text()?;
+        Ok(Some(Comments::from_xml(xml, conformance)?))
+    }
+
+    /// Resolve the comment authors part of a PresentationML package, using the
+    /// presentation part's `commentAuthors` relationship to find its part name.
+    /// Returns `None` when the relationship is absent.
+    fn resolve_comment_authors(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<CommentAuthors>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(None);
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(None);
+        };
+        let is_comment_authors = |r: &&Relationship| {
+            r.r#type() == COMMENT_AUTHORS_RELATIONSHIP_TYPE
+                || r.r#type() == COMMENT_AUTHORS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels.iter().find(is_comment_authors) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Err(PackageError::MissingRequiredPart(part_name));
+        };
+        let xml = part.text()?;
+        Ok(Some(CommentAuthors::from_xml(xml, conformance)?))
+    }
+
+    /// Resolve the user-defined tags part of a PresentationML package, using the
+    /// presentation part's `tags` relationship to find its part name. Returns
+    /// `None` when the relationship is absent.
+    fn resolve_tags(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<UserDefinedTags>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(None);
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(None);
+        };
+        let is_tags = |r: &&Relationship| {
+            r.r#type() == TAGS_RELATIONSHIP_TYPE || r.r#type() == TAGS_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels.iter().find(is_tags) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Err(PackageError::MissingRequiredPart(part_name));
+        };
+        let xml = part.text()?;
+        Ok(Some(UserDefinedTags::from_xml(xml, conformance)?))
+    }
+
+    /// Resolve the slide synchronization data part of a PresentationML package,
+    /// using the presentation part's `slideSyncData` relationship to find its
+    /// part name. Returns `None` when the relationship is absent.
+    fn resolve_slide_sync_data(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<SlideSyncData>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(None);
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(None);
+        };
+        let is_slide_sync_data = |r: &&Relationship| {
+            r.r#type() == SLIDE_SYNC_DATA_RELATIONSHIP_TYPE
+                || r.r#type() == SLIDE_SYNC_DATA_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels.iter().find(is_slide_sync_data) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Err(PackageError::MissingRequiredPart(part_name));
+        };
+        let xml = part.text()?;
+        Ok(Some(SlideSyncData::from_xml(xml, conformance)?))
+    }
+
     /// The resolved part name of the presentation part, if the package's root
     /// relationships name one through an `officeDocument` relationship.
     fn presentation_part_name(package: &crate::opc::Package) -> Option<String> {
@@ -1217,6 +1558,8 @@ impl PresentationML {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ooxml::drawingml::Fragment;
+    use crate::ooxml::presentationml::{Comment, CommentAuthor, StringTag};
     use crate::opc::Package;
 
     #[test]
@@ -1446,5 +1789,180 @@ mod tests {
 
         let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
         assert!(doc2.pres_props().is_some());
+    }
+
+    #[test]
+    fn comments_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        let mut comments = Comments::with_conformance(ConformanceClass::Strict);
+        comments.push_comment(Comment::new(
+            1,
+            "1",
+            Fragment::new("<pos xmlns=\"http://purl.oclc.org/ooxml/presentationml/main\" x=\"0\" y=\"0\"/>"),
+            "hello",
+        ));
+        doc.set_comments(Some(comments));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("comments/comment1.xml").is_some());
+        assert!(
+            package.content_types().media_type_of("comments/comment1.xml")
+                == Some(COMMENTS_MEDIA_TYPE)
+        );
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        let comments = doc2.comments().expect("comments part must round trip");
+        assert_eq!(comments.comments().len(), 1);
+        assert_eq!(comments.comments()[0].author_id(), 1);
+        assert_eq!(comments.comments()[0].idx(), "1");
+        assert_eq!(comments.comments()[0].text(), "hello");
+    }
+
+    #[test]
+    fn comments_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        let mut comments = Comments::with_conformance(ConformanceClass::Transitional);
+        comments.push_comment(Comment::new(
+            2,
+            "2",
+            Fragment::new("<pos xmlns=\"http://schemas.openxmlformats.org/presentationml/2006/main\" x=\"0\" y=\"0\"/>"),
+            "transitional comment",
+        ));
+        doc.set_comments(Some(comments));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("comments/comment1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        let comments = doc2.comments().expect("comments part must round trip");
+        assert_eq!(comments.comments().len(), 1);
+        assert_eq!(comments.comments()[0].author_id(), 2);
+        assert_eq!(comments.comments()[0].text(), "transitional comment");
+    }
+
+    #[test]
+    fn comment_authors_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        let mut authors = CommentAuthors::with_conformance(ConformanceClass::Strict);
+        authors.push_author(CommentAuthor::new(1, "Alice", "A", 0, 0));
+        doc.set_comment_authors(Some(authors));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("commentAuthors/authors1.xml").is_some());
+        assert!(
+            package.content_types().media_type_of("commentAuthors/authors1.xml")
+                == Some(COMMENT_AUTHORS_MEDIA_TYPE)
+        );
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        let authors = doc2.comment_authors().expect("comment authors part must round trip");
+        assert_eq!(authors.authors().len(), 1);
+        assert_eq!(authors.authors()[0].name(), "Alice");
+        assert_eq!(authors.authors()[0].initials(), "A");
+    }
+
+    #[test]
+    fn comment_authors_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        let mut authors = CommentAuthors::with_conformance(ConformanceClass::Transitional);
+        authors.push_author(CommentAuthor::new(2, "Bob", "B", 1, 1));
+        doc.set_comment_authors(Some(authors));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("commentAuthors/authors1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        let authors = doc2.comment_authors().expect("comment authors part must round trip");
+        assert_eq!(authors.authors().len(), 1);
+        assert_eq!(authors.authors()[0].name(), "Bob");
+    }
+
+    #[test]
+    fn tags_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        let mut tags = UserDefinedTags::with_conformance(ConformanceClass::Strict);
+        tags.push_tag(StringTag::new("name", "value"));
+        doc.set_tags(Some(tags));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("tags/tag1.xml").is_some());
+        assert!(
+            package.content_types().media_type_of("tags/tag1.xml") == Some(TAGS_MEDIA_TYPE)
+        );
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        let tags = doc2.tags().expect("tags part must round trip");
+        assert_eq!(tags.tags().len(), 1);
+        assert_eq!(tags.tags()[0].name(), "name");
+        assert_eq!(tags.tags()[0].val(), "value");
+    }
+
+    #[test]
+    fn tags_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        let mut tags = UserDefinedTags::with_conformance(ConformanceClass::Transitional);
+        tags.push_tag(StringTag::new("k", "v"));
+        doc.set_tags(Some(tags));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("tags/tag1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        let tags = doc2.tags().expect("tags part must round trip");
+        assert_eq!(tags.tags().len(), 1);
+        assert_eq!(tags.tags()[0].name(), "k");
+        assert_eq!(tags.tags()[0].val(), "v");
+    }
+
+    #[test]
+    fn slide_sync_data_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        let mut sync_data = SlideSyncData::with_conformance(ConformanceClass::Strict);
+        sync_data.set_server_sld_id("slide1");
+        sync_data.set_server_sld_modified_time("2024-01-01T00:00:00Z");
+        sync_data.set_client_inserted_time("2024-01-01T00:00:00Z");
+        doc.set_slide_sync_data(Some(sync_data));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("slideSyncData/slideSyncData1.xml").is_some());
+        assert!(
+            package.content_types().media_type_of("slideSyncData/slideSyncData1.xml")
+                == Some(SLIDE_SYNC_DATA_MEDIA_TYPE)
+        );
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        let sync_data = doc2
+            .slide_sync_data()
+            .expect("slide sync data part must round trip");
+        assert_eq!(sync_data.server_sld_id(), "slide1");
+        assert_eq!(sync_data.server_sld_modified_time(), "2024-01-01T00:00:00Z");
+        assert_eq!(sync_data.client_inserted_time(), "2024-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn slide_sync_data_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        let mut sync_data = SlideSyncData::with_conformance(ConformanceClass::Transitional);
+        sync_data.set_server_sld_id("slide2");
+        sync_data.set_server_sld_modified_time("2025-01-01T00:00:00Z");
+        sync_data.set_client_inserted_time("2025-01-01T00:00:00Z");
+        doc.set_slide_sync_data(Some(sync_data));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("slideSyncData/slideSyncData1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        let sync_data = doc2
+            .slide_sync_data()
+            .expect("slide sync data part must round trip");
+        assert_eq!(sync_data.server_sld_id(), "slide2");
     }
 }
