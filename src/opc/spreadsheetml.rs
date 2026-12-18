@@ -19,7 +19,12 @@
 //!   styles part `xl/styles.xml`, referenced from the workbook part through
 //!   the `sharedStrings` and `styles` relationship types;
 //! - optionally, a DrawingML theme part `xl/theme/theme1.xml`, referenced
-//!   from the workbook part through the `theme` relationship type.
+//!   from the workbook part through the `theme` relationship type;
+//! - optionally, one comments part `xl/comments{n}.xml` per worksheet that
+//!   contains comments, whose media type is
+//!   `application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml`,
+//!   referenced from the worksheet part through the `comments` relationship
+//!   type (written in `xl/_rels/sheet{n}.xml.rels`).
 //!
 //! [`SpreadsheetML::from_package`] resolves the workbook part through the
 //! `officeDocument` relationship, validates it against the correct schema for
@@ -33,7 +38,9 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
-use crate::ooxml::spreadsheetml::{Sheet, SharedStringTable, Styles, Worksheet, Workbook};
+use crate::ooxml::spreadsheetml::{
+    Comments, Sheet, SharedStringTable, Styles, Worksheet, Workbook,
+};
 use crate::ooxml::theme::Theme;
 use crate::opc::{
     content_types::ContentTypes,
@@ -118,6 +125,44 @@ pub const THEME_RELATIONSHIP_TYPE: &str =
 pub const THEME_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 
+/// The media type of a SpreadsheetML comments part.
+pub const SPREADSHEETML_COMMENTS_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
+
+/// The comments relationship type that names a comments part (strict).
+pub const COMMENTS_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/comments";
+
+/// The comments relationship type that names a comments part
+/// (transitional).
+pub const COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
+
+/// The part name of the worksheet part of the worksheet at `index` in the
+/// workbook's sheet table (0-based).
+///
+/// # Examples
+/// ```
+/// # use roox::opc::spreadsheetml::spreadsheetml_worksheet_part_name;
+/// assert_eq!(spreadsheetml_worksheet_part_name(0), "xl/worksheets/sheet1.xml");
+/// ```
+pub fn spreadsheetml_worksheet_part_name(index: usize) -> String {
+    format!("xl/worksheets/sheet{}.xml", index + 1)
+}
+
+/// The part name of the comments part of the worksheet at `index` in the
+/// workbook's sheet table (0-based).
+///
+/// # Examples
+/// ```
+/// # use roox::opc::spreadsheetml::spreadsheetml_comments_part_name;
+/// assert_eq!(spreadsheetml_comments_part_name(0), "xl/comments1.xml");
+/// assert_eq!(spreadsheetml_comments_part_name(1), "xl/comments2.xml");
+/// ```
+pub fn spreadsheetml_comments_part_name(index: usize) -> String {
+    format!("xl/comments{}.xml", index + 1)
+}
+
 /// An Office Open XML SpreadsheetML workbook (an Excel workbook).
 ///
 /// Hold one to build, read, and write SpreadsheetML content from and to an
@@ -146,6 +191,10 @@ pub struct SpreadsheetML {
     styles: Styles,
     /// The DrawingML theme part, if the workbook declares one.
     theme: Theme,
+    /// The comments parts, one per entry of the workbook's sheet table that
+    /// declares comments, in sheet-table order. A sheet's comments part is
+    /// only written when its `Comments` model holds at least one comment.
+    comments: Vec<Comments>,
 }
 
 impl SpreadsheetML {
@@ -160,6 +209,7 @@ impl SpreadsheetML {
             shared_strings: SharedStringTable::with_conformance(conformance),
             styles: Styles::with_conformance(conformance),
             theme: Theme::with_conformance(conformance),
+            comments: Vec::new(),
         }
     }
 
@@ -208,6 +258,19 @@ impl SpreadsheetML {
         &mut self.theme
     }
 
+    /// The comments part model of the worksheet at `index` in the workbook's
+    /// sheet table. A comments part is only written when the model holds at
+    /// least one comment.
+    pub fn comments(&self, index: usize) -> Option<&Comments> {
+        self.comments.get(index)
+    }
+
+    /// The comments part model of the worksheet at `index` in the workbook's
+    /// sheet table, mutably.
+    pub fn comments_mut(&mut self, index: usize) -> Option<&mut Comments> {
+        self.comments.get_mut(index)
+    }
+
     /// Declare a sheet on the workbook and assign the relationship `Id` that
     /// will reference its worksheet part. Returns the assigned `Id`.
     ///
@@ -220,6 +283,8 @@ impl SpreadsheetML {
         self.workbook.sheets_mut().push(sheet);
         self.sheet_rids.push(r_id.clone());
         self.worksheets.push(Worksheet::with_conformance(self.conformance));
+        self.comments
+            .push(Comments::with_conformance(self.conformance));
         r_id
     }
 
@@ -288,6 +353,14 @@ impl SpreadsheetML {
                 SPREADSHEETML_THEME_MEDIA_TYPE,
             );
         }
+        for (index, comments) in self.comments.iter().enumerate() {
+            if !comments.comments().is_empty() {
+                content_types.set_override(
+                    spreadsheetml_comments_part_name(index),
+                    SPREADSHEETML_COMMENTS_MEDIA_TYPE,
+                );
+            }
+        }
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -311,6 +384,10 @@ impl SpreadsheetML {
         // The worksheet parts are referenced from the workbook part through
         // their relationships, written in `xl/_rels/workbook.xml.rels`.
         let mut workbook_rels = Relationships::new(base_uri, SPREADSHEETML_WORKBOOK_PART_NAME)?;
+        let comments_relationship_type = match self.conformance {
+            ConformanceClass::Strict => COMMENTS_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
         for (index, r_id) in self.sheet_rids.iter().enumerate() {
             let part_name = format!("worksheets/sheet{}.xml", index + 1);
             workbook_rels.insert(Relationship::new(
@@ -319,6 +396,16 @@ impl SpreadsheetML {
                 &part_name,
                 RelationshipMode::Internal,
             )?);
+            if !self.comments[index].comments().is_empty() {
+                let mut sheet_rels = Relationships::new(base_uri, format!("xl/{part_name}"))?;
+                sheet_rels.insert(Relationship::new(
+                    "rId1",
+                    comments_relationship_type,
+                    format!("../comments{}.xml", index + 1),
+                    RelationshipMode::Internal,
+                )?);
+                package.insert_relationships(format!("xl/{part_name}"), sheet_rels);
+            }
         }
         let shared_strings_relationship_type = match self.conformance {
             ConformanceClass::Strict => SHARED_STRINGS_RELATIONSHIP_TYPE,
@@ -369,7 +456,7 @@ impl SpreadsheetML {
         package.insert_part(workbook_part);
 
         for (index, worksheet) in self.worksheets.iter().enumerate() {
-            let part_name = format!("xl/worksheets/sheet{}.xml", index + 1);
+            let part_name = spreadsheetml_worksheet_part_name(index);
             let worksheet_part = Part::new(
                 &part_name,
                 Some(SPREADSHEETML_WORKSHEET_MEDIA_TYPE),
@@ -403,6 +490,17 @@ impl SpreadsheetML {
                 self.theme.to_xml(),
             );
             package.insert_part(theme_part);
+        }
+
+        for (index, comments) in self.comments.iter().enumerate() {
+            if !comments.comments().is_empty() {
+                let comments_part = Part::new(
+                    spreadsheetml_comments_part_name(index),
+                    Some(SPREADSHEETML_COMMENTS_MEDIA_TYPE),
+                    comments.to_xml(),
+                );
+                package.insert_part(comments_part);
+            }
         }
 
         Ok(package)
@@ -439,6 +537,7 @@ impl SpreadsheetML {
         let shared_strings = Self::resolve_shared_strings(package, conformance)?;
         let styles = Self::resolve_styles(package, conformance)?;
         let theme = Self::resolve_theme(package, conformance)?;
+        let comments = Self::resolve_comments(package, worksheets.len(), conformance)?;
         Ok(Self {
             workbook,
             conformance,
@@ -448,6 +547,7 @@ impl SpreadsheetML {
             shared_strings,
             styles,
             theme,
+            comments,
         })
     }
 
@@ -577,6 +677,40 @@ impl SpreadsheetML {
         };
         let xml = part.text()?;
         Ok(Theme::from_xml(xml, conformance)?)
+    }
+
+    /// Resolve the comments part of each worksheet of a SpreadsheetML
+    /// package, using each worksheet part's `comments` relationship to find
+    /// its part name. Returns an empty comments model for worksheets without
+    /// a `comments` relationship.
+    fn resolve_comments(
+        package: &crate::opc::Package,
+        worksheet_count: usize,
+        conformance: ConformanceClass,
+    ) -> Result<Vec<Comments>, PackageError> {
+        let mut comments = Vec::with_capacity(worksheet_count);
+        for index in 0..worksheet_count {
+            let part_name = spreadsheetml_worksheet_part_name(index);
+            let Some(rels) = package.relationships_of(&part_name) else {
+                comments.push(Comments::with_conformance(conformance));
+                continue;
+            };
+            let is_comments = |r: &&Relationship| {
+                r.r#type() == COMMENTS_RELATIONSHIP_TYPE
+                    || r.r#type() == COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL
+            };
+            let Some(rel) = rels.iter().find(is_comments) else {
+                comments.push(Comments::with_conformance(conformance));
+                continue;
+            };
+            let comments_part_name = rels.resolved(rel)?;
+            let Some(part) = package.part(&comments_part_name) else {
+                return Err(PackageError::MissingRequiredPart(comments_part_name));
+            };
+            let xml = part.text()?;
+            comments.push(Comments::from_xml(xml, conformance)?);
+        }
+        Ok(comments)
     }
 
     /// The resolved part name of the workbook part, if the package's root
@@ -953,5 +1087,111 @@ mod tests {
             .expect("themeElements")
             .font_scheme()
             .is_some());
+    }
+
+    fn sample_comment_text(ns: &str) -> crate::ooxml::spreadsheetml::CommentText {
+        crate::ooxml::spreadsheetml::CommentText::new(
+            vec![crate::ooxml::drawingml::Fragment::new(format!(
+                "<sml:t xmlns:sml=\"{ns}\">Hello</sml:t>"
+            ))],
+            Vec::<crate::ooxml::drawingml::Fragment>::new(),
+        )
+    }
+
+    fn sample_comment(ns: &str) -> crate::ooxml::spreadsheetml::Comment {
+        let mut comment = crate::ooxml::spreadsheetml::Comment::new(
+            "B2",
+            0,
+            sample_comment_text(ns),
+            None,
+        );
+        comment.set_comment_pr(Some(crate::ooxml::spreadsheetml::CommentPr::new(
+            crate::ooxml::spreadsheetml::CommentAnchor::new(
+                crate::ooxml::spreadsheetml::AnchorMarker::new(
+                    0,
+                    Vec::<crate::ooxml::drawingml::Fragment>::new(),
+                    0,
+                    Vec::<crate::ooxml::drawingml::Fragment>::new(),
+                ),
+                crate::ooxml::spreadsheetml::AnchorMarker::new(
+                    2,
+                    Vec::<crate::ooxml::drawingml::Fragment>::new(),
+                    3,
+                    Vec::<crate::ooxml::drawingml::Fragment>::new(),
+                ),
+            ),
+        )));
+        comment
+    }
+
+    #[test]
+    fn no_comments_part_when_empty() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("xl/comments1.xml").is_none());
+    }
+
+    #[test]
+    fn comments_round_trip_strict() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+        doc.push_sheet("Sheet1", 1);
+        {
+            let comments = doc.comments_mut(0).expect("comments part");
+            comments.push_author(ST_Xstring::new("Author One"));
+            comments.push_comment(sample_comment(crate::ooxml::SML_NS));
+        }
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("xl/comments1.xml").is_some());
+        assert!(
+            package.content_types().media_type_of("xl/comments1.xml")
+                == Some(SPREADSHEETML_COMMENTS_MEDIA_TYPE)
+        );
+        let sheet_rels = package
+            .relationships_of("xl/worksheets/sheet1.xml")
+            .expect("sheet rels must exist");
+        let comments_rel = sheet_rels
+            .iter()
+            .find(|r| r.r#type() == COMMENTS_RELATIONSHIP_TYPE)
+            .expect("comments relationship must exist");
+        assert_eq!(
+            sheet_rels.resolved(comments_rel).unwrap(),
+            "xl/comments1.xml"
+        );
+
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Strict).unwrap();
+        let comments = doc2.comments(0).expect("comments part");
+        assert_eq!(comments.authors().len(), 1);
+        assert_eq!(comments.authors()[0].format(), "Author One");
+        assert_eq!(comments.comments().len(), 1);
+        assert_eq!(comments.comments()[0].r#ref(), "B2");
+        assert_eq!(comments.comments()[0].author_id(), 0);
+    }
+
+    #[test]
+    fn comments_round_trip_transitional() {
+        let base = URIString::parse("file:///w.xlsx").unwrap();
+        let mut doc = SpreadsheetML::new(ConformanceClass::Transitional);
+        doc.push_sheet("Sheet1", 1);
+        doc.push_sheet("Sheet2", 2);
+        {
+            let comments = doc.comments_mut(1).expect("comments part");
+            comments.push_author(ST_Xstring::new("Author One"));
+            comments.push_comment(sample_comment(crate::ooxml::SML_NS_TRANSITIONAL));
+        }
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("xl/comments2.xml").is_some());
+        assert!(package.part("xl/comments1.xml").is_none());
+
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert!(doc2.comments(0).expect("comments part").comments().is_empty());
+        let comments = doc2.comments(1).expect("comments part");
+        assert_eq!(comments.comments().len(), 1);
+        assert_eq!(comments.comments()[0].r#ref(), "B2");
     }
 }
