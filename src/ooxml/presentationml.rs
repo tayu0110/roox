@@ -171,6 +171,31 @@ fn set_r_attr(el: &mut XmlElement, r_ns: &str, name: &str, v: Option<&ST_Relatio
     }
 }
 
+/// Parse an optional `xsd:base64Binary` attribute, preserving the literal.
+fn attr_base64(el: &XmlElement, name: &str) -> Result<Option<String>, OOXMLPartError> {
+    match attr(el, name) {
+        None => Ok(None),
+        Some(v) => {
+            let trimmed = v.trim();
+            if trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '=')
+            {
+                Ok(Some(trimmed.to_string()))
+            } else {
+                Err(OOXMLPartError::SimpleType(format!(
+                    "invalid base64 {name}: {v}"
+                )))
+            }
+        }
+    }
+}
+
+/// Set an optional `xsd:base64Binary` attribute, verbatim.
+fn set_base64_attr(el: &mut XmlElement, name: &str, v: Option<&str>) {
+    if let Some(v) = v {
+        el.set_attribute(name, None, Some(v)).expect("set base64 attribute");
+    }
+}
+
 /// The drawing namespace a PresentationML namespace pairs with.
 fn a_ns_for(p_ns: &str) -> &'static str {
     if p_ns == P_NS {
@@ -528,14 +553,14 @@ pub struct Presentation {
     sld_id_lst: Option<PresentationIdList>,
     sld_sz: Option<SlideSize>,
     notes_sz: PosSize2D,
-    smart_tags: Option<Fragment>,
-    embedded_font_lst: Option<Fragment>,
-    cust_show_lst: Option<Fragment>,
-    photo_album: Option<Fragment>,
-    cust_data_lst: Option<Fragment>,
+    smart_tags: Option<ST_RelationshipId>,
+    embedded_font_lst: Option<EmbeddedFontList>,
+    cust_show_lst: Option<CustomShowList>,
+    photo_album: Option<PhotoAlbum>,
+    cust_data_lst: Option<CustomerDataList>,
     kinsoku: Option<Kinsoku>,
-    default_text_style: Option<Fragment>,
-    modify_verifier: Option<Fragment>,
+    default_text_style: Option<TextListStyle>,
+    modify_verifier: Option<ModifyVerifier>,
     ext_lst: Option<Fragment>,
 }
 
@@ -701,25 +726,27 @@ impl Presentation {
                     kinsoku = Some(Kinsoku::build(&child)?);
                 }
                 "smartTags" if smart_tags.is_none() => {
-                    smart_tags = Some(Fragment::from_element(&child));
+                    let rid = relationship_attr(&child)
+                        .ok_or_else(|| unsupported("missing r:id on p:smartTags"))?;
+                    smart_tags = Some(ST_RelationshipId::parse(&rid)?);
                 }
                 "embeddedFontLst" if embedded_font_lst.is_none() => {
-                    embedded_font_lst = Some(Fragment::from_element(&child));
+                    embedded_font_lst = Some(EmbeddedFontList::build(&child, conformance)?);
                 }
                 "custShowLst" if cust_show_lst.is_none() => {
-                    cust_show_lst = Some(Fragment::from_element(&child));
+                    cust_show_lst = Some(CustomShowList::build(&child, conformance)?);
                 }
                 "photoAlbum" if photo_album.is_none() => {
-                    photo_album = Some(Fragment::from_element(&child));
+                    photo_album = Some(PhotoAlbum::build(&child, conformance)?);
                 }
                 "custDataLst" if cust_data_lst.is_none() => {
-                    cust_data_lst = Some(Fragment::from_element(&child));
+                    cust_data_lst = Some(CustomerDataList::build(&child, conformance)?);
                 }
                 "defaultTextStyle" if default_text_style.is_none() => {
-                    default_text_style = Some(Fragment::from_element(&child));
+                    default_text_style = Some(TextListStyle::build(&child, conformance)?);
                 }
                 "modifyVerifier" if modify_verifier.is_none() => {
-                    modify_verifier = Some(Fragment::from_element(&child));
+                    modify_verifier = Some(ModifyVerifier::build(&child, conformance)?);
                 }
                 "extLst" if ext_lst.is_none() => {
                     ext_lst = Some(Fragment::from_element(&child));
@@ -828,57 +855,48 @@ impl Presentation {
             .expect("p:notesSz");
         self.notes_sz.append(&mut notes_sz_el, &dml_ns);
         root.append_child(notes_sz_el).expect("append p:notesSz");
-        if let Some(v) = &self.kinsoku {
-            v.append(&mut root, &doc, ns);
-        }
         if let Some(v) = &self.smart_tags {
             let mut el = doc
                 .create_element("p:smartTags", Some(ns.into()))
                 .expect("p:smartTags");
-            v.append_into(&mut el);
+            el.declare_namespace(Some("r"), r_ns).expect("xmlns:r");
+            set_r_attr(&mut el, r_ns, "r:id", Some(v));
             root.append_child(el).expect("append p:smartTags");
         }
         if let Some(v) = &self.embedded_font_lst {
-            let mut el = doc
-                .create_element("p:embeddedFontLst", Some(ns.into()))
-                .expect("p:embeddedFontLst");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:embeddedFontLst");
+            let xml = v.to_xml();
+            let fragment = Fragment::new(xml);
+            fragment.append_into(&mut root);
         }
         if let Some(v) = &self.cust_show_lst {
-            let mut el = doc
-                .create_element("p:custShowLst", Some(ns.into()))
-                .expect("p:custShowLst");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:custShowLst");
+            let xml = v.to_xml();
+            let fragment = Fragment::new(xml);
+            fragment.append_into(&mut root);
         }
         if let Some(v) = &self.photo_album {
-            let mut el = doc
-                .create_element("p:photoAlbum", Some(ns.into()))
-                .expect("p:photoAlbum");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:photoAlbum");
+            let xml = v.to_xml();
+            let fragment = Fragment::new(xml);
+            fragment.append_into(&mut root);
         }
         if let Some(v) = &self.cust_data_lst {
-            let mut el = doc
-                .create_element("p:custDataLst", Some(ns.into()))
-                .expect("p:custDataLst");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:custDataLst");
+            let xml = v.to_xml();
+            let fragment = Fragment::new(xml);
+            fragment.append_into(&mut root);
+        }
+        if let Some(v) = &self.kinsoku {
+            v.append(&mut root, &doc, ns);
         }
         if let Some(v) = &self.default_text_style {
             let mut el = doc
                 .create_element("p:defaultTextStyle", Some(ns.into()))
                 .expect("p:defaultTextStyle");
-            v.append_into(&mut el);
+            v.append_children(&mut el);
             root.append_child(el).expect("append p:defaultTextStyle");
         }
         if let Some(v) = &self.modify_verifier {
-            let mut el = doc
-                .create_element("p:modifyVerifier", Some(ns.into()))
-                .expect("p:modifyVerifier");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:modifyVerifier");
+            let xml = v.to_xml();
+            let fragment = Fragment::new(xml);
+            fragment.append_into(&mut root);
         }
         if let Some(v) = &self.ext_lst {
             let mut el = doc
@@ -1119,74 +1137,75 @@ impl Presentation {
         self.kinsoku = v;
     }
 
-    /// The smart tags (`p:smartTags`), as a lossless fragment.
-    pub fn smart_tags(&self) -> Option<&Fragment> {
+    /// The smart tags (`p:smartTags`): a relationship id referencing the
+    /// smart-tags definition part.
+    pub fn smart_tags(&self) -> Option<&ST_RelationshipId> {
         self.smart_tags.as_ref()
     }
 
-    /// Set the smart tags.
-    pub fn set_smart_tags(&mut self, v: Option<impl Into<Fragment>>) {
+    /// Set the smart tags relationship, or `None` to clear.
+    pub fn set_smart_tags(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
         self.smart_tags = v.map(Into::into);
     }
 
-    /// The embedded font list (`p:embeddedFontLst`), as a lossless fragment.
-    pub fn embedded_font_lst(&self) -> Option<&Fragment> {
+    /// The embedded font list (`p:embeddedFontLst`).
+    pub fn embedded_font_lst(&self) -> Option<&EmbeddedFontList> {
         self.embedded_font_lst.as_ref()
     }
 
     /// Set the embedded font list.
-    pub fn set_embedded_font_lst(&mut self, v: Option<impl Into<Fragment>>) {
-        self.embedded_font_lst = v.map(Into::into);
+    pub fn set_embedded_font_lst(&mut self, v: Option<EmbeddedFontList>) {
+        self.embedded_font_lst = v;
     }
 
-    /// The custom-show list (`p:custShowLst`), as a lossless fragment.
-    pub fn cust_show_lst(&self) -> Option<&Fragment> {
+    /// The custom-show list (`p:custShowLst`).
+    pub fn cust_show_lst(&self) -> Option<&CustomShowList> {
         self.cust_show_lst.as_ref()
     }
 
     /// Set the custom-show list.
-    pub fn set_cust_show_lst(&mut self, v: Option<impl Into<Fragment>>) {
-        self.cust_show_lst = v.map(Into::into);
+    pub fn set_cust_show_lst(&mut self, v: Option<CustomShowList>) {
+        self.cust_show_lst = v;
     }
 
-    /// The photo album (`p:photoAlbum`), as a lossless fragment.
-    pub fn photo_album(&self) -> Option<&Fragment> {
+    /// The photo album (`p:photoAlbum`).
+    pub fn photo_album(&self) -> Option<&PhotoAlbum> {
         self.photo_album.as_ref()
     }
 
     /// Set the photo album.
-    pub fn set_photo_album(&mut self, v: Option<impl Into<Fragment>>) {
-        self.photo_album = v.map(Into::into);
+    pub fn set_photo_album(&mut self, v: Option<PhotoAlbum>) {
+        self.photo_album = v;
     }
 
-    /// The customer-data list (`p:custDataLst`), as a lossless fragment.
-    pub fn cust_data_lst(&self) -> Option<&Fragment> {
+    /// The customer-data list (`p:custDataLst`).
+    pub fn cust_data_lst(&self) -> Option<&CustomerDataList> {
         self.cust_data_lst.as_ref()
     }
 
     /// Set the customer-data list.
-    pub fn set_cust_data_lst(&mut self, v: Option<impl Into<Fragment>>) {
-        self.cust_data_lst = v.map(Into::into);
+    pub fn set_cust_data_lst(&mut self, v: Option<CustomerDataList>) {
+        self.cust_data_lst = v;
     }
 
-    /// The default text style (`p:defaultTextStyle`), as a lossless fragment.
-    pub fn default_text_style(&self) -> Option<&Fragment> {
+    /// The default text style (`p:defaultTextStyle`).
+    pub fn default_text_style(&self) -> Option<&TextListStyle> {
         self.default_text_style.as_ref()
     }
 
     /// Set the default text style.
-    pub fn set_default_text_style(&mut self, v: Option<impl Into<Fragment>>) {
-        self.default_text_style = v.map(Into::into);
+    pub fn set_default_text_style(&mut self, v: Option<TextListStyle>) {
+        self.default_text_style = v;
     }
 
-    /// The modify verifier (`p:modifyVerifier`), as a lossless fragment.
-    pub fn modify_verifier(&self) -> Option<&Fragment> {
+    /// The modify verifier (`p:modifyVerifier`).
+    pub fn modify_verifier(&self) -> Option<&ModifyVerifier> {
         self.modify_verifier.as_ref()
     }
 
     /// Set the modify verifier.
-    pub fn set_modify_verifier(&mut self, v: Option<impl Into<Fragment>>) {
-        self.modify_verifier = v.map(Into::into);
+    pub fn set_modify_verifier(&mut self, v: Option<ModifyVerifier>) {
+        self.modify_verifier = v;
     }
 
     /// The extension list (`p:extLst`), as a lossless fragment.
@@ -4009,6 +4028,1096 @@ fn empty_clr_map(conformance: ConformanceClass) -> &'static str {
     }
 }
 
+// ===========================================================================
+// Presentation children (custShowLst, custDataLst, embeddedFontLst,
+// defaultTextStyle, modifyVerifier, smartTags, photoAlbum)
+// ===========================================================================
+
+/// A custom-show slide list entry (`p:sld`, the child of `p:sldLst` inside a
+/// `p:custShow`): a relationship id referencing a slide part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomShowSlideRef {
+    r_id: ST_RelationshipId,
+}
+
+impl CustomShowSlideRef {
+    /// Create a slide reference from a relationship id.
+    pub fn new(r_id: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            r_id: r_id.into(),
+        }
+    }
+
+    /// The referenced relationship (`r:id`).
+    pub fn r_id(&self) -> &ST_RelationshipId {
+        &self.r_id
+    }
+
+    /// Set the referenced relationship.
+    pub fn set_r_id(&mut self, v: impl Into<ST_RelationshipId>) {
+        self.r_id = v.into();
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let rid = relationship_attr(el)
+            .ok_or_else(|| unsupported("missing r:id attribute on custom-show slide reference"))?;
+        Ok(Self {
+            r_id: ST_RelationshipId::parse(&rid)?,
+        })
+    }
+}
+
+/// The slide list of a custom show (`p:sldLst` inside `p:custShow`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CustomShowSlideList {
+    refs: Vec<CustomShowSlideRef>,
+}
+
+impl CustomShowSlideList {
+    /// Create an empty slide list.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The slide references, in document order.
+    pub fn refs(&self) -> &[CustomShowSlideRef] {
+        &self.refs
+    }
+
+    /// Append a slide reference.
+    pub fn push(&mut self, r: CustomShowSlideRef) {
+        self.refs.push(r);
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let mut refs = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "sld" {
+                refs.push(CustomShowSlideRef::build(&child)?);
+            }
+        }
+        Ok(Self { refs })
+    }
+}
+
+/// A custom show (`p:custShow`, the child of `p:custShowLst`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomShow {
+    name: ST_Xstring,
+    id: u64,
+    sld_lst: CustomShowSlideList,
+    ext_lst: Option<Fragment>,
+}
+
+impl CustomShow {
+    /// Create a custom show from a name, an ID, and its slide list.
+    pub fn new(name: impl Into<ST_Xstring>, id: u64, sld_lst: CustomShowSlideList) -> Self {
+        Self {
+            name: name.into(),
+            id,
+            sld_lst,
+            ext_lst: None,
+        }
+    }
+
+    /// The custom show's name (`@name`).
+    pub fn name(&self) -> &ST_Xstring {
+        &self.name
+    }
+
+    /// Set the custom show's name.
+    pub fn set_name(&mut self, v: impl Into<ST_Xstring>) {
+        self.name = v.into();
+    }
+
+    /// The custom show's ID (`@id`).
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Set the custom show's ID.
+    pub fn set_id(&mut self, v: u64) {
+        self.id = v;
+    }
+
+    /// The custom show's slide list.
+    pub fn sld_lst(&self) -> &CustomShowSlideList {
+        &self.sld_lst
+    }
+
+    /// Set the custom show's slide list.
+    pub fn set_sld_lst(&mut self, v: CustomShowSlideList) {
+        self.sld_lst = v;
+    }
+
+    /// The custom show's extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the custom show's extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let name = attr(el, "name")
+            .map(ST_Xstring::from)
+            .ok_or_else(|| unsupported("missing name attribute on p:custShow"))?;
+        let id = attr_unsigned_int(el, "id")?
+            .ok_or_else(|| unsupported("missing id attribute on p:custShow"))?;
+        let mut sld_lst = None;
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            match child.local_name().as_ref() {
+                "sldLst" if sld_lst.is_none() => {
+                    sld_lst = Some(CustomShowSlideList::build(&child)?);
+                }
+                "extLst" if ext_lst.is_none() => {
+                    ext_lst = Some(Fragment::from_element(&child));
+                }
+                _ => {}
+            }
+        }
+        let sld_lst = sld_lst.ok_or_else(|| unsupported("missing sldLst on p:custShow"))?;
+        Ok(Self {
+            name,
+            id,
+            sld_lst,
+            ext_lst,
+        })
+    }
+}
+
+/// The custom-show list (`p:custShowLst`, the child of `p:presentation`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomShowList {
+    conformance: ConformanceClass,
+    shows: Vec<CustomShow>,
+}
+
+impl Default for CustomShowList {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl CustomShowList {
+    /// Create a new empty custom-show list.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            shows: Vec::new(),
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// The custom shows, in document order.
+    pub fn shows(&self) -> &[CustomShow] {
+        &self.shows
+    }
+
+    /// Append a custom show.
+    pub fn push(&mut self, show: CustomShow) {
+        self.shows.push(show);
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Presentation::expected_ns(conformance);
+        if el.local_name().as_ref() != "custShowLst" {
+            return Err(unsupported(format!(
+                "expected <custShowLst> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "custShowLst root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut shows = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "custShow" {
+                shows.push(CustomShow::build(&child)?);
+            }
+        }
+        Ok(Self { conformance, shows })
+    }
+
+    /// Serialize the custom-show list to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Presentation::expected_ns(self.conformance);
+        let r_ns = r_ns_for(ns);
+        let mut root = doc
+            .create_element("p:custShowLst", Some(ns.into()))
+            .expect("p:custShowLst");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        root.declare_namespace(Some("r"), r_ns).expect("xmlns:r");
+        for show in &self.shows {
+            let mut e = doc
+                .create_element("p:custShow", Some(ns.into()))
+                .expect("p:custShow");
+            e.set_attribute("name", None, Some(show.name.format()))
+                .expect("set name attribute");
+            set_unsigned_attr(&mut e, "id", Some(show.id));
+            let mut sld_lst = doc
+                .create_element("p:sldLst", Some(ns.into()))
+                .expect("p:sldLst");
+            for r in show.sld_lst.refs() {
+                let mut sld = doc
+                    .create_element("p:sld", Some(ns.into()))
+                    .expect("p:sld");
+                set_r_attr(&mut sld, r_ns, "r:id", Some(r.r_id()));
+                sld_lst.append_child(sld).expect("append p:sld");
+            }
+            e.append_child(sld_lst).expect("append p:sldLst");
+            if let Some(ext_lst) = &show.ext_lst {
+                ext_lst.append_into(&mut e);
+            }
+            root.append_child(e).expect("append p:custShow");
+        }
+        doc.append_child(root).expect("append p:custShowLst");
+        doc.to_string()
+    }
+}
+
+/// The presentation's photo album (`p:photoAlbum`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhotoAlbum {
+    conformance: ConformanceClass,
+    bw: Option<bool>,
+    show_captions: Option<bool>,
+    layout: Option<String>,
+    frame: Option<String>,
+    ext_lst: Option<Fragment>,
+}
+
+impl PhotoAlbum {
+    /// Create an empty photo album.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            bw: None,
+            show_captions: None,
+            layout: None,
+            frame: None,
+            ext_lst: None,
+        }
+    }
+
+    /// Whether the album is black-and-white (`@bw`).
+    pub fn bw(&self) -> Option<bool> {
+        self.bw
+    }
+
+    /// Set the black-and-white flag.
+    pub fn set_bw(&mut self, v: Option<bool>) {
+        self.bw = v;
+    }
+
+    /// Whether captions are shown (`@showCaptions`).
+    pub fn show_captions(&self) -> Option<bool> {
+        self.show_captions
+    }
+
+    /// Set the show-captions flag.
+    pub fn set_show_captions(&mut self, v: Option<bool>) {
+        self.show_captions = v;
+    }
+
+    /// The album layout (`@layout`).
+    pub fn layout(&self) -> Option<&str> {
+        self.layout.as_deref()
+    }
+
+    /// Set the album layout.
+    pub fn set_layout(&mut self, v: Option<impl Into<String>>) {
+        self.layout = v.map(Into::into);
+    }
+
+    /// The frame shape (`@frame`).
+    pub fn frame(&self) -> Option<&str> {
+        self.frame.as_deref()
+    }
+
+    /// Set the frame shape.
+    pub fn set_frame(&mut self, v: Option<impl Into<String>>) {
+        self.frame = v.map(Into::into);
+    }
+
+    /// The extension list (`p:extLst`), as a lossless fragment.
+    pub fn ext_lst(&self) -> Option<&Fragment> {
+        self.ext_lst.as_ref()
+    }
+
+    /// Set the extension list.
+    pub fn set_ext_lst(&mut self, v: Option<impl Into<Fragment>>) {
+        self.ext_lst = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let bw = parse_bool(el, "bw")?;
+        let show_captions = parse_bool(el, "showCaptions")?;
+        let layout = attr(el, "layout");
+        let frame = attr(el, "frame");
+        let mut ext_lst = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "extLst" && ext_lst.is_none() {
+                ext_lst = Some(Fragment::from_element(&child));
+            }
+        }
+        Ok(Self {
+            conformance,
+            bw,
+            show_captions,
+            layout,
+            frame,
+            ext_lst,
+        })
+    }
+
+    /// Serialize the photo album to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Presentation::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:photoAlbum", Some(ns.into()))
+            .expect("p:photoAlbum");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        set_bool_attr(&mut root, "bw", self.bw);
+        set_bool_attr(&mut root, "showCaptions", self.show_captions);
+        set_str_attr(&mut root, "layout", self.layout.as_deref());
+        set_str_attr(&mut root, "frame", self.frame.as_deref());
+        if let Some(ext_lst) = &self.ext_lst {
+            ext_lst.append_into(&mut root);
+        }
+        doc.append_child(root).expect("append p:photoAlbum");
+        doc.to_string()
+    }
+}
+
+/// A customer-data entry (`p:custData`, the child of `p:custDataLst`): a
+/// relationship id referencing external customer data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomerData {
+    r_id: ST_RelationshipId,
+}
+
+impl CustomerData {
+    /// Create a customer-data entry from a relationship id.
+    pub fn new(r_id: impl Into<ST_RelationshipId>) -> Self {
+        Self {
+            r_id: r_id.into(),
+        }
+    }
+
+    /// The referenced relationship (`r:id`).
+    pub fn r_id(&self) -> &ST_RelationshipId {
+        &self.r_id
+    }
+
+    /// Set the referenced relationship.
+    pub fn set_r_id(&mut self, v: impl Into<ST_RelationshipId>) {
+        self.r_id = v.into();
+    }
+}
+
+/// The customer-data list (`p:custDataLst`, the child of `p:presentation`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomerDataList {
+    conformance: ConformanceClass,
+    cust_data: Vec<CustomerData>,
+    tags: Option<ST_RelationshipId>,
+}
+
+impl Default for CustomerDataList {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl CustomerDataList {
+    /// Create a new empty customer-data list.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            cust_data: Vec::new(),
+            tags: None,
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// The customer-data entries, in document order.
+    pub fn cust_data(&self) -> &[CustomerData] {
+        &self.cust_data
+    }
+
+    /// Append a customer-data entry.
+    pub fn push(&mut self, entry: CustomerData) {
+        self.cust_data.push(entry);
+    }
+
+    /// The tags relationship (`p:tags`, optional).
+    pub fn tags(&self) -> Option<&ST_RelationshipId> {
+        self.tags.as_ref()
+    }
+
+    /// Set the tags relationship, or `None` to clear.
+    pub fn set_tags(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.tags = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Presentation::expected_ns(conformance);
+        if el.local_name().as_ref() != "custDataLst" {
+            return Err(unsupported(format!(
+                "expected <custDataLst> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "custDataLst root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut cust_data = Vec::new();
+        let mut tags = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            match child.local_name().as_ref() {
+                "custData" => {
+                    let rid = relationship_attr(&child)
+                        .ok_or_else(|| unsupported("missing r:id on p:custData"))?;
+                    cust_data.push(CustomerData::new(ST_RelationshipId::parse(&rid)?));
+                }
+                "tags" if tags.is_none() => {
+                    let rid = relationship_attr(&child)
+                        .ok_or_else(|| unsupported("missing r:id on p:tags"))?;
+                    tags = Some(ST_RelationshipId::parse(&rid)?);
+                }
+                _ => {}
+            }
+        }
+        Ok(Self {
+            conformance,
+            cust_data,
+            tags,
+        })
+    }
+
+    /// Serialize the customer-data list to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Presentation::expected_ns(self.conformance);
+        let r_ns = r_ns_for(ns);
+        let mut root = doc
+            .create_element("p:custDataLst", Some(ns.into()))
+            .expect("p:custDataLst");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        root.declare_namespace(Some("r"), r_ns).expect("xmlns:r");
+        for entry in &self.cust_data {
+            let mut e = doc
+                .create_element("p:custData", Some(ns.into()))
+                .expect("p:custData");
+            set_r_attr(&mut e, r_ns, "r:id", Some(entry.r_id()));
+            root.append_child(e).expect("append p:custData");
+        }
+        if let Some(tags) = &self.tags {
+            let mut e = doc
+                .create_element("p:tags", Some(ns.into()))
+                .expect("p:tags");
+            set_r_attr(&mut e, r_ns, "r:id", Some(tags));
+            root.append_child(e).expect("append p:tags");
+        }
+        doc.append_child(root).expect("append p:custDataLst");
+        doc.to_string()
+    }
+}
+
+/// One embedded font of the embedded-font list (`p:embeddedFont`, the child of
+/// `p:embeddedFontLst`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EmbeddedFont {
+    typeface: Option<String>,
+    regular: Option<ST_RelationshipId>,
+    bold: Option<ST_RelationshipId>,
+    italic: Option<ST_RelationshipId>,
+    bold_italic: Option<ST_RelationshipId>,
+}
+
+impl EmbeddedFont {
+    /// Create an embedded font entry with the given typeface.
+    pub fn new(typeface: impl Into<String>) -> Self {
+        Self {
+            typeface: Some(typeface.into()),
+            ..Self::default()
+        }
+    }
+
+    /// The font's `typeface` attribute.
+    pub fn typeface(&self) -> Option<&str> {
+        self.typeface.as_deref()
+    }
+
+    /// Set the font's `typeface` attribute, or `None` to clear.
+    pub fn set_typeface(&mut self, v: Option<impl Into<String>>) {
+        self.typeface = v.map(Into::into);
+    }
+
+    /// The `r:id` of the regular font face part.
+    pub fn regular(&self) -> Option<&ST_RelationshipId> {
+        self.regular.as_ref()
+    }
+
+    /// Set the regular font face relationship, or `None` to clear.
+    pub fn set_regular(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.regular = v.map(Into::into);
+    }
+
+    /// The `r:id` of the bold font face part.
+    pub fn bold(&self) -> Option<&ST_RelationshipId> {
+        self.bold.as_ref()
+    }
+
+    /// Set the bold font face relationship, or `None` to clear.
+    pub fn set_bold(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.bold = v.map(Into::into);
+    }
+
+    /// The `r:id` of the italic font face part.
+    pub fn italic(&self) -> Option<&ST_RelationshipId> {
+        self.italic.as_ref()
+    }
+
+    /// Set the italic font face relationship, or `None` to clear.
+    pub fn set_italic(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.italic = v.map(Into::into);
+    }
+
+    /// The `r:id` of the bold-italic font face part.
+    pub fn bold_italic(&self) -> Option<&ST_RelationshipId> {
+        self.bold_italic.as_ref()
+    }
+
+    /// Set the bold-italic font face relationship, or `None` to clear.
+    pub fn set_bold_italic(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.bold_italic = v.map(Into::into);
+    }
+}
+
+/// The embedded-font list (`p:embeddedFontLst`, the child of `p:presentation`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddedFontList {
+    conformance: ConformanceClass,
+    fonts: Vec<EmbeddedFont>,
+}
+
+impl Default for EmbeddedFontList {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl EmbeddedFontList {
+    /// Create a new empty embedded-font list.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            fonts: Vec::new(),
+        }
+    }
+
+    /// The conformance class.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// The embedded fonts, in document order.
+    pub fn fonts(&self) -> &[EmbeddedFont] {
+        &self.fonts
+    }
+
+    /// Append an embedded font.
+    pub fn push(&mut self, font: EmbeddedFont) {
+        self.fonts.push(font);
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Presentation::expected_ns(conformance);
+        if el.local_name().as_ref() != "embeddedFontLst" {
+            return Err(unsupported(format!(
+                "expected <embeddedFontLst> but got <{}>",
+                el.local_name()
+            )));
+        }
+        if el.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "embeddedFontLst root namespace does not match conformance {conformance:?}"
+            )));
+        }
+        let mut fonts = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "embeddedFont" {
+                fonts.push(build_embedded_font(&child)?);
+            }
+        }
+        Ok(Self { conformance, fonts })
+    }
+
+    /// Serialize the embedded-font list to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Presentation::expected_ns(self.conformance);
+        let r_ns = r_ns_for(ns);
+        let a_ns = a_ns_for(ns);
+        let mut root = doc
+            .create_element("p:embeddedFontLst", Some(ns.into()))
+            .expect("p:embeddedFontLst");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        root.declare_namespace(Some("r"), r_ns).expect("xmlns:r");
+        root.declare_namespace(Some("a"), a_ns).expect("xmlns:a");
+        for font in &self.fonts {
+            let mut e = doc
+                .create_element("p:embeddedFont", Some(ns.into()))
+                .expect("p:embeddedFont");
+            if let Some(typeface) = &font.typeface {
+                let mut font_el = doc
+                    .create_element("p:font", Some(ns.into()))
+                    .expect("p:font");
+                font_el
+                    .set_attribute("typeface", None, Some(typeface))
+                    .expect("set typeface");
+                e.append_child(font_el).expect("append p:font");
+            }
+            set_r_child(&mut e, &doc, ns, r_ns, "regular", font.regular());
+            set_r_child(&mut e, &doc, ns, r_ns, "bold", font.bold());
+            set_r_child(&mut e, &doc, ns, r_ns, "italic", font.italic());
+            set_r_child(&mut e, &doc, ns, r_ns, "boldItalic", font.bold_italic());
+            root.append_child(e).expect("append p:embeddedFont");
+        }
+        doc.append_child(root).expect("append p:embeddedFontLst");
+        doc.to_string()
+    }
+}
+
+/// Build an [`EmbeddedFont`] from an `p:embeddedFont` element.
+fn build_embedded_font(
+    el: &XmlElement,
+) -> Result<EmbeddedFont, OOXMLPartError> {
+    let mut typeface = None;
+    let mut regular = None;
+    let mut bold = None;
+    let mut italic = None;
+    let mut bold_italic = None;
+    let mut cursor = el.first_element_child();
+    while let Some(child) = cursor {
+        cursor = child.next_element_sibling();
+        match child.local_name().as_ref() {
+            "font" if typeface.is_none() => {
+                typeface = attr(&child, "typeface");
+            }
+            "regular" if regular.is_none() => {
+                regular = relationship_attr(&child).map(ST_RelationshipId::new);
+            }
+            "bold" if bold.is_none() => {
+                bold = relationship_attr(&child).map(ST_RelationshipId::new);
+            }
+            "italic" if italic.is_none() => {
+                italic = relationship_attr(&child).map(ST_RelationshipId::new);
+            }
+            "boldItalic" if bold_italic.is_none() => {
+                bold_italic = relationship_attr(&child).map(ST_RelationshipId::new);
+            }
+            _ => {}
+        }
+    }
+    Ok(EmbeddedFont {
+        typeface,
+        regular,
+        bold,
+        italic,
+        bold_italic,
+    })
+}
+
+/// Append an optional `p:`-namespaced child element carrying an `r:id`.
+fn set_r_child(
+    parent: &mut XmlElement,
+    doc: &anyxml::tree::Document,
+    ns: &str,
+    r_ns: &str,
+    local: &str,
+    v: Option<&ST_RelationshipId>,
+) {
+    if let Some(v) = v {
+        let qname: String = format!("p:{local}");
+        let mut e = doc.create_element(qname.as_str(), Some(ns.into())).expect("p: child");
+        set_r_attr(&mut e, r_ns, "r:id", Some(v));
+        parent.append_child(e).expect("append p: child");
+    }
+}
+
+/// A text list style (`a:lstStyle` content model: `defPPr` plus `lvl1pPr` ..
+/// `lvl9pPr`). Used for the presentation's default text style and the notes
+/// master's style slots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextListStyle {
+    conformance: ConformanceClass,
+    def_ppr: Vec<Fragment>,
+    lvl_ppr: Vec<Vec<Fragment>>,
+}
+
+impl TextListStyle {
+    /// Create a new empty text list style.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            def_ppr: Vec::new(),
+            lvl_ppr: vec![Vec::new(); 9],
+        }
+    }
+
+    /// The default paragraph properties (`defPPr`), as lossless fragments.
+    pub fn def_ppr(&self) -> &[Fragment] {
+        &self.def_ppr
+    }
+
+    /// Set the default paragraph properties.
+    pub fn set_def_ppr(&mut self, v: Vec<impl Into<Fragment>>) {
+        self.def_ppr = v.into_iter().map(Into::into).collect();
+    }
+
+    /// The level-`n` paragraph properties (`lvl{n}pPr`), 1-based, as lossless
+    /// fragments.
+    pub fn lvl_ppr(&self, level: usize) -> &[Fragment] {
+        self.lvl_ppr.get(level.saturating_sub(1)).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Set the level-`n` paragraph properties (`lvl{n}pPr`), 1-based.
+    pub fn set_lvl_ppr(&mut self, level: usize, v: Vec<impl Into<Fragment>>) {
+        if (1..=9).contains(&level) {
+            self.lvl_ppr[level - 1] = v.into_iter().map(Into::into).collect();
+        }
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let mut def_ppr = Vec::new();
+        let mut lvl_ppr = vec![Vec::new(); 9];
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            let name: String = child.local_name().as_ref().to_string();
+            if name == "defPPr" {
+                def_ppr.push(Fragment::from_element(&child));
+            } else if let Some(rest) = name.strip_prefix("lvl").and_then(|r| r.strip_suffix("pPr"))
+                && let Ok(level) = rest.parse::<usize>()
+                && (1..=9).contains(&level)
+            {
+                lvl_ppr[level - 1].push(Fragment::from_element(&child));
+            }
+        }
+        Ok(Self {
+            conformance,
+            def_ppr,
+            lvl_ppr,
+        })
+    }
+
+    /// Append the list-style child elements (`defPPr`, `lvl1pPr`-`lvl9pPr`,
+    /// `extLst`) to `parent`, which is the schema-valid parent element
+    /// (`p:defaultTextStyle` or `a:lstStyle`).
+    pub fn append_children(&self, parent: &mut XmlElement) {
+        for ppr in &self.def_ppr {
+            ppr.append_into(parent);
+        }
+        for lvl in &self.lvl_ppr {
+            for ppr in lvl {
+                ppr.append_into(parent);
+            }
+        }
+    }
+
+    /// Serialize the text list style to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let a_ns = if self.conformance == ConformanceClass::Strict {
+            crate::ooxml::A_NS
+        } else {
+            crate::ooxml::A_NS_TRANSITIONAL
+        };
+        let mut root = doc
+            .create_element("a:lstStyle", Some(a_ns.into()))
+            .expect("a:lstStyle");
+        root.declare_namespace(Some("a"), a_ns).expect("xmlns:a");
+        self.append_children(&mut root);
+        doc.append_child(root).expect("append a:lstStyle");
+        doc.to_string()
+    }
+}
+
+/// The presentation's modify verifier (`p:modifyVerifier`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModifyVerifier {
+    conformance: ConformanceClass,
+    algorithm_name: Option<String>,
+    hash_value: Option<String>,
+    salt_value: Option<String>,
+    spin_value: Option<u64>,
+    crypt_provider_type: Option<String>,
+    crypt_algorithm_class: Option<String>,
+    crypt_algorithm_type: Option<String>,
+    crypt_algorithm_sid: Option<u64>,
+    spin_count: Option<u64>,
+    salt_data: Option<String>,
+    hash_data: Option<String>,
+    crypt_provider: Option<String>,
+    alg_id_ext: Option<u64>,
+    alg_id_ext_source: Option<String>,
+    crypt_provider_type_ext: Option<u64>,
+}
+
+impl ModifyVerifier {
+    /// Create an empty modify verifier.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            algorithm_name: None,
+            hash_value: None,
+            salt_value: None,
+            spin_value: None,
+            crypt_provider_type: None,
+            crypt_algorithm_class: None,
+            crypt_algorithm_type: None,
+            crypt_algorithm_sid: None,
+            spin_count: None,
+            salt_data: None,
+            hash_data: None,
+            crypt_provider: None,
+            alg_id_ext: None,
+            alg_id_ext_source: None,
+            crypt_provider_type_ext: None,
+        }
+    }
+
+    /// The hashing algorithm name (`@algorithmName`).
+    pub fn algorithm_name(&self) -> Option<&str> {
+        self.algorithm_name.as_deref()
+    }
+
+    /// Set the hashing algorithm name.
+    pub fn set_algorithm_name(&mut self, v: Option<impl Into<String>>) {
+        self.algorithm_name = v.map(Into::into);
+    }
+
+    /// The hash value (`@hashValue`).
+    pub fn hash_value(&self) -> Option<&str> {
+        self.hash_value.as_deref()
+    }
+
+    /// Set the hash value.
+    pub fn set_hash_value(&mut self, v: Option<impl Into<String>>) {
+        self.hash_value = v.map(Into::into);
+    }
+
+    /// The salt value (`@saltValue`).
+    pub fn salt_value(&self) -> Option<&str> {
+        self.salt_value.as_deref()
+    }
+
+    /// Set the salt value.
+    pub fn set_salt_value(&mut self, v: Option<impl Into<String>>) {
+        self.salt_value = v.map(Into::into);
+    }
+
+    /// The spin value (`@spinValue`).
+    pub fn spin_value(&self) -> Option<u64> {
+        self.spin_value
+    }
+
+    /// Set the spin value.
+    pub fn set_spin_value(&mut self, v: Option<u64>) {
+        self.spin_value = v;
+    }
+
+    /// The cryptographic provider type (`@cryptProviderType`).
+    pub fn crypt_provider_type(&self) -> Option<&str> {
+        self.crypt_provider_type.as_deref()
+    }
+
+    /// Set the cryptographic provider type.
+    pub fn set_crypt_provider_type(&mut self, v: Option<impl Into<String>>) {
+        self.crypt_provider_type = v.map(Into::into);
+    }
+
+    /// The cryptographic algorithm class (`@cryptAlgorithmClass`).
+    pub fn crypt_algorithm_class(&self) -> Option<&str> {
+        self.crypt_algorithm_class.as_deref()
+    }
+
+    /// Set the cryptographic algorithm class.
+    pub fn set_crypt_algorithm_class(&mut self, v: Option<impl Into<String>>) {
+        self.crypt_algorithm_class = v.map(Into::into);
+    }
+
+    /// The cryptographic algorithm type (`@cryptAlgorithmType`).
+    pub fn crypt_algorithm_type(&self) -> Option<&str> {
+        self.crypt_algorithm_type.as_deref()
+    }
+
+    /// Set the cryptographic algorithm type.
+    pub fn set_crypt_algorithm_type(&mut self, v: Option<impl Into<String>>) {
+        self.crypt_algorithm_type = v.map(Into::into);
+    }
+
+    /// The cryptographic algorithm ID (`@cryptAlgorithmSid`).
+    pub fn crypt_algorithm_sid(&self) -> Option<u64> {
+        self.crypt_algorithm_sid
+    }
+
+    /// Set the cryptographic algorithm ID.
+    pub fn set_crypt_algorithm_sid(&mut self, v: Option<u64>) {
+        self.crypt_algorithm_sid = v;
+    }
+
+    /// The spin count (`@spinCount`).
+    pub fn spin_count(&self) -> Option<u64> {
+        self.spin_count
+    }
+
+    /// Set the spin count.
+    pub fn set_spin_count(&mut self, v: Option<u64>) {
+        self.spin_count = v;
+    }
+
+    /// The salt data (`@saltData`).
+    pub fn salt_data(&self) -> Option<&str> {
+        self.salt_data.as_deref()
+    }
+
+    /// Set the salt data.
+    pub fn set_salt_data(&mut self, v: Option<impl Into<String>>) {
+        self.salt_data = v.map(Into::into);
+    }
+
+    /// The hash data (`@hashData`).
+    pub fn hash_data(&self) -> Option<&str> {
+        self.hash_data.as_deref()
+    }
+
+    /// Set the hash data.
+    pub fn set_hash_data(&mut self, v: Option<impl Into<String>>) {
+        self.hash_data = v.map(Into::into);
+    }
+
+    /// The cryptographic provider (`@cryptProvider`).
+    pub fn crypt_provider(&self) -> Option<&str> {
+        self.crypt_provider.as_deref()
+    }
+
+    /// Set the cryptographic provider.
+    pub fn set_crypt_provider(&mut self, v: Option<impl Into<String>>) {
+        self.crypt_provider = v.map(Into::into);
+    }
+
+    /// The extended algorithm ID (`@algIdExt`).
+    pub fn alg_id_ext(&self) -> Option<u64> {
+        self.alg_id_ext
+    }
+
+    /// Set the extended algorithm ID.
+    pub fn set_alg_id_ext(&mut self, v: Option<u64>) {
+        self.alg_id_ext = v;
+    }
+
+    /// The extended algorithm ID source (`@algIdExtSource`).
+    pub fn alg_id_ext_source(&self) -> Option<&str> {
+        self.alg_id_ext_source.as_deref()
+    }
+
+    /// Set the extended algorithm ID source.
+    pub fn set_alg_id_ext_source(&mut self, v: Option<impl Into<String>>) {
+        self.alg_id_ext_source = v.map(Into::into);
+    }
+
+    /// The extended cryptographic provider type (`@cryptProviderTypeExt`).
+    pub fn crypt_provider_type_ext(&self) -> Option<u64> {
+        self.crypt_provider_type_ext
+    }
+
+    /// Set the extended cryptographic provider type.
+    pub fn set_crypt_provider_type_ext(&mut self, v: Option<u64>) {
+        self.crypt_provider_type_ext = v;
+    }
+
+    fn build(el: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        Ok(Self {
+            conformance,
+            algorithm_name: attr(el, "algorithmName"),
+            hash_value: attr_base64(el, "hashValue")?,
+            salt_value: attr_base64(el, "saltValue")?,
+            spin_value: attr_unsigned_int(el, "spinValue")?,
+            crypt_provider_type: attr(el, "cryptProviderType"),
+            crypt_algorithm_class: attr(el, "cryptAlgorithmClass"),
+            crypt_algorithm_type: attr(el, "cryptAlgorithmType"),
+            crypt_algorithm_sid: attr_unsigned_int(el, "cryptAlgorithmSid")?,
+            spin_count: attr_unsigned_int(el, "spinCount")?,
+            salt_data: attr_base64(el, "saltData")?,
+            hash_data: attr_base64(el, "hashData")?,
+            crypt_provider: attr(el, "cryptProvider"),
+            alg_id_ext: attr_unsigned_int(el, "algIdExt")?,
+            alg_id_ext_source: attr(el, "algIdExtSource"),
+            crypt_provider_type_ext: attr_unsigned_int(el, "cryptProviderTypeExt")?,
+        })
+    }
+
+    /// Serialize the modify verifier to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Presentation::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("p:modifyVerifier", Some(ns.into()))
+            .expect("p:modifyVerifier");
+        root.declare_namespace(Some("p"), ns).expect("xmlns:p");
+        set_str_attr(&mut root, "algorithmName", self.algorithm_name.as_deref());
+        set_base64_attr(&mut root, "hashValue", self.hash_value.as_deref());
+        set_base64_attr(&mut root, "saltValue", self.salt_value.as_deref());
+        set_unsigned_attr(&mut root, "spinValue", self.spin_value);
+        set_str_attr(&mut root, "cryptProviderType", self.crypt_provider_type.as_deref());
+        set_str_attr(&mut root, "cryptAlgorithmClass", self.crypt_algorithm_class.as_deref());
+        set_str_attr(&mut root, "cryptAlgorithmType", self.crypt_algorithm_type.as_deref());
+        set_unsigned_attr(&mut root, "cryptAlgorithmSid", self.crypt_algorithm_sid);
+        set_unsigned_attr(&mut root, "spinCount", self.spin_count);
+        set_base64_attr(&mut root, "saltData", self.salt_data.as_deref());
+        set_base64_attr(&mut root, "hashData", self.hash_data.as_deref());
+        set_str_attr(&mut root, "cryptProvider", self.crypt_provider.as_deref());
+        set_unsigned_attr(&mut root, "algIdExt", self.alg_id_ext);
+        set_str_attr(&mut root, "algIdExtSource", self.alg_id_ext_source.as_deref());
+        set_unsigned_attr(&mut root, "cryptProviderTypeExt", self.crypt_provider_type_ext);
+        doc.append_child(root).expect("append p:modifyVerifier");
+        doc.to_string()
+    }
+}
+
 /// An empty strict-conformance color map.
 const EMPTY_CLR_MAP_STRICT: &str = concat!(
     "<p:clrMap xmlns:p=\"http://purl.oclc.org/ooxml/presentationml/main\" ",
@@ -4444,6 +5553,90 @@ mod tests {
         assert_eq!(reparsed.sld_sz().unwrap().cx(), 9144000);
         assert_eq!(reparsed.notes_sz().cx().to_string(), "6858000");
         assert_eq!(reparsed.kinsoku().unwrap().inval_st_chars().format(), "(![{");
+    }
+
+    #[test]
+    fn round_trip_presentation_children_strict() {
+        let mut pres = Presentation::with_conformance(ConformanceClass::Strict);
+        pres.set_smart_tags(Some(ST_RelationshipId::new("rId10")));
+        let mut fonts = EmbeddedFontList::with_conformance(ConformanceClass::Strict);
+        fonts.push(EmbeddedFont::new("Arial"));
+        pres.set_embedded_font_lst(Some(fonts));
+        let mut shows = CustomShowList::with_conformance(ConformanceClass::Strict);
+        let mut sld_lst = CustomShowSlideList::new();
+        sld_lst.push(CustomShowSlideRef::new(ST_RelationshipId::new("rId1")));
+        shows.push(CustomShow::new(ST_Xstring::new("My Show"), 1, sld_lst));
+        pres.set_cust_show_lst(Some(shows));
+        pres.set_photo_album(Some(PhotoAlbum::with_conformance(ConformanceClass::Strict)));
+        let mut cust = CustomerDataList::with_conformance(ConformanceClass::Strict);
+        cust.push(CustomerData::new(ST_RelationshipId::new("rId20")));
+        cust.set_tags(Some(ST_RelationshipId::new("rId21")));
+        pres.set_cust_data_lst(Some(cust));
+        let mut style = TextListStyle::with_conformance(ConformanceClass::Strict);
+        style.set_def_ppr(vec![Fragment::new(
+            "<a:defPPr xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\"><a:defRPr/></a:defPPr>",
+        )]);
+        pres.set_default_text_style(Some(style));
+        let mut verifier = ModifyVerifier::with_conformance(ConformanceClass::Strict);
+        verifier.set_algorithm_name(Some("SHA-512"));
+        verifier.set_spin_value(Some(100000));
+        pres.set_modify_verifier(Some(verifier));
+
+        let xml = pres.to_xml();
+        let reparsed = Presentation::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped presentation with children must validate and parse");
+        assert_eq!(reparsed.smart_tags().unwrap().format(), "rId10");
+        assert_eq!(reparsed.embedded_font_lst().unwrap().fonts().len(), 1);
+        assert_eq!(
+            reparsed.embedded_font_lst().unwrap().fonts()[0].typeface(),
+            Some("Arial")
+        );
+        assert_eq!(reparsed.cust_show_lst().unwrap().shows().len(), 1);
+        assert_eq!(
+            reparsed.cust_show_lst().unwrap().shows()[0].name().format(),
+            "My Show"
+        );
+        assert_eq!(reparsed.cust_show_lst().unwrap().shows()[0].sld_lst().refs().len(), 1);
+        assert!(reparsed.photo_album().is_some());
+        assert_eq!(reparsed.cust_data_lst().unwrap().cust_data().len(), 1);
+        assert_eq!(
+            reparsed.cust_data_lst().unwrap().tags().unwrap().format(),
+            "rId21"
+        );
+        assert_eq!(
+            reparsed.default_text_style().unwrap().def_ppr().len(),
+            1
+        );
+        assert_eq!(
+            reparsed.modify_verifier().unwrap().algorithm_name(),
+            Some("SHA-512")
+        );
+        assert_eq!(reparsed.modify_verifier().unwrap().spin_value(), Some(100000));
+    }
+
+    #[test]
+    fn round_trip_presentation_children_transitional() {
+        let mut pres = Presentation::with_conformance(ConformanceClass::Transitional);
+        pres.set_smart_tags(Some(ST_RelationshipId::new("rId10")));
+        let mut fonts = EmbeddedFontList::with_conformance(ConformanceClass::Transitional);
+        fonts.push(EmbeddedFont::new("Arial"));
+        pres.set_embedded_font_lst(Some(fonts));
+        let mut shows = CustomShowList::with_conformance(ConformanceClass::Transitional);
+        let mut sld_lst = CustomShowSlideList::new();
+        sld_lst.push(CustomShowSlideRef::new(ST_RelationshipId::new("rId1")));
+        shows.push(CustomShow::new(ST_Xstring::new("My Show"), 1, sld_lst));
+        pres.set_cust_show_lst(Some(shows));
+        let mut cust = CustomerDataList::with_conformance(ConformanceClass::Transitional);
+        cust.push(CustomerData::new(ST_RelationshipId::new("rId20")));
+        pres.set_cust_data_lst(Some(cust));
+
+        let xml = pres.to_xml();
+        let reparsed = Presentation::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("round-tripped transitional presentation with children must validate and parse");
+        assert_eq!(reparsed.smart_tags().unwrap().format(), "rId10");
+        assert_eq!(reparsed.embedded_font_lst().unwrap().fonts().len(), 1);
+        assert_eq!(reparsed.cust_show_lst().unwrap().shows().len(), 1);
+        assert_eq!(reparsed.cust_data_lst().unwrap().cust_data().len(), 1);
     }
 }
 
