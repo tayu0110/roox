@@ -18,8 +18,12 @@
 //! Only the workbook-level children the current model covers are preserved by
 //! [`Workbook::from_xml`]; the remaining children the schema allows (function
 //! groups, external references, pivot caches, smart tags, web publishing,
-//! revision logs, extension lists) are dropped. Worksheet parts (the parts the
-//! `sml:sheet` relationships point at) are not yet modelled.
+//! revision logs, extension lists) are dropped.
+//!
+//! In addition to the workbook part, this module also models the comment
+//! part: [`Comments`] (the `sml:comments` part, `/xl/comments{n}.xml`), with
+//! [`Comment`], [`CommentPr`], [`CommentAnchor`], [`AnchorMarker`],
+//! [`CommentText`] and [`CommentTextRun`].
 //!
 //! Both conformance classes are supported; the conformance carried on the
 //! [`Workbook`] determines the default namespace used when serializing
@@ -34,6 +38,7 @@
 use anyxml::sax::XMLReader;
 use anyxml::tree::{Element as XmlElement, TreeBuildHandler};
 
+use crate::ooxml::drawingml::Fragment;
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{ST_Guid, ST_RelationshipId, ST_Xstring};
@@ -5558,6 +5563,949 @@ impl MRUColors {
     }
 }
 
+/// The SpreadsheetML DrawingML spreadsheet-Drawing namespace (`xdr`), strict.
+pub(crate) const XDR_NS: &str = "http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing";
+/// The SpreadsheetML DrawingML spreadsheet-Drawing namespace (`xdr`),
+/// transitional.
+pub(crate) const XDR_NS_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+
+/// Derive the SpreadsheetML Drawing (`xdr`) namespace from the SpreadsheetML
+/// namespace (they are in lockstep per conformance class).
+fn xdr_ns_for(sml_ns: &str) -> &'static str {
+    if sml_ns == SML_NS {
+        XDR_NS
+    } else {
+        XDR_NS_TRANSITIONAL
+    }
+}
+
+/// A marker (`xdr:from` / `xdr:to`) locating an anchor against the sheet grid
+/// (`sml_CT_ObjectAnchor`'s positioning children).
+///
+/// The marker's four children are unqualified in the schema (the drawing
+/// grammar's default namespace is the `xdr` namespace); the offsets are
+/// `a:ST_Coordinate` values kept as lossless [`Fragment`]s.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnchorMarker {
+    col: i64,
+    col_off: Vec<Fragment>,
+    row: i64,
+    row_off: Vec<Fragment>,
+}
+
+impl AnchorMarker {
+    /// Create a new marker with the given grid position and offsets.
+    ///
+    /// The offsets are `a:ST_Coordinate` values; pass empty vectors for the
+    /// default (zero) offsets.
+    pub fn new(
+        col: i64,
+        col_off: Vec<impl Into<Fragment>>,
+        row: i64,
+        row_off: Vec<impl Into<Fragment>>,
+    ) -> Self {
+        Self {
+            col,
+            col_off: col_off.into_iter().map(Into::into).collect(),
+            row,
+            row_off: row_off.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// The column index (`xdr:col`).
+    pub fn col(&self) -> i64 {
+        self.col
+    }
+
+    /// Set the column index.
+    pub fn set_col(&mut self, v: i64) {
+        self.col = v;
+    }
+
+    /// The column offset (`xdr:colOff`), as lossless fragments.
+    pub fn col_off(&self) -> &[Fragment] {
+        &self.col_off
+    }
+
+    /// The row index (`xdr:row`).
+    pub fn row(&self) -> i64 {
+        self.row
+    }
+
+    /// Set the row index.
+    pub fn set_row(&mut self, v: i64) {
+        self.row = v;
+    }
+
+    /// The row offset (`xdr:rowOff`), as lossless fragments.
+    pub fn row_off(&self) -> &[Fragment] {
+        &self.row_off
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let mut col = None;
+        let mut col_off = Vec::new();
+        let mut row = None;
+        let mut row_off = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            let name: String = child.local_name().as_ref().to_string();
+            match name.as_str() {
+                "col" => col = child.text_content().parse::<i64>().ok(),
+                "colOff" => col_off.push(Fragment::from_element(&child)),
+                "row" => row = child.text_content().parse::<i64>().ok(),
+                "rowOff" => row_off.push(Fragment::from_element(&child)),
+                _ => {}
+            }
+        }
+        let Some(col) = col else {
+            return Err(unsupported("missing required <col> element in anchor marker"));
+        };
+        let Some(row) = row else {
+            return Err(unsupported("missing required <row> element in anchor marker"));
+        };
+        Ok(Self {
+            col,
+            col_off,
+            row,
+            row_off,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, xdr_ns: &str, a_ns: &str) {
+        let _ = a_ns;
+        let doc = el.owner_document();
+        let mut col_el = doc
+            .create_element("xdr:col", Some(xdr_ns.into()))
+            .expect("xdr:col");
+        col_el
+            .append_child(doc.create_text(self.col.to_string()).expect("text"))
+            .expect("append text");
+        el.append_child(col_el).expect("append xdr:col");
+        if self.col_off.is_empty() {
+            let mut col_off_el = doc
+                .create_element("xdr:colOff", Some(xdr_ns.into()))
+                .expect("xdr:colOff");
+            col_off_el
+                .append_child(doc.create_text("0".to_string()).expect("text"))
+                .expect("append text");
+            el.append_child(col_off_el).expect("append xdr:colOff");
+        } else {
+            for off in &self.col_off {
+                off.append_into(el);
+            }
+        }
+        let mut row_el = doc
+            .create_element("xdr:row", Some(xdr_ns.into()))
+            .expect("xdr:row");
+        row_el
+            .append_child(doc.create_text(self.row.to_string()).expect("text"))
+            .expect("append text");
+        el.append_child(row_el).expect("append xdr:row");
+        if self.row_off.is_empty() {
+            let mut row_off_el = doc
+                .create_element("xdr:rowOff", Some(xdr_ns.into()))
+                .expect("xdr:rowOff");
+            row_off_el
+                .append_child(doc.create_text("0".to_string()).expect("text"))
+                .expect("append text");
+            el.append_child(row_off_el).expect("append xdr:rowOff");
+        } else {
+            for off in &self.row_off {
+                off.append_into(el);
+            }
+        }
+    }
+}
+
+/// The anchor of a comment's shape (`sml:commentPr`'s `xdr:anchor`): the
+/// comment box's two-cell anchor with its two optional positioning attributes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentAnchor {
+    move_with_cells: Option<bool>,
+    size_with_cells: Option<bool>,
+    from: AnchorMarker,
+    to: AnchorMarker,
+}
+
+impl CommentAnchor {
+    /// Create a new two-cell anchor from `from` and `to` markers.
+    pub fn new(from: AnchorMarker, to: AnchorMarker) -> Self {
+        Self {
+            move_with_cells: None,
+            size_with_cells: None,
+            from,
+            to,
+        }
+    }
+
+    /// Whether the comment moves with the cells (`@moveWithCells`).
+    pub fn move_with_cells(&self) -> Option<bool> {
+        self.move_with_cells
+    }
+
+    /// Set the move-with-cells flag.
+    pub fn set_move_with_cells(&mut self, v: Option<bool>) {
+        self.move_with_cells = v;
+    }
+
+    /// Whether the comment's size follows the cells (`@sizeWithCells`).
+    pub fn size_with_cells(&self) -> Option<bool> {
+        self.size_with_cells
+    }
+
+    /// Set the size-with-cells flag.
+    pub fn set_size_with_cells(&mut self, v: Option<bool>) {
+        self.size_with_cells = v;
+    }
+
+    /// The anchor's starting marker (`xdr:from`).
+    pub fn from(&self) -> &AnchorMarker {
+        &self.from
+    }
+
+    /// The anchor's ending marker (`xdr:to`).
+    pub fn to(&self) -> &AnchorMarker {
+        &self.to
+    }
+
+    /// Set the starting marker.
+    pub fn set_from(&mut self, v: AnchorMarker) {
+        self.from = v;
+    }
+
+    /// Set the ending marker.
+    pub fn set_to(&mut self, v: AnchorMarker) {
+        self.to = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let move_with_cells = parse_bool(el, "moveWithCells")?;
+        let size_with_cells = parse_bool(el, "sizeWithCells")?;
+        let mut from = None;
+        let mut to = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            let name: String = child.local_name().as_ref().to_string();
+            if name == "from" && from.is_none() {
+                from = Some(AnchorMarker::build(&child)?);
+            } else if name == "to" && to.is_none() {
+                to = Some(AnchorMarker::build(&child)?);
+            }
+        }
+        let Some(from) = from else {
+            return Err(unsupported("missing required <from> element in comment anchor"));
+        };
+        let Some(to) = to else {
+            return Err(unsupported("missing required <to> element in comment anchor"));
+        };
+        Ok(Self {
+            move_with_cells,
+            size_with_cells,
+            from,
+            to,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, xdr_ns: &str, a_ns: &str) {
+        set_bool_attr(el, "moveWithCells", self.move_with_cells);
+        set_bool_attr(el, "sizeWithCells", self.size_with_cells);
+        let mut from_el = el
+            .owner_document()
+            .create_element("xdr:from", Some(xdr_ns.into()))
+            .expect("xdr:from");
+        self.from.append(&mut from_el, xdr_ns, a_ns);
+        el.append_child(from_el).expect("append xdr:from");
+        let mut to_el = el
+            .owner_document()
+            .create_element("xdr:to", Some(xdr_ns.into()))
+            .expect("xdr:to");
+        self.to.append(&mut to_el, xdr_ns, a_ns);
+        el.append_child(to_el).expect("append xdr:to");
+    }
+}
+
+/// The comment-shape display properties (`sml:commentPr`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentPr {
+    locked: Option<bool>,
+    default_size: Option<bool>,
+    print: Option<bool>,
+    disabled: Option<bool>,
+    auto_fill: Option<bool>,
+    auto_line: Option<bool>,
+    alt_text: Option<ST_Xstring>,
+    text_h_align: Option<String>,
+    text_v_align: Option<String>,
+    lock_text: Option<bool>,
+    just_last_x: Option<bool>,
+    auto_scale: Option<bool>,
+    anchor: CommentAnchor,
+}
+
+impl CommentPr {
+    /// Create a new empty comment-shape property set.
+    pub fn new(anchor: CommentAnchor) -> Self {
+        Self {
+            locked: None,
+            default_size: None,
+            print: None,
+            disabled: None,
+            auto_fill: None,
+            auto_line: None,
+            alt_text: None,
+            text_h_align: None,
+            text_v_align: None,
+            lock_text: None,
+            just_last_x: None,
+            auto_scale: None,
+            anchor,
+        }
+    }
+
+    /// Whether the comment is locked (`@locked`).
+    pub fn locked(&self) -> Option<bool> {
+        self.locked
+    }
+
+    /// Set the locked flag.
+    pub fn set_locked(&mut self, v: Option<bool>) {
+        self.locked = v;
+    }
+
+    /// Whether the comment uses the default size (`@defaultSize`).
+    pub fn default_size(&self) -> Option<bool> {
+        self.default_size
+    }
+
+    /// Set the default-size flag.
+    pub fn set_default_size(&mut self, v: Option<bool>) {
+        self.default_size = v;
+    }
+
+    /// Whether the comment is printed (`@print`).
+    pub fn print(&self) -> Option<bool> {
+        self.print
+    }
+
+    /// Set the print flag.
+    pub fn set_print(&mut self, v: Option<bool>) {
+        self.print = v;
+    }
+
+    /// Whether the comment is disabled (`@disabled`).
+    pub fn disabled(&self) -> Option<bool> {
+        self.disabled
+    }
+
+    /// Set the disabled flag.
+    pub fn set_disabled(&mut self, v: Option<bool>) {
+        self.disabled = v;
+    }
+
+    /// Whether the comment auto-fills (`@autoFill`).
+    pub fn auto_fill(&self) -> Option<bool> {
+        self.auto_fill
+    }
+
+    /// Set the auto-fill flag.
+    pub fn set_auto_fill(&mut self, v: Option<bool>) {
+        self.auto_fill = v;
+    }
+
+    /// Whether the comment auto-lines (`@autoLine`).
+    pub fn auto_line(&self) -> Option<bool> {
+        self.auto_line
+    }
+
+    /// Set the auto-line flag.
+    pub fn set_auto_line(&mut self, v: Option<bool>) {
+        self.auto_line = v;
+    }
+
+    /// The alternative text (`@altText`).
+    pub fn alt_text(&self) -> Option<&ST_Xstring> {
+        self.alt_text.as_ref()
+    }
+
+    /// Set the alternative text.
+    pub fn set_alt_text(&mut self, v: Option<impl Into<ST_Xstring>>) {
+        self.alt_text = v.map(Into::into);
+    }
+
+    /// The horizontal text alignment (`@textHAlign`).
+    pub fn text_h_align(&self) -> Option<&str> {
+        self.text_h_align.as_deref()
+    }
+
+    /// Set the horizontal text alignment.
+    pub fn set_text_h_align(&mut self, v: Option<impl Into<String>>) {
+        self.text_h_align = v.map(Into::into);
+    }
+
+    /// The vertical text alignment (`@textVAlign`).
+    pub fn text_v_align(&self) -> Option<&str> {
+        self.text_v_align.as_deref()
+    }
+
+    /// Set the vertical text alignment.
+    pub fn set_text_v_align(&mut self, v: Option<impl Into<String>>) {
+        self.text_v_align = v.map(Into::into);
+    }
+
+    /// Whether the comment text is locked (`@lockText`).
+    pub fn lock_text(&self) -> Option<bool> {
+        self.lock_text
+    }
+
+    /// Set the lock-text flag.
+    pub fn set_lock_text(&mut self, v: Option<bool>) {
+        self.lock_text = v;
+    }
+
+    /// Whether only the last `X` comments are shown (`@justLastX`).
+    pub fn just_last_x(&self) -> Option<bool> {
+        self.just_last_x
+    }
+
+    /// Set the just-last-X flag.
+    pub fn set_just_last_x(&mut self, v: Option<bool>) {
+        self.just_last_x = v;
+    }
+
+    /// Whether the comment auto-scales (`@autoScale`).
+    pub fn auto_scale(&self) -> Option<bool> {
+        self.auto_scale
+    }
+
+    /// Set the auto-scale flag.
+    pub fn set_auto_scale(&mut self, v: Option<bool>) {
+        self.auto_scale = v;
+    }
+
+    /// The comment box's anchor.
+    pub fn anchor(&self) -> &CommentAnchor {
+        &self.anchor
+    }
+
+    /// Set the anchor.
+    pub fn set_anchor(&mut self, v: CommentAnchor) {
+        self.anchor = v;
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let locked = parse_bool(el, "locked")?;
+        let default_size = parse_bool(el, "defaultSize")?;
+        let print = parse_bool(el, "print")?;
+        let disabled = parse_bool(el, "disabled")?;
+        let auto_fill = parse_bool(el, "autoFill")?;
+        let auto_line = parse_bool(el, "autoLine")?;
+        let alt_text = attr(el, "altText").map(ST_Xstring::from);
+        let text_h_align = attr(el, "textHAlign");
+        let text_v_align = attr(el, "textVAlign");
+        let lock_text = parse_bool(el, "lockText")?;
+        let just_last_x = parse_bool(el, "justLastX")?;
+        let auto_scale = parse_bool(el, "autoScale")?;
+        let mut anchor = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.local_name().as_ref() == "anchor" && anchor.is_none() {
+                anchor = Some(CommentAnchor::build(&child)?);
+            }
+        }
+        let Some(anchor) = anchor else {
+            return Err(unsupported("missing required <anchor> element in commentPr"));
+        };
+        Ok(Self {
+            locked,
+            default_size,
+            print,
+            disabled,
+            auto_fill,
+            auto_line,
+            alt_text,
+            text_h_align,
+            text_v_align,
+            lock_text,
+            just_last_x,
+            auto_scale,
+            anchor,
+        })
+    }
+
+    fn append(&self, el: &mut XmlElement, xdr_ns: &str, a_ns: &str) {
+        set_bool_attr(el, "locked", self.locked);
+        set_bool_attr(el, "defaultSize", self.default_size);
+        set_bool_attr(el, "print", self.print);
+        set_bool_attr(el, "disabled", self.disabled);
+        set_bool_attr(el, "autoFill", self.auto_fill);
+        set_bool_attr(el, "autoLine", self.auto_line);
+        set_literal_attr(el, "altText", self.alt_text.as_ref());
+        set_str_attr(el, "textHAlign", self.text_h_align.as_deref());
+        set_str_attr(el, "textVAlign", self.text_v_align.as_deref());
+        set_bool_attr(el, "lockText", self.lock_text);
+        set_bool_attr(el, "justLastX", self.just_last_x);
+        set_bool_attr(el, "autoScale", self.auto_scale);
+        let mut anchor_el = el
+            .owner_document()
+            .create_element("sml:anchor", Some(el.namespace_name().unwrap_or_default()))
+            .expect("sml:anchor");
+        self.anchor.append(&mut anchor_el, xdr_ns, a_ns);
+        el.append_child(anchor_el).expect("append sml:anchor");
+    }
+}
+
+/// A comment text run (`sml:r` inside `sml:text`): a run's properties and its
+/// text, kept as lossless fragments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentTextRun {
+    r_pr: Vec<Fragment>,
+    t: Vec<Fragment>,
+}
+
+impl CommentTextRun {
+    /// Create a new comment text run.
+    pub fn new(r_pr: Vec<impl Into<Fragment>>, t: Vec<impl Into<Fragment>>) -> Self {
+        Self {
+            r_pr: r_pr.into_iter().map(Into::into).collect(),
+            t: t.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// The run's properties (`sml:rPr`), as lossless fragments.
+    pub fn r_pr(&self) -> &[Fragment] {
+        &self.r_pr
+    }
+
+    /// The run's text (`sml:t`), as lossless fragments.
+    pub fn t(&self) -> &[Fragment] {
+        &self.t
+    }
+}
+
+/// A comment's rich text (`sml:text`, an `sml_CT_Rst`): an optional plain-text
+/// child plus rich runs, kept as lossless fragments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentText {
+    t: Vec<Fragment>,
+    runs: Vec<Fragment>,
+}
+
+impl CommentText {
+    /// Create a new comment text container.
+    pub fn new(t: Vec<impl Into<Fragment>>, runs: Vec<impl Into<Fragment>>) -> Self {
+        Self {
+            t: t.into_iter().map(Into::into).collect(),
+            runs: runs.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// The plain-text child (`sml:t`), as lossless fragments.
+    pub fn t(&self) -> &[Fragment] {
+        &self.t
+    }
+
+    /// The rich runs (`sml:r`), as lossless fragments.
+    pub fn runs(&self) -> &[Fragment] {
+        &self.runs
+    }
+
+    fn build(el: &XmlElement) -> Result<Self, OOXMLPartError> {
+        let mut t = Vec::new();
+        let mut runs = Vec::new();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            let name: String = child.local_name().as_ref().to_string();
+            if name == "t" {
+                t.push(Fragment::from_element(&child));
+            } else if name == "r" {
+                runs.push(Fragment::from_element(&child));
+            }
+        }
+        Ok(Self { t, runs })
+    }
+}
+
+/// A comment (`sml:comment`): one author's note on a cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    r#ref: String,
+    author_id: u64,
+    guid: Option<ST_Guid>,
+    shape_id: Option<u64>,
+    text: CommentText,
+    comment_pr: Option<CommentPr>,
+}
+
+impl Comment {
+    /// Create a new comment for the given cell reference and author index.
+    pub fn new(
+        r#ref: impl Into<String>,
+        author_id: u64,
+        text: CommentText,
+        comment_pr: Option<CommentPr>,
+    ) -> Self {
+        Self {
+            r#ref: r#ref.into(),
+            author_id,
+            guid: None,
+            shape_id: None,
+            text,
+            comment_pr,
+        }
+    }
+
+    /// The commented cell reference (`@ref`).
+    pub fn r#ref(&self) -> &str {
+        &self.r#ref
+    }
+
+    /// Set the commented cell reference.
+    pub fn set_ref(&mut self, v: impl Into<String>) {
+        self.r#ref = v.into();
+    }
+
+    /// The index of the comment's author in the part's author list
+    /// (`@authorId`).
+    pub fn author_id(&self) -> u64 {
+        self.author_id
+    }
+
+    /// Set the author index.
+    pub fn set_author_id(&mut self, v: u64) {
+        self.author_id = v;
+    }
+
+    /// The comment's GUID (`@guid`).
+    pub fn guid(&self) -> Option<&ST_Guid> {
+        self.guid.as_ref()
+    }
+
+    /// Set the GUID.
+    pub fn set_guid(&mut self, v: Option<impl Into<ST_Guid>>) {
+        self.guid = v.map(Into::into);
+    }
+
+    /// The comment shape's id (`@shapeId`).
+    pub fn shape_id(&self) -> Option<u64> {
+        self.shape_id
+    }
+
+    /// Set the shape id.
+    pub fn set_shape_id(&mut self, v: Option<u64>) {
+        self.shape_id = v;
+    }
+
+    /// The comment's text.
+    pub fn text(&self) -> &CommentText {
+        &self.text
+    }
+
+    /// Set the text.
+    pub fn set_text(&mut self, v: CommentText) {
+        self.text = v;
+    }
+
+    /// The comment's shape display properties (`sml:commentPr`).
+    pub fn comment_pr(&self) -> Option<&CommentPr> {
+        self.comment_pr.as_ref()
+    }
+
+    /// Set the comment-shape properties.
+    pub fn set_comment_pr(&mut self, v: Option<CommentPr>) {
+        self.comment_pr = v;
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let r#ref = attr(el, "ref").ok_or_else(|| {
+            unsupported("missing required ref attribute on comment")
+        })?;
+        let author_id = attr_unsigned_int(el, "authorId")?.ok_or_else(|| {
+            unsupported("missing required authorId attribute on comment")
+        })?;
+        let guid = match attr(el, "guid") {
+            Some(v) => Some(ST_Guid::parse(&v)?),
+            None => None,
+        };
+        let shape_id = attr_unsigned_int(el, "shapeId")?;
+        let mut text = None;
+        let mut comment_pr = None;
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "text" if text.is_none() => text = Some(CommentText::build(&child)?),
+                "commentPr" if comment_pr.is_none() => {
+                    comment_pr = Some(CommentPr::build(&child)?)
+                }
+                _ => {}
+            }
+        }
+        let Some(text) = text else {
+            return Err(unsupported("missing required text element on comment"));
+        };
+        Ok(Self {
+            r#ref,
+            author_id,
+            guid,
+            shape_id,
+            text,
+            comment_pr,
+        })
+    }
+}
+
+/// The SpreadsheetML comments part (`sml:comments`): the workbook's cell
+/// comments and their authors.
+///
+/// The part maps to the schema type `sml_CT_Comments`:
+///
+/// ```text
+/// sml:comments            -> Comments
+///   sml:authors           -> (required) author name list
+///   sml:commentList       -> (required) comment list
+///   sml:extLst?           -> dropped (not modelled)
+/// ```
+///
+/// Both conformance classes are supported; the conformance carried on the
+/// [`Comments`] determines the default namespace used when serializing and the
+/// RELAX NG schema used when validating with [`Comments::from_xml`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comments {
+    conformance: ConformanceClass,
+    authors: Vec<ST_Xstring>,
+    comments: Vec<Comment>,
+}
+
+impl Default for Comments {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl Comments {
+    /// Create a new empty comments part with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            authors: Vec::new(),
+            comments: Vec::new(),
+        }
+    }
+
+    /// The conformance class this part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    /// The author names, in order (the index of a name in this list is the
+    /// `authorId` a comment refers to).
+    pub fn authors(&self) -> &[ST_Xstring] {
+        &self.authors
+    }
+
+    /// The author names, mutably.
+    pub fn authors_mut(&mut self) -> &mut Vec<ST_Xstring> {
+        &mut self.authors
+    }
+
+    /// Append an author name.
+    pub fn push_author(&mut self, name: impl Into<ST_Xstring>) {
+        self.authors.push(name.into());
+    }
+
+    /// The comments, in order.
+    pub fn comments(&self) -> &[Comment] {
+        &self.comments
+    }
+
+    /// The comments, mutably.
+    pub fn comments_mut(&mut self) -> &mut Vec<Comment> {
+        &mut self.comments
+    }
+
+    /// Append a comment.
+    pub fn push_comment(&mut self, comment: Comment) {
+        self.comments.push(comment);
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            SML_NS
+        } else {
+            SML_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a SpreadsheetML comments part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the current model.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        crate::ooxml::with_large_stack(move || {
+            let root = validate_xml(PartName::SpreadsheetMLComments, conformance, xml)?;
+            Self::build(&root, conformance)
+        })
+    }
+
+    /// Parse without RELAX NG validation.
+    pub fn from_xml_unchecked(
+        xml: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let mut reader = XMLReader::builder()
+            .set_handler(TreeBuildHandler::default())
+            .build();
+        reader
+            .parse_str(xml, None)
+            .map_err(OOXMLPartError::XMLError)?;
+        let root = reader
+            .handler
+            .document
+            .document_element()
+            .ok_or_else(|| unsupported("no document element in source XML"))?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "comments" {
+            return Err(unsupported(format!(
+                "expected <comments> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "comments root namespace does not match conformance {conformance:?} (expected {expected_ns})"
+            )));
+        }
+        let mut authors = Vec::new();
+        let mut comments = Vec::new();
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            cursor = child.next_element_sibling();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                continue;
+            }
+            match child.local_name().as_ref() {
+                "authors" => {
+                    let mut ac = child.first_element_child();
+                    while let Some(author) = ac {
+                        ac = author.next_element_sibling();
+                        if author.local_name().as_ref() == "author"
+                            && author.namespace_name().as_deref() == Some(expected_ns)
+                        {
+                            authors.push(ST_Xstring::from(author.text_content().to_string()));
+                        }
+                    }
+                }
+                "commentList" => {
+                    let mut cc = child.first_element_child();
+                    while let Some(comment) = cc {
+                        cc = comment.next_element_sibling();
+                        if comment.local_name().as_ref() == "comment"
+                            && comment.namespace_name().as_deref() == Some(expected_ns)
+                        {
+                            comments.push(Comment::build(&comment, expected_ns)?);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(Self {
+            conformance,
+            authors,
+            comments,
+        })
+    }
+
+    /// Serialize the comments part to an XML string.
+    ///
+    /// The default namespace used is determined by the conformance class.
+    pub fn to_xml(&self) -> String {
+        let mut doc = anyxml::tree::Document::new();
+        let ns = Self::expected_ns(self.conformance);
+        let mut root = doc
+            .create_element("sml:comments", Some(ns.into()))
+            .expect("sml:comments");
+        root.declare_namespace(Some("sml"), ns).expect("xmlns:sml");
+        root.declare_namespace(Some("xdr"), xdr_ns_for(ns)).expect("xmlns:xdr");
+        let mut authors_el = doc
+            .create_element("sml:authors", Some(ns.into()))
+            .expect("sml:authors");
+        for author in &self.authors {
+            let mut author_el = doc
+                .create_element("sml:author", Some(ns.into()))
+                .expect("sml:author");
+            author_el
+                .append_child(doc.create_text(author.format()).expect("text"))
+                .expect("append text");
+            authors_el.append_child(author_el).expect("append sml:author");
+        }
+        root.append_child(authors_el).expect("append sml:authors");
+        let mut comment_list_el = doc
+            .create_element("sml:commentList", Some(ns.into()))
+            .expect("sml:commentList");
+        for comment in &self.comments {
+            let mut comment_el = doc
+                .create_element("sml:comment", Some(ns.into()))
+                .expect("sml:comment");
+            comment_el.set_attribute("ref", None, Some(comment.r#ref()))
+                .expect("set ref attribute");
+            comment_el.set_attribute("authorId", None, Some(&comment.author_id().to_string()))
+                .expect("set authorId attribute");
+            if let Some(guid) = comment.guid() {
+                comment_el
+                    .set_attribute("guid", None, Some(guid.format()))
+                    .expect("set guid attribute");
+            }
+            if let Some(shape_id) = comment.shape_id() {
+                comment_el
+                    .set_attribute("shapeId", None, Some(&shape_id.to_string()))
+                    .expect("set shapeId attribute");
+            }
+            let mut text_el = doc
+                .create_element("sml:text", Some(ns.into()))
+                .expect("sml:text");
+            for t in comment.text().t() {
+                t.append_into(&mut text_el);
+            }
+            for run in comment.text().runs() {
+                run.append_into(&mut text_el);
+            }
+            comment_el.append_child(text_el).expect("append sml:text");
+            if let Some(pr) = comment.comment_pr() {
+                let mut pr_el = doc
+                    .create_element("sml:commentPr", Some(ns.into()))
+                    .expect("sml:commentPr");
+                pr.append(&mut pr_el, xdr_ns_for(ns), crate::ooxml::A_NS);
+                comment_el.append_child(pr_el).expect("append sml:commentPr");
+            }
+            comment_list_el
+                .append_child(comment_el)
+                .expect("append sml:comment");
+        }
+        root.append_child(comment_list_el).expect("append sml:commentList");
+        doc.append_child(root).expect("append sml:comments");
+        doc.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6014,5 +6962,78 @@ mod tests {
             "Arial"
         );
         assert_eq!(reparsed.dxfs().expect("dxfs").dxfs().len(), 1);
+    }
+
+    fn sample_anchor() -> CommentAnchor {
+        CommentAnchor::new(
+            AnchorMarker::new(0, Vec::<Fragment>::new(), 0, Vec::<Fragment>::new()),
+            AnchorMarker::new(2, Vec::<Fragment>::new(), 3, Vec::<Fragment>::new()),
+        )
+    }
+
+    fn sample_text(ns: &str) -> CommentText {
+        CommentText::new(
+            vec![Fragment::new(format!(
+                "<sml:t xmlns:sml=\"{ns}\">Hello</sml:t>"
+            ))],
+            Vec::<Fragment>::new(),
+        )
+    }
+
+    fn sample_comment(ns: &str) -> Comment {
+        let mut comment = Comment::new("B2", 0, sample_text(ns), None);
+        comment.set_comment_pr(Some(CommentPr::new(sample_anchor())));
+        comment
+    }
+
+    #[test]
+    fn round_trip_comments_strict() {
+        let mut comments = Comments::with_conformance(ConformanceClass::Strict);
+        comments.push_author(ST_Xstring::new("Author One"));
+        comments.push_comment(sample_comment(SML_NS));
+
+        let xml = comments.to_xml();
+        let reparsed = Comments::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round-tripped strict comments must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+        assert_eq!(reparsed.authors().len(), 1);
+        assert_eq!(reparsed.authors()[0].format(), "Author One");
+        assert_eq!(reparsed.comments().len(), 1);
+        assert_eq!(reparsed.comments()[0].r#ref(), "B2");
+        assert_eq!(reparsed.comments()[0].author_id(), 0);
+        let pr = reparsed.comments()[0].comment_pr().expect("commentPr");
+        assert_eq!(pr.anchor().from().col(), 0);
+        assert_eq!(pr.anchor().to().row(), 3);
+    }
+
+    #[test]
+    fn round_trip_comments_transitional() {
+        let mut comments = Comments::with_conformance(ConformanceClass::Transitional);
+        comments.push_author(ST_Xstring::new("Author One"));
+        let mut comment = sample_comment(SML_NS_TRANSITIONAL);
+        comment.set_guid(Some(ST_Guid::parse("{11111111-2222-3333-4444-555555555555}").expect("guid")));
+        comment.set_shape_id(Some(1025));
+        comments.push_comment(comment);
+
+        let xml = comments.to_xml();
+        let reparsed = Comments::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("round-tripped transitional comments must validate and parse");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+        assert_eq!(reparsed.comments().len(), 1);
+        assert_eq!(
+            reparsed.comments()[0].guid().expect("guid").format(),
+            "{11111111-2222-3333-4444-555555555555}"
+        );
+        assert_eq!(reparsed.comments()[0].shape_id(), Some(1025));
+    }
+
+    #[test]
+    fn empty_comments_part_round_trips() {
+        let comments = Comments::with_conformance(ConformanceClass::Strict);
+        let xml = comments.to_xml();
+        let reparsed = Comments::from_xml(&xml, ConformanceClass::Strict)
+            .expect("empty comments part must validate and parse");
+        assert!(reparsed.authors().is_empty());
+        assert!(reparsed.comments().is_empty());
     }
 }
