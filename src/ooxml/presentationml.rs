@@ -39,7 +39,9 @@
 //! album, customer data, smart tags, the extension list) are preserved
 //! losslessly as [`Fragment`]s. The slide, slide-layout, slide-master,
 //! notes-master, notes-slide, and handout-master parts (the parts the `r:id`
-//! attributes and the ID lists point at) are not yet modelled.
+//! attributes and the ID lists point at) are modelled in this crate and
+//! bridged to the OPC package by
+//! [`PresentationML`](crate::opc::PresentationML).
 //!
 //! Both conformance classes are supported; the conformance carried on the
 //! [`Presentation`] determines the default namespace used when serializing

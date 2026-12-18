@@ -27,6 +27,15 @@
 //!   and a presentation properties part `docProps/presProps1.xml`
 //!   (`application/vnd.openxmlformats-officedocument.presentationml.presProps+xml`),
 //!   each referenced from the presentation part through its relationship type;
+//! - optionally, a comments part `comments/comment1.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.comments+xml`),
+//!   a comment authors part `commentAuthors/authors1.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml`),
+//!   a user-defined tags part `tags/tag1.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.tags+xml`),
+//!   and a slide synchronization data part `slideSyncData/slideSyncData1.xml`
+//!   (`application/vnd.openxmlformats-officedocument.presentationml.slideSyncData+xml`),
+//!   each referenced from the presentation part through its relationship type;
 //! - optionally, a DrawingML theme part `ppt/theme/theme1.xml`, referenced
 //!   from the presentation part through the `theme` relationship type.
 //!
