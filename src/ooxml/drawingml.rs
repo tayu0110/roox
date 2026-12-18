@@ -416,23 +416,23 @@ impl PosSize2D {
             cy: PosCoord::E(cy),
         }
     }
-    #[allow(unused)]
-    pub(crate) fn cx(&self) -> &PosCoord {
+    /// The width coordinate.
+    pub fn cx(&self) -> &PosCoord {
         &self.cx
     }
-    #[allow(unused)]
-    pub(crate) fn cy(&self) -> &PosCoord {
+    /// The height coordinate.
+    pub fn cy(&self) -> &PosCoord {
         &self.cy
     }
 
-    fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
+    pub(crate) fn build(el: &XmlElement, ns: &Ns) -> Result<Self, OOXMLPartError> {
         Ok(Self {
             cx: PosCoord::parse(&attr_req(el, ns.a, "cx", "<size>")?)?,
             cy: PosCoord::parse(&attr_req(el, ns.a, "cy", "<size>")?)?,
         })
     }
 
-    fn append(&self, e: &mut XmlElement, ns: &Ns) {
+    pub(crate) fn append(&self, e: &mut XmlElement, ns: &Ns) {
         set_a(e, "cx", ns.a, &self.cx.to_string());
         set_a(e, "cy", ns.a, &self.cy.to_string());
     }
