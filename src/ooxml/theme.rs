@@ -17,6 +17,10 @@
 //!   a:extLst              (optional)
 //! ```
 //!
+//! A theme override (`a:themeOverride`) carries the same three schemes —
+//! a colour scheme, a font scheme, and a format scheme — as overrides for
+//! a single object. It is modelled by [`ThemeOverride`].
+//!
 //! # Namespaces
 //!
 //! DrawingML lives in its own namespace family, locked to the package
@@ -1671,6 +1675,173 @@ impl ObjectStyleDefaults {
     }
 }
 
+/// A DrawingML theme override (`a:themeOverride`).
+///
+/// An override carries the colour scheme, the font scheme, and the format
+/// scheme (`a:CT_BaseStylesOverride`) that replace the corresponding schemes
+/// of the package's theme for a single object, such as a table. The content
+/// model is `DrawingML_Theme_Override.rnc`:
+///
+/// ```text
+/// a:themeOverride
+///   a:clrScheme     (optional)
+///   a:fontScheme    (optional)
+///   a:fmtScheme     (optional)
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThemeOverride {
+    conformance: ConformanceClass,
+    clr_scheme: Option<ColorScheme>,
+    font_scheme: Option<FontScheme>,
+    fmt_scheme: Option<StyleMatrix>,
+}
+
+impl Default for ThemeOverride {
+    fn default() -> Self {
+        Self::with_conformance(ConformanceClass::Strict)
+    }
+}
+
+impl ThemeOverride {
+    /// Create an empty theme override with the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            clr_scheme: None,
+            font_scheme: None,
+            fmt_scheme: None,
+        }
+    }
+
+    /// The conformance class this override targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, conformance: ConformanceClass) {
+        self.conformance = conformance;
+    }
+
+    /// Whether this override carries any scheme at all.
+    pub fn is_empty(&self) -> bool {
+        self.clr_scheme.is_none() && self.font_scheme.is_none() && self.fmt_scheme.is_none()
+    }
+
+    /// The colour scheme override (`a:clrScheme`).
+    pub fn clr_scheme(&self) -> Option<&ColorScheme> {
+        self.clr_scheme.as_ref()
+    }
+
+    /// Set the colour scheme override, or `None` to clear.
+    pub fn set_clr_scheme(&mut self, v: Option<ColorScheme>) {
+        self.clr_scheme = v;
+    }
+
+    /// The colour scheme override, mutably.
+    pub fn clr_scheme_mut(&mut self) -> &mut ColorScheme {
+        self.clr_scheme.get_or_insert_with(|| ColorScheme::new(String::new()))
+    }
+
+    /// The font scheme override (`a:fontScheme`).
+    pub fn font_scheme(&self) -> Option<&FontScheme> {
+        self.font_scheme.as_ref()
+    }
+
+    /// Set the font scheme override, or `None` to clear.
+    pub fn set_font_scheme(&mut self, v: Option<FontScheme>) {
+        self.font_scheme = v;
+    }
+
+    /// The font scheme override, mutably.
+    pub fn font_scheme_mut(&mut self) -> &mut FontScheme {
+        self.font_scheme.get_or_insert_with(|| FontScheme::new(String::new()))
+    }
+
+    /// The format scheme override (`a:fmtScheme`).
+    pub fn fmt_scheme(&self) -> Option<&StyleMatrix> {
+        self.fmt_scheme.as_ref()
+    }
+
+    /// Set the format scheme override, or `None` to clear.
+    pub fn set_fmt_scheme(&mut self, v: Option<StyleMatrix>) {
+        self.fmt_scheme = v;
+    }
+
+    /// The format scheme override, mutably.
+    pub fn fmt_scheme_mut(&mut self) -> &mut StyleMatrix {
+        self.fmt_scheme.get_or_insert_with(|| StyleMatrix::new(String::new()))
+    }
+
+    /// The DrawingML namespace URI this override writes.
+    fn ns(&self) -> &'static str {
+        a_ns_for(self.conformance)
+    }
+
+    /// Read a theme override from an XML string, validating it against the
+    /// schema for the given conformance class.
+    ///
+    /// # Errors
+    /// Returns [`OOXMLPartError`] if the XML does not validate.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        crate::ooxml::with_large_stack(move || {
+            let root = validate_xml(PartName::DrawingMLThemeOverride, conformance, xml)?;
+            Self::build(&root, conformance)
+        })
+    }
+
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let ns = a_ns_for(conformance);
+        check_ns(root, ns)?;
+        if root.local_name().as_ref() != "themeOverride" {
+            return Err(unsupported(format!(
+                "expected <a:themeOverride> but found <a:{}>",
+                root.local_name()
+            )));
+        }
+        let clr_scheme = child(root, ns, "clrScheme")
+            .map(|el| ColorScheme::build(&el, conformance))
+            .transpose()?;
+        let font_scheme = child(root, ns, "fontScheme")
+            .map(|el| FontScheme::build(&el, conformance))
+            .transpose()?;
+        let fmt_scheme = child(root, ns, "fmtScheme")
+            .map(|el| StyleMatrix::build(&el, conformance))
+            .transpose()?;
+        Ok(Self {
+            conformance,
+            clr_scheme,
+            font_scheme,
+            fmt_scheme,
+        })
+    }
+
+    /// Serialize the theme override to an XML string.
+    pub fn to_xml(&self) -> String {
+        let mut doc = Document::new();
+        let ns = self.ns();
+        let mut root = a_el(&doc, "themeOverride", ns);
+        root.declare_namespace(Some(NS_PREFIX), ns).expect("xmlns:a");
+        if let Some(v) = &self.clr_scheme {
+            let mut el = a_el(&doc, "clrScheme", ns);
+            v.append_into(&mut el, &doc, ns);
+            root.append_child(el).expect("append a:clrScheme");
+        }
+        if let Some(v) = &self.font_scheme {
+            let mut el = a_el(&doc, "fontScheme", ns);
+            v.append_into(&mut el, &doc, ns);
+            root.append_child(el).expect("append a:fontScheme");
+        }
+        if let Some(v) = &self.fmt_scheme {
+            let mut el = a_el(&doc, "fmtScheme", ns);
+            v.append_into(&mut el, &doc, ns);
+            root.append_child(el).expect("append a:fmtScheme");
+        }
+        doc.append_child(root).expect("append a:themeOverride");
+        doc.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1964,5 +2135,167 @@ mod tests {
         assert!(theme.extra_clr_scheme_lst().is_empty());
         assert!(theme.cust_clr_lst().is_empty());
         assert!(theme.is_empty());
+    }
+
+    fn minimal_theme_override_xml(ns: &str) -> String {
+        format!(
+            concat!(
+                "<a:themeOverride xmlns:a=\"{ns}\">",
+                "<a:clrScheme name=\"Override\">",
+                "<a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1>",
+                "<a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1>",
+                "<a:dk2><a:srgbClr val=\"1F497D\"/></a:dk2>",
+                "<a:lt2><a:srgbClr val=\"EEECE1\"/></a:lt2>",
+                "<a:accent1><a:srgbClr val=\"4F81BD\"/></a:accent1>",
+                "<a:accent2><a:srgbClr val=\"C0504D\"/></a:accent2>",
+                "<a:accent3><a:srgbClr val=\"9BBB59\"/></a:accent3>",
+                "<a:accent4><a:srgbClr val=\"8064A2\"/></a:accent4>",
+                "<a:accent5><a:srgbClr val=\"4BACC6\"/></a:accent5>",
+                "<a:accent6><a:srgbClr val=\"F79646\"/></a:accent6>",
+                "<a:hlink><a:srgbClr val=\"0000FF\"/></a:hlink>",
+                "<a:folHlink><a:srgbClr val=\"800080\"/></a:folHlink>",
+                "</a:clrScheme>",
+                "<a:fontScheme name=\"Override\">",
+                "<a:majorFont>",
+                "<a:latin typeface=\"Cambria\"/>",
+                "<a:ea typeface=\"\"/>",
+                "<a:cs typeface=\"\"/>",
+                "</a:majorFont>",
+                "<a:minorFont>",
+                "<a:latin typeface=\"Calibri\"/>",
+                "<a:ea typeface=\"\"/>",
+                "<a:cs typeface=\"\"/>",
+                "</a:minorFont>",
+                "</a:fontScheme>",
+                "<a:fmtScheme name=\"Override\">",
+                "<a:fillStyleLst>",
+                "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>",
+                "</a:fillStyleLst>",
+                "<a:lnStyleLst>",
+                "<a:ln w=\"9525\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln>",
+                "</a:lnStyleLst>",
+                "<a:effectStyleLst>",
+                "<a:effectStyle><a:effectLst/></a:effectStyle>",
+                "</a:effectStyleLst>",
+                "<a:bgFillStyleLst>",
+                "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>",
+                "</a:bgFillStyleLst>",
+                "</a:fmtScheme>",
+                "</a:themeOverride>",
+            ),
+            ns = ns,
+        )
+    }
+
+    #[test]
+    fn parse_minimal_theme_override_strict() {
+        let theme_override = ThemeOverride::from_xml(
+            &minimal_theme_override_xml(STRICT_NS),
+            ConformanceClass::Strict,
+        )
+        .expect("strict theme override must parse");
+        assert_eq!(theme_override.conformance(), ConformanceClass::Strict);
+        assert!(!theme_override.is_empty());
+        let clr_scheme = theme_override.clr_scheme().expect("clrScheme");
+        assert_eq!(clr_scheme.name(), "Override");
+        assert_eq!(
+            clr_scheme
+                .slot("hlink")
+                .expect("known slot")
+                .and_then(|c| c.attribute("val")),
+            Some("0000FF")
+        );
+        let font_scheme = theme_override.font_scheme().expect("fontScheme");
+        assert_eq!(
+            font_scheme
+                .major_font()
+                .expect("majorFont")
+                .latin()
+                .expect("latin")
+                .typeface(),
+            "Cambria"
+        );
+        let fmt_scheme = theme_override.fmt_scheme().expect("fmtScheme");
+        assert_eq!(fmt_scheme.name(), Some("Override"));
+        assert_eq!(fmt_scheme.fill_styles().len(), 1);
+    }
+
+    #[test]
+    fn parse_minimal_theme_override_transitional() {
+        let theme_override = ThemeOverride::from_xml(
+            &minimal_theme_override_xml(TRANSITIONAL_NS),
+            ConformanceClass::Transitional,
+        )
+        .expect("transitional theme override must parse");
+        assert_eq!(theme_override.conformance(), ConformanceClass::Transitional);
+        assert!(theme_override.clr_scheme().is_some());
+        assert!(theme_override.font_scheme().is_some());
+        assert!(theme_override.fmt_scheme().is_some());
+    }
+
+    #[test]
+    fn round_trip_minimal_theme_override_strict() {
+        let theme_override = ThemeOverride::from_xml(
+            &minimal_theme_override_xml(STRICT_NS),
+            ConformanceClass::Strict,
+        )
+        .expect("strict theme override must parse");
+        let xml = theme_override.to_xml();
+        assert!(xml.contains("<a:themeOverride"), "xml: {xml}");
+        assert!(xml.contains("xmlns:a=\""), "xml: {xml}");
+        let reparsed = ThemeOverride::from_xml(&xml, ConformanceClass::Strict)
+            .expect("round trip must validate");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
+        assert_eq!(
+            reparsed
+                .clr_scheme()
+                .expect("clrScheme")
+                .slot("hlink")
+                .expect("known slot")
+                .and_then(|c| c.attribute("val")),
+            Some("0000FF")
+        );
+        assert_eq!(reparsed.font_scheme().expect("fontScheme").name(), "Override");
+        assert_eq!(reparsed.fmt_scheme().expect("fmtScheme").name(), Some("Override"));
+    }
+
+    #[test]
+    fn round_trip_minimal_theme_override_transitional() {
+        let theme_override = ThemeOverride::from_xml(
+            &minimal_theme_override_xml(TRANSITIONAL_NS),
+            ConformanceClass::Transitional,
+        )
+        .expect("transitional theme override must parse");
+        let xml = theme_override.to_xml();
+        let reparsed = ThemeOverride::from_xml(&xml, ConformanceClass::Transitional)
+            .expect("round trip must validate");
+        assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
+        assert!(reparsed.clr_scheme().is_some());
+        assert!(reparsed.font_scheme().is_some());
+        assert!(reparsed.fmt_scheme().is_some());
+    }
+
+    #[test]
+    fn empty_theme_override_is_empty() {
+        let theme_override = ThemeOverride::with_conformance(ConformanceClass::Strict);
+        assert!(theme_override.is_empty());
+        assert!(theme_override.clr_scheme().is_none());
+        assert!(theme_override.font_scheme().is_none());
+        assert!(theme_override.fmt_scheme().is_none());
+    }
+
+    #[test]
+    fn theme_override_mut_accessors_build_schemes() {
+        let mut theme_override = ThemeOverride::with_conformance(ConformanceClass::Strict);
+        theme_override.clr_scheme_mut().set_name("C");
+        theme_override.font_scheme_mut().set_name("F");
+        theme_override.fmt_scheme_mut().set_name(Some("S"));
+        assert!(!theme_override.is_empty());
+
+        let xml = theme_override.to_xml();
+        assert!(xml.contains("<a:themeOverride"), "xml: {xml}");
+        assert!(xml.contains("<a:clrScheme"), "xml: {xml}");
+        assert!(xml.contains("<a:fontScheme"), "xml: {xml}");
+        assert!(xml.contains("<a:fmtScheme"), "xml: {xml}");
     }
 }
