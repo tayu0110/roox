@@ -18,21 +18,21 @@
 //!   @autoCompressPictures?    -> Option<bool>
 //!   @bookmarkIdSeed?           -> Option<u64>
 //!   @conformance?              -> Option<String>
-//!   p:sldMasterIdLst?        -> Option<PresentationIdList>
-//!   p:notesMasterIdLst?       -> Option<PresentationIdList>
-//!   p:handoutMasterIdLst?     -> Option<PresentationIdList>
-//!   p:sldIdLst?               -> Option<PresentationIdList>
-//!   p:sldSz?                  -> Option<SlideSize>
-//!   p:notesSz (required)      -> PosSize2D
-//!   p:smartTags?              -> Option<Fragment>
-//!   p:embeddedFontLst?        -> Option<Fragment>
-//!   p:custShowLst?            -> Option<Fragment>
-//!   p:photoAlbum?             -> Option<Fragment>
-//!   p:custDataLst?            -> Option<Fragment>
-//!   p:kinsoku?                -> Option<Kinsoku>
-//!   p:defaultTextStyle?       -> Option<Fragment>
-//!   p:modifyVerifier?         -> Option<Fragment>
-//!   p:extLst?                 -> Option<Fragment>
+//!   p:sldMasterIdLst?       -> Option<PresentationIdList>
+//!   p:notesMasterIdLst?      -> Option<PresentationIdList>
+//!   p:handoutMasterIdLst?    -> Option<PresentationIdList>
+//!   p:sldIdLst?              -> Option<PresentationIdList>
+//!   p:sldSz?                 -> Option<SlideSize>
+//!   p:notesSz (required)     -> PosSize2D
+//!   p:smartTags?             -> Option<Fragment>
+//!   p:embeddedFontLst?       -> Option<Fragment>
+//!   p:custShowLst?           -> Option<Fragment>
+//!   p:photoAlbum?            -> Option<Fragment>
+//!   p:custDataLst?           -> Option<Fragment>
+//!   p:kinsoku?               -> Option<Kinsoku>
+//!   p:defaultTextStyle?      -> Option<Fragment>
+//!   p:modifyVerifier?        -> Option<Fragment>
+//!   p:extLst?                -> Option<Fragment>
 //! ```
 //!
 //! The children that are not yet modelled (embedded fonts, custom shows, photo
@@ -41,6 +41,10 @@
 //! notes-master, notes-slide, and handout-master parts (the parts the `r:id`
 //! attributes and the ID lists point at) are modelled in this crate and
 //! bridged to the OPC package by
+//! [`PresentationML`](crate::opc::PresentationML). The DrawingML theme part
+//! (`ppt/theme/theme1.xml`) and theme override parts
+//! (`ppt/theme/themeOverride{n}.xml`) are modelled by [`Theme`](crate::ooxml::theme::Theme)
+//! and [`ThemeOverride`](crate::ooxml::theme::ThemeOverride) and bridged by
 //! [`PresentationML`](crate::opc::PresentationML).
 //!
 //! Both conformance classes are supported; the conformance carried on the

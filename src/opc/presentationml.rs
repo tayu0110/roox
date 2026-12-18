@@ -55,7 +55,7 @@ use crate::ooxml::presentationml::{
     CommentAuthors, Comments, HandoutMaster, NotesMaster, NotesSlide, Presentation, PresProps,
     Slide, SlideLayout, SlideMaster, SlideSyncData, UserDefinedTags, ViewProps,
 };
-use crate::ooxml::theme::Theme;
+use crate::ooxml::theme::{Theme, ThemeOverride};
 use crate::opc::{
     content_types::ContentTypes,
     error::PackageError,
@@ -254,6 +254,20 @@ pub const THEME_RELATIONSHIP_TYPE: &str =
 pub const THEME_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 
+/// The media type of a DrawingML theme override part.
+pub const THEME_OVERRIDE_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.themeOverride+xml";
+
+/// The theme override relationship type that names a theme override part
+/// (strict).
+pub const THEME_OVERRIDE_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/themeOverride";
+
+/// The theme override relationship type that names a theme override part
+/// (transitional).
+pub const THEME_OVERRIDE_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/themeOverride";
+
 /// An Office Open XML PresentationML presentation (a PowerPoint presentation).
 ///
 /// Hold one to build, read, and write PresentationML content from and to an
@@ -277,6 +291,7 @@ pub struct PresentationML {
     tags: Option<UserDefinedTags>,
     slide_sync_data: Option<SlideSyncData>,
     theme: Theme,
+    theme_overrides: Vec<ThemeOverride>,
 }
 
 impl PresentationML {
@@ -298,6 +313,7 @@ impl PresentationML {
             tags: None,
             slide_sync_data: None,
             theme: Theme::with_conformance(conformance),
+            theme_overrides: Vec::new(),
         }
     }
 
@@ -622,6 +638,18 @@ impl PresentationML {
         &mut self.theme
     }
 
+    /// The DrawingML theme override models, in package order.
+    pub fn theme_overrides(&self) -> &[ThemeOverride] {
+        &self.theme_overrides
+    }
+
+    /// Append a theme override to the presentation. Returns the index of the
+    /// new theme override.
+    pub fn push_theme_override(&mut self, override_: ThemeOverride) -> usize {
+        self.theme_overrides.push(override_);
+        self.theme_overrides.len() - 1
+    }
+
     /// Write this presentation to an OPC package.
     ///
     /// The returned package's `base_uri` is `base_uri`, its Media Types stream
@@ -716,6 +744,10 @@ impl PresentationML {
         }
         if !self.theme.is_empty() {
             content_types.set_override(THEME_PART_NAME, THEME_MEDIA_TYPE);
+        }
+        for index in 0..self.theme_overrides.len() {
+            let part_name = format!("ppt/theme/themeOverride{}.xml", index + 1);
+            content_types.set_override(&part_name, THEME_OVERRIDE_MEDIA_TYPE);
         }
         package.replace_content_types(content_types);
 
@@ -834,6 +866,21 @@ impl PresentationML {
         if !self.theme.is_empty() {
             next_rid += 1;
         }
+        let theme_override_relationship_type = match self.conformance {
+            ConformanceClass::Strict => THEME_OVERRIDE_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => THEME_OVERRIDE_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        for index in 0..self.theme_overrides.len() {
+            let r_id = format!("rId{}", next_rid + index);
+            let part_name = format!("theme/themeOverride{}.xml", index + 1);
+            presentation_rels.insert(Relationship::new(
+                r_id,
+                theme_override_relationship_type,
+                &part_name,
+                RelationshipMode::Internal,
+            )?);
+        }
+        next_rid += self.theme_overrides.len();
         for (index, _slide) in self.notes_slides.iter().enumerate() {
             let r_id = format!("rId{}", next_rid + index);
             let part_name = format!("notesSlides/notesSlide{}.xml", index + 1);
@@ -1073,6 +1120,16 @@ impl PresentationML {
             package.insert_part(theme_part);
         }
 
+        for (index, theme_override) in self.theme_overrides.iter().enumerate() {
+            let part_name = format!("ppt/theme/themeOverride{}.xml", index + 1);
+            let theme_override_part = Part::new(
+                &part_name,
+                Some(THEME_OVERRIDE_MEDIA_TYPE),
+                theme_override.to_xml(),
+            );
+            package.insert_part(theme_override_part);
+        }
+
         Ok(package)
     }
 
@@ -1111,6 +1168,7 @@ impl PresentationML {
         let tags = Self::resolve_tags(package, conformance)?;
         let slide_sync_data = Self::resolve_slide_sync_data(package, conformance)?;
         let theme = Self::resolve_theme(package, conformance)?;
+        let theme_overrides = Self::resolve_theme_overrides(package, conformance)?;
         Ok(Self {
             presentation,
             conformance,
@@ -1127,6 +1185,7 @@ impl PresentationML {
             tags,
             slide_sync_data,
             theme,
+            theme_overrides,
         })
     }
 
@@ -1343,6 +1402,34 @@ impl PresentationML {
         };
         let xml = part.text()?;
         Ok(Theme::from_xml(xml, conformance)?)
+    }
+
+    /// Resolve theme override models for the presentation part's
+    /// `themeOverride` relationships, in relationship order.
+    fn resolve_theme_overrides(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Vec<ThemeOverride>, PackageError> {
+        let Some(presentation_part_name) = Self::presentation_part_name(package) else {
+            return Ok(Vec::new());
+        };
+        let Some(rels) = package.relationships_of(&presentation_part_name) else {
+            return Ok(Vec::new());
+        };
+        let is_theme_override = |r: &&Relationship| {
+            r.r#type() == THEME_OVERRIDE_RELATIONSHIP_TYPE
+                || r.r#type() == THEME_OVERRIDE_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let mut overrides = Vec::new();
+        for rel in rels.iter().filter(is_theme_override) {
+            let part_name = rels.resolved(rel)?;
+            let Some(part) = package.part(&part_name) else {
+                return Err(PackageError::MissingRequiredPart(part_name));
+            };
+            let xml = part.text()?;
+            overrides.push(ThemeOverride::from_xml(xml, conformance)?);
+        }
+        Ok(overrides)
     }
 
     /// Resolve handout master models for each entry of the presentation's
@@ -1973,5 +2060,127 @@ mod tests {
             .slide_sync_data()
             .expect("slide sync data part must round trip");
         assert_eq!(sync_data.server_sld_id(), "slide2");
+    }
+
+    fn minimal_theme_override_xml(conformance: ConformanceClass) -> String {
+        let ns = match conformance {
+            ConformanceClass::Strict => crate::ooxml::A_NS,
+            ConformanceClass::Transitional => crate::ooxml::A_NS_TRANSITIONAL,
+        };
+        format!(
+            concat!(
+                "<a:themeOverride xmlns:a=\"{ns}\">",
+                "<a:clrScheme name=\"Override\">",
+                "<a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1>",
+                "<a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1>",
+                "<a:dk2><a:srgbClr val=\"1F497D\"/></a:dk2>",
+                "<a:lt2><a:srgbClr val=\"EEECE1\"/></a:lt2>",
+                "<a:accent1><a:srgbClr val=\"4F81BD\"/></a:accent1>",
+                "<a:accent2><a:srgbClr val=\"C0504D\"/></a:accent2>",
+                "<a:accent3><a:srgbClr val=\"9BBB59\"/></a:accent3>",
+                "<a:accent4><a:srgbClr val=\"8064A2\"/></a:accent4>",
+                "<a:accent5><a:srgbClr val=\"4BACC6\"/></a:accent5>",
+                "<a:accent6><a:srgbClr val=\"F79646\"/></a:accent6>",
+                "<a:hlink><a:srgbClr val=\"0000FF\"/></a:hlink>",
+                "<a:folHlink><a:srgbClr val=\"800080\"/></a:folHlink>",
+                "</a:clrScheme>",
+                "<a:fontScheme name=\"Override\">",
+                "<a:majorFont>",
+                "<a:latin typeface=\"Cambria\"/>",
+                "<a:ea typeface=\"\"/>",
+                "<a:cs typeface=\"\"/>",
+                "</a:majorFont>",
+                "<a:minorFont>",
+                "<a:latin typeface=\"Calibri\"/>",
+                "<a:ea typeface=\"\"/>",
+                "<a:cs typeface=\"\"/>",
+                "</a:minorFont>",
+                "</a:fontScheme>",
+                "</a:themeOverride>",
+            ),
+            ns = ns,
+        )
+    }
+
+    #[test]
+    fn theme_override_round_trip_strict() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        let theme_override = ThemeOverride::from_xml(
+            &minimal_theme_override_xml(ConformanceClass::Strict),
+            ConformanceClass::Strict,
+        )
+        .expect("theme override must parse");
+        doc.push_theme_override(theme_override);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/theme/themeOverride1.xml").is_some());
+        assert!(
+            package.content_types().media_type_of("ppt/theme/themeOverride1.xml")
+                == Some(THEME_OVERRIDE_MEDIA_TYPE)
+        );
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.theme_overrides().len(), 1);
+        let theme_override = &doc2.theme_overrides()[0];
+        assert!(!theme_override.is_empty());
+        let clr_scheme = theme_override.clr_scheme().expect("clrScheme");
+        assert_eq!(clr_scheme.name(), "Override");
+        assert_eq!(
+            clr_scheme
+                .slot("hlink")
+                .expect("known slot")
+                .and_then(|c| c.attribute("val")),
+            Some("0000FF")
+        );
+        assert!(theme_override.font_scheme().is_some());
+    }
+
+    #[test]
+    fn theme_override_round_trip_transitional() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Transitional);
+        let theme_override = ThemeOverride::from_xml(
+            &minimal_theme_override_xml(ConformanceClass::Transitional),
+            ConformanceClass::Transitional,
+        )
+        .expect("theme override must parse");
+        doc.push_theme_override(theme_override);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/theme/themeOverride1.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        assert_eq!(doc2.theme_overrides().len(), 1);
+        assert_eq!(
+            doc2.theme_overrides()[0]
+                .clr_scheme()
+                .expect("clrScheme")
+                .name(),
+            "Override"
+        );
+    }
+
+    #[test]
+    fn theme_override_round_trip_multiple() {
+        let base = URIString::parse("file:///p.pptx").unwrap();
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
+        doc.push_theme_override(ThemeOverride::from_xml(
+            &minimal_theme_override_xml(ConformanceClass::Strict),
+            ConformanceClass::Strict,
+        )
+        .expect("theme override must parse"));
+        doc.push_theme_override(ThemeOverride::from_xml(
+            &minimal_theme_override_xml(ConformanceClass::Strict),
+            ConformanceClass::Strict,
+        )
+        .expect("theme override must parse"));
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part("ppt/theme/themeOverride1.xml").is_some());
+        assert!(package.part("ppt/theme/themeOverride2.xml").is_some());
+
+        let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
+        assert_eq!(doc2.theme_overrides().len(), 2);
     }
 }
