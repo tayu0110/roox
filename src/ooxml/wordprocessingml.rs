@@ -23186,6 +23186,14 @@ impl Body {
             el.append_child(sect_pr).expect("append w:sectPr");
         }
     }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut root = doc
+            .create_element("w:body", Some(ns.into()))
+            .expect("w:body");
+        Body::append(self, &mut root, doc, ns, ns);
+        Ok(root)
+    }
 }
 
 /// Create the empty element (in the document namespace) for a block.
@@ -28285,3 +28293,671 @@ mod tests {
         assert!(rpr_idx < ppr_idx, "w:rPr must precede w:pPrChange: {xml}");
     }
 }
+
+/// GlossaryDocument (w_CT_GlossaryDocument): a supplemental document story
+/// storing reusable document fragments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlossaryDocument {
+    conformance: ConformanceClass,
+    /// The `w:docParts` child.
+    doc_parts: Option<DocParts>,
+}
+
+impl GlossaryDocument {
+    /// Create an empty glossary document part.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty glossary document part targeting the given conformance
+    /// class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// Parse a WordprocessingML glossary document part from XML.
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root =
+            validate_xml(PartName::WordprocessingMLGlossaryDocument, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(
+        root: &XmlElement,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "glossaryDocument" {
+            return Err(unsupported(format!(
+                "expected <glossaryDocument> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "glossaryDocument root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut this = Self {
+            conformance,
+            ..Self::default()
+        };
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:glossaryDocument>: <{}> is in {:?} but the expected namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "docParts" => {
+                    this.doc_parts = Some(DocParts::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "<w:glossaryDocument> child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    /// Serialize to XML.
+    pub fn to_xml(&self) -> String {
+        let ns = Self::expected_ns(self.conformance);
+        let mut doc = anyxml::tree::Document::new();
+        let mut root = doc
+            .create_element("w:glossaryDocument", Some(ns.into()))
+            .expect("w:glossaryDocument");
+        root.declare_namespace(Some("w"), ns).expect("xmlns:w");
+        if let Some(dp) = &self.doc_parts {
+            let _ = root.append_child(dp.to_element(&doc, ns).expect("w:docParts"));
+        }
+        doc.append_child(root).expect("append");
+        doc.to_string()
+    }
+
+    /// The `w:docParts` child, if set.
+    pub fn doc_parts(&self) -> Option<&DocParts> {
+        self.doc_parts.as_ref()
+    }
+
+    /// Set the `w:docParts` child.
+    pub fn set_doc_parts(&mut self, v: Option<impl Into<DocParts>>) {
+        self.doc_parts = v.map(Into::into);
+    }
+}
+
+impl Default for GlossaryDocument {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            doc_parts: None,
+        }
+    }
+}
+
+/// DocParts (w_CT_DocParts): the set of glossary document entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
+pub struct DocParts {
+    parts: Vec<DocPart>,
+}
+
+impl DocParts {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The glossary document entries.
+    pub fn doc_parts(&self) -> &[DocPart] {
+        &self.parts
+    }
+
+    /// Whether this container is empty.
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty()
+    }
+
+    /// Append a glossary document entry.
+    pub fn push_doc_part(&mut self, part: DocPart) {
+        self.parts.push(part);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "docParts" {
+            return Err(unsupported(format!(
+                "expected <docParts> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            if child.local_name().as_ref() == "docPart" {
+                this.parts.push(DocPart::build(&child, expected_ns)?);
+            }
+            cursor = child.next_element_sibling();
+        }
+        Ok(this)
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut root = doc
+            .create_element("w:docParts", Some(ns.into()))
+            .expect("w:docParts");
+        for part in &self.parts {
+            let _ = root.append_child(part.to_element(doc, ns)?);
+        }
+        Ok(root)
+    }
+}
+
+
+/// DocPart (w_CT_DocPart): a single glossary document entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
+pub struct DocPart {
+    /// The `w:docPartPr` child.
+    doc_part_pr: Option<DocPartPr>,
+    /// The `w:docPartBody` child.
+    doc_part_body: Option<Body>,
+}
+
+impl DocPart {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:docPartPr` child, if set.
+    pub fn doc_part_pr(&self) -> Option<&DocPartPr> {
+        self.doc_part_pr.as_ref()
+    }
+
+    /// Set the `w:docPartPr` child.
+    pub fn set_doc_part_pr(&mut self, v: Option<impl Into<DocPartPr>>) {
+        self.doc_part_pr = v.map(Into::into);
+    }
+
+    /// The `w:docPartBody` child, if set.
+    pub fn doc_part_body(&self) -> Option<&Body> {
+        self.doc_part_body.as_ref()
+    }
+
+    /// Set the `w:docPartBody` child.
+    pub fn set_doc_part_body(&mut self, v: Option<impl Into<Body>>) {
+        self.doc_part_body = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "docPart" {
+            return Err(unsupported(format!(
+                "expected <docPart> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local_name = child.local_name().as_ref().to_string();
+            if child.namespace_name().as_deref() == Some(expected_ns) {
+                match local_name.as_str() {
+                    "docPartPr" => {
+                        this.doc_part_pr = Some(DocPartPr::build(&child, expected_ns)?);
+                    }
+                    "docPartBody" => {
+                        this.doc_part_body = Some(Body::build(&child, expected_ns)?);
+                    }
+                    _ => {}
+                }
+            }
+            cursor = child.next_element_sibling();
+        }
+        Ok(this)
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut root = doc
+            .create_element("w:docPart", Some(ns.into()))
+            .expect("w:docPart");
+        if let Some(pr) = &self.doc_part_pr {
+            let _ = root.append_child(pr.to_element(doc, ns)?);
+        }
+        if let Some(body) = &self.doc_part_body {
+            let _ = root.append_child(Body::to_element(body, doc, ns)?);
+        }
+        Ok(root)
+    }
+}
+/// DocPartPr (w_CT_DocPartPr): the properties of a glossary document entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
+pub struct DocPartPr {
+    /// The `w:name` child.
+    name: Option<DocPartName>,
+    /// The `w:style` child.
+    style: Option<ST_String>,
+    /// The `w:category` child.
+    category: Option<DocPartCategory>,
+    /// The `w:types` child.
+    types: Option<DocPartTypes>,
+    /// The `w:behaviors` child.
+    behaviors: Option<DocPartBehaviors>,
+    /// The `w:description` child.
+    description: Option<ST_String>,
+    /// The `w:guid` child.
+    guid: Option<ST_Guid>,
+}
+
+impl DocPartPr {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:name` child, if set.
+    pub fn name(&self) -> Option<&DocPartName> {
+        self.name.as_ref()
+    }
+
+    /// Set the `w:name` child.
+    pub fn set_name(&mut self, v: Option<impl Into<DocPartName>>) {
+        self.name = v.map(Into::into);
+    }
+
+    /// The `w:style` child, if set.
+    pub fn style(&self) -> Option<&ST_String> {
+        self.style.as_ref()
+    }
+
+    /// Set the `w:style` child.
+    pub fn set_style(&mut self, v: Option<impl Into<ST_String>>) {
+        self.style = v.map(Into::into);
+    }
+
+    /// The `w:category` child, if set.
+    pub fn category(&self) -> Option<&DocPartCategory> {
+        self.category.as_ref()
+    }
+
+    /// Set the `w:category` child.
+    pub fn set_category(&mut self, v: Option<impl Into<DocPartCategory>>) {
+        self.category = v.map(Into::into);
+    }
+
+    /// The `w:types` child, if set.
+    pub fn types(&self) -> Option<&DocPartTypes> {
+        self.types.as_ref()
+    }
+
+    /// Set the `w:types` child.
+    pub fn set_types(&mut self, v: Option<impl Into<DocPartTypes>>) {
+        self.types = v.map(Into::into);
+    }
+
+    /// The `w:behaviors` child, if set.
+    pub fn behaviors(&self) -> Option<&DocPartBehaviors> {
+        self.behaviors.as_ref()
+    }
+
+    /// Set the `w:behaviors` child.
+    pub fn set_behaviors(&mut self, v: Option<impl Into<DocPartBehaviors>>) {
+        self.behaviors = v.map(Into::into);
+    }
+
+    /// The `w:description` child, if set.
+    pub fn description(&self) -> Option<&ST_String> {
+        self.description.as_ref()
+    }
+
+    /// Set the `w:description` child.
+    pub fn set_description(&mut self, v: Option<impl Into<ST_String>>) {
+        self.description = v.map(Into::into);
+    }
+
+    /// The `w:guid` child, if set.
+    pub fn guid(&self) -> Option<&ST_Guid> {
+        self.guid.as_ref()
+    }
+
+    /// Set the `w:guid` child.
+    pub fn set_guid(&mut self, v: Option<impl Into<ST_Guid>>) {
+        self.guid = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "docPartPr" {
+            return Err(unsupported(format!(
+                "expected <docPartPr> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local_name = child.local_name().as_ref().to_string();
+            if child.namespace_name().as_deref() == Some(expected_ns) {
+                match local_name.as_str() {
+                    "name" => {
+                        this.name = Some(DocPartName::build(&child, expected_ns)?);
+                    }
+                    "style" => {
+                        this.style = Some(w_val_string(&child, expected_ns)?);
+                    }
+                    "category" => {
+                        this.category = Some(DocPartCategory::build(&child, expected_ns)?);
+                    }
+                    "types" => {
+                        this.types = Some(DocPartTypes::build(&child, expected_ns)?);
+                    }
+                    "behaviors" => {
+                        this.behaviors = Some(DocPartBehaviors::build(&child, expected_ns)?);
+                    }
+                    "description" => {
+                        this.description = Some(w_val_string(&child, expected_ns)?);
+                    }
+                    "guid" => {
+                        this.guid = Some(ST_Guid::parse(w_val_string(&child, expected_ns)?.format())?);
+                    }
+                    _ => {}
+                }
+            }
+            cursor = child.next_element_sibling();
+        }
+        Ok(this)
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut root = doc
+            .create_element("w:docPartPr", Some(ns.into()))
+            .expect("w:docPartPr");
+        if let Some(name) = &self.name {
+            root.append_child(name.to_element(doc, ns)?)
+                .expect("w:name");
+        }
+        if let Some(style) = &self.style {
+            let mut e = doc.create_element("w:style", Some(ns.into())).expect("w:style");
+            e.set_attribute("w:val", Some(ns), Some(style.format())).expect("w:val");
+            root.append_child(e).expect("w:style");
+        }
+        if let Some(category) = &self.category {
+            root.append_child(category.to_element(doc, ns)?)
+                .expect("w:category");
+        }
+        if let Some(types) = &self.types {
+            root.append_child(types.to_element(doc, ns)?)
+                .expect("w:types");
+        }
+        if let Some(behaviors) = &self.behaviors {
+            root.append_child(behaviors.to_element(doc, ns)?)
+                .expect("w:behaviors");
+        }
+        if let Some(description) = &self.description {
+            let mut e = doc
+                .create_element("w:description", Some(ns.into()))
+                .expect("w:description");
+            e.set_attribute("w:val", Some(ns), Some(description.format()))
+                .expect("w:val");
+            root.append_child(e).expect("w:description");
+        }
+        if let Some(guid) = &self.guid {
+            let mut e = doc.create_element("w:guid", Some(ns.into())).expect("w:guid");
+            e.set_attribute("w:val", Some(ns), Some(guid.format())).expect("w:val");
+            root.append_child(e).expect("w:guid");
+        }
+        Ok(root)
+    }
+}
+
+
+/// DocPartName (w_CT_DocPartName): the name of a glossary document entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocPartName {
+    val: ST_String,
+    decorated: Option<ST_OnOff>,
+}
+
+impl DocPartName {
+    /// Create one.
+    pub fn new(val: ST_String) -> Self {
+        Self { val, decorated: None }
+    }
+
+    /// The value.
+    pub fn val(&self) -> &ST_String {
+        &self.val
+    }
+
+    /// The `w:decorated` attribute, if set.
+    pub fn decorated(&self) -> Option<bool> {
+        self.decorated.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:decorated` attribute.
+    pub fn set_decorated(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.decorated = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = w_val_string(el, expected_ns)?;
+        let decorated = el
+            .attributes()
+            .find(|attr| attr.local_name().as_ref() == "decorated")
+            .and_then(|attr| ST_OnOff::parse(&attr.value()).ok());
+        Ok(Self { val, decorated })
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut e = doc
+            .create_element("w:name", Some(ns.into()))
+            .expect("w:name");
+        e.set_attribute("w:val", Some(ns), Some(self.val.format()))
+            .expect("w:val");
+        if let Some(decorated) = &self.decorated {
+            e.set_attribute("w:decorated", Some(ns), Some(decorated.format()))
+                .expect("w:decorated");
+        }
+        Ok(e)
+    }
+}
+
+/// DocPartCategory (w_CT_DocPartCategory): the category of a glossary document entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocPartCategory {
+    val: ST_String,
+    gallery: Option<ST_String>,
+}
+
+impl DocPartCategory {
+    /// Create one.
+    pub fn new(val: ST_String) -> Self {
+        Self { val, gallery: None }
+    }
+
+    /// The value.
+    pub fn val(&self) -> &ST_String {
+        &self.val
+    }
+
+    /// The `w:gallery` attribute, if set.
+    pub fn gallery(&self) -> Option<&ST_String> {
+        self.gallery.as_ref()
+    }
+
+    /// Set the `w:gallery` attribute.
+    pub fn set_gallery(&mut self, v: Option<impl Into<ST_String>>) {
+        self.gallery = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let val = w_val_string(el, expected_ns)?;
+        let gallery = el
+            .attributes()
+            .find(|attr| attr.local_name().as_ref() == "gallery")
+            .map(|attr| ST_String::new(attr.value()));
+        Ok(Self { val, gallery })
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut e = doc
+            .create_element("w:category", Some(ns.into()))
+            .expect("w:category");
+        e.set_attribute("w:val", Some(ns), Some(self.val.format()))
+            .expect("w:val");
+        if let Some(gallery) = &self.gallery {
+            e.set_attribute("w:gallery", Some(ns), Some(gallery.format()))
+                .expect("w:gallery");
+        }
+        Ok(e)
+    }
+}
+
+/// DocPartTypes (w_CT_DocPartTypes): the types of a glossary document entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
+pub struct DocPartTypes {
+    types: Vec<ST_String>,
+    all: Option<ST_OnOff>,
+}
+
+impl DocPartTypes {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:type` children.
+    pub fn types(&self) -> &[ST_String] {
+        &self.types
+    }
+
+    /// Append a type.
+    pub fn push_type(&mut self, ty: ST_String) {
+        self.types.push(ty);
+    }
+
+    /// The `w:all` attribute, if set.
+    pub fn all(&self) -> Option<bool> {
+        self.all.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:all` attribute.
+    pub fn set_all(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.all = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            if child.local_name().as_ref() == "type" {
+                this.types.push(w_val_string(&child, expected_ns)?);
+            }
+            cursor = child.next_element_sibling();
+        }
+        let all = el
+            .attributes()
+            .find(|attr| attr.local_name().as_ref() == "all")
+            .and_then(|attr| ST_OnOff::parse(&attr.value()).ok());
+        this.all = all;
+        Ok(this)
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut root = doc
+            .create_element("w:types", Some(ns.into()))
+            .expect("w:types");
+        for ty in &self.types {
+            let mut e = doc.create_element("w:type", Some(ns.into())).expect("w:type");
+            e.set_attribute("w:val", Some(ns), Some(ty.format())).expect("w:val");
+            root.append_child(e).expect("w:type");
+        }
+        if let Some(all) = &self.all {
+            root.set_attribute("w:all", Some(ns), Some(all.format())).expect("w:all");
+        }
+        Ok(root)
+    }
+}
+
+
+/// DocPartBehaviors (w_CT_DocPartBehaviors): the behaviors of a glossary
+/// document entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
+pub struct DocPartBehaviors {
+    behaviors: Vec<ST_String>,
+}
+
+impl DocPartBehaviors {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The behavior values.
+    pub fn behaviors(&self) -> &[ST_String] {
+        &self.behaviors
+    }
+
+    /// Append a behavior.
+    pub fn push_behavior(&mut self, behavior: ST_String) {
+        self.behaviors.push(behavior);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            if child.local_name().as_ref() == "behavior" {
+                this.behaviors.push(w_val_string(&child, expected_ns)?);
+            }
+            cursor = child.next_element_sibling();
+        }
+        Ok(this)
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut root = doc
+            .create_element("w:behaviors", Some(ns.into()))
+            .expect("w:behaviors");
+        for behavior in &self.behaviors {
+            let mut e = doc
+                .create_element("w:behavior", Some(ns.into()))
+                .expect("w:behavior");
+            e.set_attribute("w:val", Some(ns), Some(behavior.format()))
+                .expect("w:val");
+            root.append_child(e).expect("w:behavior");
+        }
+        Ok(root)
+    }
+}
+

@@ -27,8 +27,8 @@ use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
 use crate::ooxml::wordprocessingml::{
-    Comments, Document, Endnotes, FontTable, Footnotes, HeaderFooter, Numbering, Settings,
-    Styles, WebSettings,
+    Comments, Document, Endnotes, FontTable, Footnotes, GlossaryDocument, HeaderFooter, Numbering,
+    Settings, Styles, WebSettings,
 };
 use crate::opc::{
     content_types::ContentTypes,
@@ -69,6 +69,9 @@ pub const WORD_FONT_TABLE_PART_NAME: &str = "word/fontTable.xml";
 
 /// The Web Settings part name of a WordprocessingML package.
 pub const WORD_WEB_SETTINGS_PART_NAME: &str = "word/webSettings.xml";
+
+/// The glossary document part name of a WordprocessingML package.
+pub const WORD_GLOSSARY_DOCUMENT_PART_NAME: &str = "word/glossary/document.xml";
 
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
@@ -113,6 +116,10 @@ pub const WORDPROCESSINGML_FONT_TABLE_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML Web Settings part.
 pub const WORDPROCESSINGML_WEB_SETTINGS_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml";
+
+/// The media type of a WordprocessingML glossary document part.
+pub const WORDPROCESSINGML_GLOSSARY_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.glossary+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -176,6 +183,16 @@ pub const COMMENTS_RELATIONSHIP_TYPE: &str =
 /// (transitional).
 pub const COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
+
+/// The glossary document relationship type that names the glossary document
+/// part (strict).
+pub const GLOSSARY_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/glossaryDocument";
+
+/// The glossary document relationship type that names the glossary document
+/// part (transitional).
+pub const GLOSSARY_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/glossaryDocument";
 
 /// The header relationship type that names the header part (strict).
 pub const HEADER_RELATIONSHIP_TYPE: &str =
@@ -278,6 +295,11 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the Web Settings part from the
     /// main document part when writing.
     web_settings_rid: String,
+    /// The glossary document part model (`word/glossary/document.xml`).
+    glossary: GlossaryDocument,
+    /// The relationship `Id` used to reference the glossary document part from
+    /// the main document part when writing.
+    glossary_rid: String,
 }
 
 impl WordprocessingML {
@@ -308,6 +330,8 @@ impl WordprocessingML {
             font_table_rid: "rId10".into(),
             web_settings: WebSettings::with_conformance(conformance),
             web_settings_rid: "rId11".into(),
+            glossary: GlossaryDocument::with_conformance(conformance),
+            glossary_rid: "rId12".into(),
         }
     }
 
@@ -442,6 +466,16 @@ impl WordprocessingML {
         &mut self.web_settings
     }
 
+    /// The glossary document part model (`word/glossary/document.xml`).
+    pub fn glossary(&self) -> &GlossaryDocument {
+        &self.glossary
+    }
+
+    /// The glossary document part model, mutably.
+    pub fn glossary_mut(&mut self) -> &mut GlossaryDocument {
+        &mut self.glossary
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -467,6 +501,7 @@ impl WordprocessingML {
         let endnotes_xml = self.endnotes.to_xml();
         let settings_xml = self.settings.to_xml();
         let comments_xml = self.comments.to_xml();
+        let glossary_xml = self.glossary.to_xml();
 
         let mut package = Package::new(base_uri)?;
 
@@ -517,6 +552,12 @@ impl WordprocessingML {
             WORD_WEB_SETTINGS_PART_NAME,
             WORDPROCESSINGML_WEB_SETTINGS_MEDIA_TYPE,
         );
+        if !self.glossary.doc_parts().is_none_or(|dp| dp.is_empty()) {
+            content_types.set_override(
+                WORD_GLOSSARY_DOCUMENT_PART_NAME,
+                WORDPROCESSINGML_GLOSSARY_MEDIA_TYPE,
+            );
+        }
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -562,6 +603,10 @@ impl WordprocessingML {
         let web_settings_relationship_type = match self.conformance {
             ConformanceClass::Strict => WEB_SETTINGS_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => WEB_SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let glossary_relationship_type = match self.conformance {
+            ConformanceClass::Strict => GLOSSARY_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => GLOSSARY_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -613,6 +658,14 @@ impl WordprocessingML {
             "comments.xml",
             RelationshipMode::Internal,
         )?);
+        if !self.glossary.doc_parts().is_none_or(|dp| dp.is_empty()) {
+            document_rels.insert(Relationship::new(
+                self.glossary_rid.clone(),
+                glossary_relationship_type,
+                "glossary/document.xml",
+                RelationshipMode::Internal,
+            )?);
+        }
         if !self.header.is_empty() {
             document_rels.insert(Relationship::new(
                 self.header_rid.clone(),
@@ -728,6 +781,15 @@ impl WordprocessingML {
         );
         package.insert_part(web_settings_part);
 
+        if !self.glossary.doc_parts().is_none_or(|dp| dp.is_empty()) {
+            let glossary_part = Part::new(
+                WORD_GLOSSARY_DOCUMENT_PART_NAME,
+                Some(WORDPROCESSINGML_GLOSSARY_MEDIA_TYPE),
+                glossary_xml,
+            );
+            package.insert_part(glossary_part);
+        }
+
         Ok(package)
     }
 
@@ -758,6 +820,7 @@ impl WordprocessingML {
         let footer = Self::resolve_footer_part(package, conformance)?;
         let font_table = Self::resolve_font_table_part(package, conformance)?;
         let web_settings = Self::resolve_web_settings_part(package, conformance)?;
+        let glossary = Self::resolve_glossary_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
@@ -782,6 +845,8 @@ impl WordprocessingML {
             font_table_rid: "rId10".into(),
             web_settings: web_settings.unwrap_or_default(),
             web_settings_rid: "rId11".into(),
+            glossary: glossary.unwrap_or_default(),
+            glossary_rid: "rId12".into(),
         })
     }
 
@@ -1128,6 +1193,38 @@ impl WordprocessingML {
         let xml = part.text()?;
         let web_settings = WebSettings::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(web_settings))
+    }
+
+    /// Resolve the glossary document part of a WordprocessingML package, using
+    /// the main document part's `glossaryDocument` relationship to find its
+    /// part name. The glossary document part is optional; returns `Ok(None)` if
+    /// no `glossaryDocument` relationship or part is present.
+    fn resolve_glossary_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<GlossaryDocument>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_glossary = |r: &Relationship| {
+            r.r#type() == GLOSSARY_RELATIONSHIP_TYPE
+                || r.r#type() == GLOSSARY_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(glossary_rel) = rels.iter().find(|r| is_glossary(r)) else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(glossary_rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let glossary = GlossaryDocument::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(glossary))
     }
 }
 
@@ -1936,5 +2033,69 @@ mod tests {
         );
         assert_eq!(doc2.web_settings().allow_png().map(|v| v.as_bool()), Some(false));
         assert_eq!(doc2.web_settings().pixels_per_inch().map(|v| v.as_i64()), Some(150_i64));
+    }
+
+    #[test]
+    fn glossary_document_round_trip_strict() {
+        use crate::ooxml::wordprocessingml::{DocPart, DocPartName, DocPartPr, DocParts};
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        let mut dp = DocPart::new();
+        let mut pr = DocPartPr::new();
+        pr.set_name(Some(DocPartName::new(crate::ooxml::ST_String::new(
+            "TestDocPart",
+        ))));
+        dp.set_doc_part_pr(Some(pr));
+        doc.glossary_mut().set_doc_parts({
+            let mut dps = DocParts::new();
+            dps.push_doc_part(dp);
+            Some(dps)
+        });
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_GLOSSARY_DOCUMENT_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_GLOSSARY_DOCUMENT_PART_NAME)
+                == Some(WORDPROCESSINGML_GLOSSARY_MEDIA_TYPE)
+        );
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Strict)
+        })
+        .unwrap();
+        assert!(doc2.glossary().doc_parts().is_some());
+        assert_eq!(doc2.glossary().doc_parts().unwrap().doc_parts().len(), 1);
+    }
+
+    #[test]
+    fn glossary_document_round_trip_transitional() {
+        use crate::ooxml::wordprocessingml::{DocPart, DocPartName, DocPartPr, DocParts};
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        let mut dp = DocPart::new();
+        let mut pr = DocPartPr::new();
+        pr.set_name(Some(DocPartName::new(crate::ooxml::ST_String::new(
+            "TransitionalDocPart",
+        ))));
+        dp.set_doc_part_pr(Some(pr));
+        doc.glossary_mut().set_doc_parts({
+            let mut dps = DocParts::new();
+            dps.push_doc_part(dp);
+            Some(dps)
+        });
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_GLOSSARY_DOCUMENT_PART_NAME).is_some());
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert!(doc2.glossary().doc_parts().is_some());
+        assert_eq!(doc2.glossary().doc_parts().unwrap().doc_parts().len(), 1);
     }
 }
