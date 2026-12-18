@@ -42,11 +42,26 @@ Implemented so far:
   both holding
   [`FootnoteEndnote`](https://docs.rs/roox/latest/roox/ooxml/wordprocessingml/struct.FootnoteEndnote.html)
   definitions (`w:footnote` / `w:endnote`) of block-level content.
+- SpreadsheetML (ISO/IEC 29500-1, Clause 18): the
+  [SpreadsheetML](https://docs.rs/roox/latest/roox/opc/struct.SpreadsheetML.html)
+  OPC bridge (`xl/workbook.xml`) with the workbook, worksheet, shared
+  string table, styles, and theme parts modelled in
+  [`roox::ooxml::spreadsheetml`](https://docs.rs/roox/latest/roox/ooxml/spreadsheetml/index.html).
+- PresentationML (ISO/IEC 29500-1, Clause 19): the
+  [PresentationML](https://docs.rs/roox/latest/roox/opc/struct.PresentationML.html)
+  OPC bridge (`ppt/presentation.xml`) with the presentation, slide,
+  slide layout, slide master, notes master, notes slide, handout master,
+  view properties, presentation properties, comments, comment authors,
+  user-defined tags, slide synchronization data, and theme parts modelled
+  in
+  [`roox::ooxml::presentationml`](https://docs.rs/roox/latest/roox/ooxml/presentationml/index.html).
 - DrawingML (`w:drawing` content): the
   [Drawing](https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Drawing.html)
   model with `wp:inline` and `wp:anchor` shapes and pictures; unmodeled
   content is preserved losslessly as
   [`roox::ooxml::drawingml::Fragment`](https://docs.rs/roox/latest/roox/ooxml/drawingml/struct.Fragment.html).
+  The DrawingML theme part (`a:theme`) is modelled as
+  [`Theme`](https://docs.rs/roox/latest/roox/ooxml/theme/struct.Theme.html).
 
 ## Example
 
