@@ -52,7 +52,7 @@ use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
 use crate::ooxml::presentationml::{
-    CommentAuthors, Comments, HandoutMaster, NotesMaster, NotesSlide, Presentation, PresProps,
+    CommentAuthors, Comments, HandoutMaster, NotesMaster, NotesSlide, PresProps, Presentation,
     Slide, SlideLayout, SlideMaster, SlideSyncData, UserDefinedTags, ViewProps,
 };
 use crate::ooxml::theme::{Theme, ThemeOverride};
@@ -377,11 +377,11 @@ impl PresentationML {
             ST_RelationshipId::new(r_id),
         );
         if self.presentation.sld_master_id_lst().is_none() {
-            self.presentation.set_sld_master_id_lst(Some(crate::ooxml::presentationml::PresentationIdList::new()));
+            self.presentation.set_sld_master_id_lst(Some(
+                crate::ooxml::presentationml::PresentationIdList::new(),
+            ));
         }
-        self.presentation
-            .sld_master_id_lst_mut()
-            .push(entry);
+        self.presentation.sld_master_id_lst_mut().push(entry);
         self.slide_masters.push(master);
         index
     }
@@ -421,7 +421,9 @@ impl PresentationML {
         }
         if let Some(master) = self.slide_masters.first_mut() {
             if master.sld_layout_id_lst().is_none() {
-                master.set_sld_layout_id_lst(Some(crate::ooxml::presentationml::PresentationIdList::new()));
+                master.set_sld_layout_id_lst(Some(
+                    crate::ooxml::presentationml::PresentationIdList::new(),
+                ));
             }
             master.sld_layout_id_lst_mut().push(entry);
         }
@@ -438,16 +440,12 @@ impl PresentationML {
         let index = self.slides.len();
         let sld_id: u64 = 256 + index as u64;
         let r_id = format!("rId{}", index + 2);
-        let entry = PresentationIdEntry::new(
-            Some(sld_id),
-            ST_RelationshipId::new(r_id),
-        );
+        let entry = PresentationIdEntry::new(Some(sld_id), ST_RelationshipId::new(r_id));
         if self.presentation.sld_id_lst().is_none() {
-            self.presentation.set_sld_id_lst(Some(crate::ooxml::presentationml::PresentationIdList::new()));
+            self.presentation
+                .set_sld_id_lst(Some(crate::ooxml::presentationml::PresentationIdList::new()));
         }
-        self.presentation
-            .sld_id_lst_mut()
-            .push(entry);
+        self.presentation.sld_id_lst_mut().push(entry);
         self.slides.push(slide);
         index
     }
@@ -480,8 +478,7 @@ impl PresentationML {
         if index == 0 {
             use crate::ooxml::presentationml::{PresentationIdEntry, PresentationIdList};
             use crate::ooxml::shared_types::ST_RelationshipId;
-            let next_rid = self.presentation_rels_next_rid();
-            let r_id = ST_RelationshipId::new(format!("rId{next_rid}"));
+            let r_id = ST_RelationshipId::new(String::new());
             let entry = PresentationIdEntry::new_notes_master_id(None, r_id);
             if self.presentation.notes_master_id_lst().is_none() {
                 self.presentation
@@ -517,14 +514,73 @@ impl PresentationML {
         index
     }
 
-    /// The next free relationship Id counter for the presentation part's
-    /// relationships part.
-    ///
-    /// The presentation part's relationships are numbered starting at `rId2`,
-    /// after the package's root relationships; this returns the Id that the
-    /// next-added relationship would use, given the parts currently held.
-    fn presentation_rels_next_rid(&self) -> usize {
-        2 + self.slides.len() + self.slide_masters.len()
+    /// The next free relationship `Id` (`rIdN`, N starting at 1) not already
+    /// present in `rels`.
+    fn next_presentation_r_id(rels: &Relationships) -> String {
+        let mut n = 1;
+        while rels.by_id(&format!("rId{n}")).is_some() {
+            n += 1;
+        }
+        format!("rId{n}")
+    }
+
+    /// Record `r:id` references in the presentation's ID lists that match the
+    /// relationships written by [`PresentationML::to_package`], so the ID lists
+    /// and the relationships part stay consistent.
+    fn assign_presentation_r_ids(&mut self) {
+        use crate::ooxml::shared_types::ST_RelationshipId;
+
+        let mut next = 2usize;
+        {
+            let lst = self.presentation.sld_master_id_lst_mut();
+            for entry in lst.entries_mut() {
+                entry.set_r_id(ST_RelationshipId::new(format!("rId{next}")));
+                next += 1;
+            }
+        }
+        {
+            let lst = self.presentation.sld_id_lst_mut();
+            for entry in lst.entries_mut() {
+                entry.set_r_id(ST_RelationshipId::new(format!("rId{next}")));
+                next += 1;
+            }
+        }
+        {
+            let lst = self.presentation.notes_master_id_lst_mut();
+            for entry in lst.entries_mut() {
+                entry.set_r_id(ST_RelationshipId::new(format!("rId{next}")));
+                next += 1;
+            }
+        }
+        {
+            let lst = self.presentation.handout_master_id_lst_mut();
+            for entry in lst.entries_mut() {
+                entry.set_r_id(ST_RelationshipId::new(format!("rId{next}")));
+                next += 1;
+            }
+        }
+    }
+
+    /// The relationship `Id` recorded for slide `index` in the presentation's
+    /// slide ID list, or the positional `rId{index + 2}` when no ID list
+    /// records it.
+    fn presentation_slide_r_id(&self, index: usize) -> String {
+        self.presentation
+            .sld_id_lst()
+            .and_then(|lst| lst.entries().get(index))
+            .map(|entry| entry.r_id().format().to_string())
+            .unwrap_or_else(|| format!("rId{}", index + 2))
+    }
+
+    /// The relationship `Id` recorded for slide master `index` in the
+    /// presentation's slide master ID list, or the positional
+    /// `rId{index + 2}` when no ID list records it.
+    fn presentation_slide_master_r_id(&self, index: usize) -> String {
+        self.presentation
+            .sld_master_id_lst()
+            .and_then(|lst| lst.entries().get(index))
+            .map(|entry| entry.r_id().format().to_string())
+            .unwrap_or_else(|| format!("rId{}", index + 2))
     }
 
     /// The handout master models, one per entry of the presentation's handout
@@ -556,8 +612,7 @@ impl PresentationML {
         if index == 0 {
             use crate::ooxml::presentationml::{PresentationIdEntry, PresentationIdList};
             use crate::ooxml::shared_types::ST_RelationshipId;
-            let next_rid = self.presentation_rels_next_rid();
-            let r_id = ST_RelationshipId::new(format!("rId{next_rid}"));
+            let r_id = ST_RelationshipId::new(String::new());
             let entry = PresentationIdEntry::new_handout_master_id(None, r_id);
             if self.presentation.handout_master_id_lst().is_none() {
                 self.presentation
@@ -659,14 +714,20 @@ impl PresentationML {
     /// # Errors
     /// Returns [`PackageError`] if the package base URI is not absolute, if an
     /// XML or ZIP operation fails, or if any underlying OOXML operation fails.
-    pub fn to_package(&self, base_uri: &URIString) -> Result<crate::opc::Package, PackageError> {
+    pub fn to_package(
+        &mut self,
+        base_uri: &URIString,
+    ) -> Result<crate::opc::Package, PackageError> {
         use crate::opc::Package;
 
         if !base_uri.is_absolute() {
             return Err(PackageError::BaseURINotAbsolute);
         }
 
-        let presentation_xml = self.presentation.to_xml();
+        let presentation_xml = {
+            self.assign_presentation_r_ids();
+            self.presentation.to_xml()
+        };
 
         let mut package = Package::new(base_uri)?;
 
@@ -675,10 +736,7 @@ impl PresentationML {
             "rels",
             "application/vnd.openxmlformats-package.relationships+xml",
         );
-        content_types.set_override(
-            PRESENTATION_PART_NAME,
-            PRESENTATION_MAIN_MEDIA_TYPE,
-        );
+        content_types.set_override(PRESENTATION_PART_NAME, PRESENTATION_MAIN_MEDIA_TYPE);
         if !self.slides.is_empty() {
             for i in 0..self.slides.len() {
                 let part_name = format!("ppt/slides/slide{}.xml", i + 1);
@@ -814,8 +872,9 @@ impl PresentationML {
         package.replace_root_relationships(root);
 
         let mut presentation_rels = Relationships::new(base_uri, PRESENTATION_PART_NAME)?;
+        self.assign_presentation_r_ids();
         for (index, _slide) in self.slides.iter().enumerate() {
-            let r_id = format!("rId{}", index + 2);
+            let r_id = Self::presentation_slide_r_id(self, index);
             let part_name = format!("slides/slide{}.xml", index + 1);
             presentation_rels.insert(Relationship::new(
                 r_id,
@@ -825,7 +884,7 @@ impl PresentationML {
             )?);
         }
         for (index, _master) in self.slide_masters.iter().enumerate() {
-            let r_id = format!("rId{}", self.slides.len() + index + 2);
+            let r_id = Self::presentation_slide_master_r_id(self, index);
             let part_name = format!("slideMasters/slideMaster{}.xml", index + 1);
             presentation_rels.insert(Relationship::new(
                 r_id,
@@ -839,7 +898,7 @@ impl PresentationML {
             ConformanceClass::Transitional => THEME_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         if !self.theme.is_empty() {
-            let theme_rid = format!("rId{}", self.presentation_rels_next_rid());
+            let theme_rid = Self::next_presentation_r_id(&presentation_rels);
             presentation_rels.insert(Relationship::new(
                 theme_rid,
                 theme_relationship_type,
@@ -849,11 +908,11 @@ impl PresentationML {
         }
         let notes_master_id_lst = self.presentation.notes_master_id_lst();
         for (index, _master) in self.notes_masters.iter().enumerate() {
-            let fallback = format!("rId{}", self.presentation_rels_next_rid() + index);
+            let fallback = Self::next_presentation_r_id(&presentation_rels);
             let r_id = notes_master_id_lst
                 .and_then(|lst| lst.entries().get(index))
-                .map(|entry| entry.r_id().format())
-                .unwrap_or(fallback.as_str());
+                .map(|entry| entry.r_id().format().to_string())
+                .unwrap_or(fallback);
             let part_name = format!("notesMasters/notesMaster{}.xml", index + 1);
             presentation_rels.insert(Relationship::new(
                 r_id,
@@ -862,16 +921,12 @@ impl PresentationML {
                 RelationshipMode::Internal,
             )?);
         }
-        let mut next_rid = self.presentation_rels_next_rid() + self.notes_masters.len();
-        if !self.theme.is_empty() {
-            next_rid += 1;
-        }
         let theme_override_relationship_type = match self.conformance {
             ConformanceClass::Strict => THEME_OVERRIDE_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => THEME_OVERRIDE_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         for index in 0..self.theme_overrides.len() {
-            let r_id = format!("rId{}", next_rid + index);
+            let r_id = Self::next_presentation_r_id(&presentation_rels);
             let part_name = format!("theme/themeOverride{}.xml", index + 1);
             presentation_rels.insert(Relationship::new(
                 r_id,
@@ -880,9 +935,8 @@ impl PresentationML {
                 RelationshipMode::Internal,
             )?);
         }
-        next_rid += self.theme_overrides.len();
         for (index, _slide) in self.notes_slides.iter().enumerate() {
-            let r_id = format!("rId{}", next_rid + index);
+            let r_id = Self::next_presentation_r_id(&presentation_rels);
             let part_name = format!("notesSlides/notesSlide{}.xml", index + 1);
             presentation_rels.insert(Relationship::new(
                 r_id,
@@ -891,14 +945,13 @@ impl PresentationML {
                 RelationshipMode::Internal,
             )?);
         }
-        let mut next_rid = next_rid + self.notes_slides.len();
         let handout_master_id_lst = self.presentation.handout_master_id_lst();
         for (index, _master) in self.handout_masters.iter().enumerate() {
-            let fallback = format!("rId{next_rid}");
+            let fallback = Self::next_presentation_r_id(&presentation_rels);
             let r_id = handout_master_id_lst
                 .and_then(|lst| lst.entries().get(index))
-                .map(|entry| entry.r_id().format())
-                .unwrap_or(fallback.as_str());
+                .map(|entry| entry.r_id().format().to_string())
+                .unwrap_or(fallback);
             let part_name = format!("handoutMasters/handoutMaster{}.xml", index + 1);
             presentation_rels.insert(Relationship::new(
                 r_id,
@@ -906,66 +959,60 @@ impl PresentationML {
                 &part_name,
                 RelationshipMode::Internal,
             )?);
-            next_rid += 1;
         }
         if self.view_props.is_some() {
-            let r_id = format!("rId{next_rid}");
+            let r_id = Self::next_presentation_r_id(&presentation_rels);
             presentation_rels.insert(Relationship::new(
                 r_id,
                 view_props_relationship_type,
                 "../docProps/viewProps1.xml",
                 RelationshipMode::Internal,
             )?);
-            next_rid += 1;
         }
         if self.pres_props.is_some() {
-            let r_id = format!("rId{next_rid}");
+            let r_id = Self::next_presentation_r_id(&presentation_rels);
             presentation_rels.insert(Relationship::new(
                 r_id,
                 pres_props_relationship_type,
                 "../docProps/presProps1.xml",
                 RelationshipMode::Internal,
             )?);
-            next_rid += 1;
         }
         if let Some(comments) = &self.comments
             && !comments.comments().is_empty()
         {
-            let r_id = format!("rId{next_rid}");
+            let r_id = Self::next_presentation_r_id(&presentation_rels);
             presentation_rels.insert(Relationship::new(
                 r_id,
                 comments_relationship_type,
                 "../comments/comment1.xml",
                 RelationshipMode::Internal,
             )?);
-            next_rid += 1;
         }
         if let Some(comment_authors) = &self.comment_authors
             && !comment_authors.authors().is_empty()
         {
-            let r_id = format!("rId{next_rid}");
+            let r_id = Self::next_presentation_r_id(&presentation_rels);
             presentation_rels.insert(Relationship::new(
                 r_id,
                 comment_authors_relationship_type,
                 "../commentAuthors/authors1.xml",
                 RelationshipMode::Internal,
             )?);
-            next_rid += 1;
         }
         if let Some(tags) = &self.tags
             && !tags.tags().is_empty()
         {
-            let r_id = format!("rId{next_rid}");
+            let r_id = Self::next_presentation_r_id(&presentation_rels);
             presentation_rels.insert(Relationship::new(
                 r_id,
                 tags_relationship_type,
                 "../tags/tag1.xml",
                 RelationshipMode::Internal,
             )?);
-            next_rid += 1;
         }
         if self.slide_sync_data.is_some() {
-            let r_id = format!("rId{next_rid}");
+            let r_id = Self::next_presentation_r_id(&presentation_rels);
             presentation_rels.insert(Relationship::new(
                 r_id,
                 slide_sync_data_relationship_type,
@@ -984,27 +1031,20 @@ impl PresentationML {
 
         for (index, slide) in self.slides.iter().enumerate() {
             let part_name = format!("ppt/slides/slide{}.xml", index + 1);
-            let slide_part = Part::new(
-                &part_name,
-                Some(SLIDE_MEDIA_TYPE),
-                slide.to_xml(),
-            );
+            let slide_part = Part::new(&part_name, Some(SLIDE_MEDIA_TYPE), slide.to_xml());
             package.insert_part(slide_part);
         }
 
         for (index, master) in self.slide_masters.iter().enumerate() {
             let part_name = format!("ppt/slideMasters/slideMaster{}.xml", index + 1);
-            let master_part = Part::new(
-                &part_name,
-                Some(SLIDE_MASTER_MEDIA_TYPE),
-                master.to_xml(),
-            );
+            let master_part = Part::new(&part_name, Some(SLIDE_MASTER_MEDIA_TYPE), master.to_xml());
             package.insert_part(master_part);
 
             let mut master_rels = Relationships::new(base_uri, &part_name)?;
             for (layout_index, _layout) in self.slide_layouts.iter().enumerate() {
                 let r_id = format!("rId{}", layout_index + 2);
-                let layout_part_name = format!("../slideLayouts/slideLayout{}.xml", layout_index + 1);
+                let layout_part_name =
+                    format!("../slideLayouts/slideLayout{}.xml", layout_index + 1);
                 master_rels.insert(Relationship::new(
                     r_id,
                     slide_layout_relationship_type,
@@ -1017,41 +1057,26 @@ impl PresentationML {
 
         for (index, layout) in self.slide_layouts.iter().enumerate() {
             let part_name = format!("ppt/slideLayouts/slideLayout{}.xml", index + 1);
-            let layout_part = Part::new(
-                &part_name,
-                Some(SLIDE_LAYOUT_MEDIA_TYPE),
-                layout.to_xml(),
-            );
+            let layout_part = Part::new(&part_name, Some(SLIDE_LAYOUT_MEDIA_TYPE), layout.to_xml());
             package.insert_part(layout_part);
         }
 
         for (index, master) in self.notes_masters.iter().enumerate() {
             let part_name = format!("ppt/notesMasters/notesMaster{}.xml", index + 1);
-            let master_part = Part::new(
-                &part_name,
-                Some(NOTES_MASTER_MEDIA_TYPE),
-                master.to_xml(),
-            );
+            let master_part = Part::new(&part_name, Some(NOTES_MASTER_MEDIA_TYPE), master.to_xml());
             package.insert_part(master_part);
         }
 
         for (index, slide) in self.notes_slides.iter().enumerate() {
             let part_name = format!("ppt/notesSlides/notesSlide{}.xml", index + 1);
-            let slide_part = Part::new(
-                &part_name,
-                Some(NOTES_SLIDE_MEDIA_TYPE),
-                slide.to_xml(),
-            );
+            let slide_part = Part::new(&part_name, Some(NOTES_SLIDE_MEDIA_TYPE), slide.to_xml());
             package.insert_part(slide_part);
         }
 
         for (index, master) in self.handout_masters.iter().enumerate() {
             let part_name = format!("ppt/handoutMasters/handoutMaster{}.xml", index + 1);
-            let master_part = Part::new(
-                &part_name,
-                Some(HANDOUT_MASTER_MEDIA_TYPE),
-                master.to_xml(),
-            );
+            let master_part =
+                Part::new(&part_name, Some(HANDOUT_MASTER_MEDIA_TYPE), master.to_xml());
             package.insert_part(master_part);
         }
 
@@ -1112,11 +1137,8 @@ impl PresentationML {
         }
 
         if !self.theme.is_empty() {
-            let theme_part = Part::new(
-                THEME_PART_NAME,
-                Some(THEME_MEDIA_TYPE),
-                self.theme.to_xml(),
-            );
+            let theme_part =
+                Part::new(THEME_PART_NAME, Some(THEME_MEDIA_TYPE), self.theme.to_xml());
             package.insert_part(theme_part);
         }
 
@@ -1454,8 +1476,7 @@ impl PresentationML {
         if let Some(handout_master_id_lst) = presentation.handout_master_id_lst() {
             for entry in handout_master_id_lst.entries() {
                 let r_id: &str = entry.r_id().format();
-                let Some(rel) = rels.iter().find(|r| r.id() == r_id && is_handout_master(r))
-                else {
+                let Some(rel) = rels.iter().find(|r| r.id() == r_id && is_handout_master(r)) else {
                     return Err(PackageError::MissingRequiredPart(format!(
                         "handoutMaster relationship {r_id}"
                     )));
@@ -1597,7 +1618,8 @@ impl PresentationML {
             return Ok(None);
         };
         let is_tags = |r: &&Relationship| {
-            r.r#type() == TAGS_RELATIONSHIP_TYPE || r.r#type() == TAGS_RELATIONSHIP_TYPE_TRANSITIONAL
+            r.r#type() == TAGS_RELATIONSHIP_TYPE
+                || r.r#type() == TAGS_RELATIONSHIP_TYPE_TRANSITIONAL
         };
         let Some(rel) = rels.iter().find(is_tags) else {
             return Ok(None);
@@ -1681,7 +1703,9 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(PRESENTATION_PART_NAME).is_some());
         assert!(
-            package.content_types().media_type_of(PRESENTATION_PART_NAME)
+            package
+                .content_types()
+                .media_type_of(PRESENTATION_PART_NAME)
                 == Some(PRESENTATION_MAIN_MEDIA_TYPE)
         );
         assert!(package.part("ppt/slides/slide1.xml").is_some());
@@ -1719,7 +1743,7 @@ mod tests {
     #[test]
     fn non_absolute_base_uri_rejected() {
         let base = URIString::parse("p.pptx").unwrap();
-        let doc = PresentationML::new(ConformanceClass::Strict);
+        let mut doc = PresentationML::new(ConformanceClass::Strict);
         let result = doc.to_package(&base);
         assert!(matches!(result, Err(PackageError::BaseURINotAbsolute)));
     }
@@ -1755,8 +1779,12 @@ mod tests {
     fn slide_master_round_trip_transitional() {
         let base = URIString::parse("file:///p.pptx").unwrap();
         let mut doc = PresentationML::new(ConformanceClass::Transitional);
-        doc.push_slide_master(SlideMaster::with_conformance(ConformanceClass::Transitional));
-        doc.push_slide_master(SlideMaster::with_conformance(ConformanceClass::Transitional));
+        doc.push_slide_master(SlideMaster::with_conformance(
+            ConformanceClass::Transitional,
+        ));
+        doc.push_slide_master(SlideMaster::with_conformance(
+            ConformanceClass::Transitional,
+        ));
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("ppt/slideMasters/slideMaster1.xml").is_some());
@@ -1798,7 +1826,9 @@ mod tests {
         let mut doc = PresentationML::new(ConformanceClass::Transitional);
         // The schema permits at most one `p:notesMasterId` entry, so the
         // transitional round trip covers a single notes master.
-        doc.push_notes_master(NotesMaster::with_conformance(ConformanceClass::Transitional));
+        doc.push_notes_master(NotesMaster::with_conformance(
+            ConformanceClass::Transitional,
+        ));
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("ppt/notesMasters/notesMaster1.xml").is_some());
@@ -1814,7 +1844,11 @@ mod tests {
         doc.push_handout_master(HandoutMaster::with_conformance(ConformanceClass::Strict));
 
         let package = doc.to_package(&base).unwrap();
-        assert!(package.part("ppt/handoutMasters/handoutMaster1.xml").is_some());
+        assert!(
+            package
+                .part("ppt/handoutMasters/handoutMaster1.xml")
+                .is_some()
+        );
 
         let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
         assert_eq!(doc2.handout_masters().len(), 1);
@@ -1826,10 +1860,16 @@ mod tests {
         let mut doc = PresentationML::new(ConformanceClass::Transitional);
         // The schema permits at most one `p:handoutMasterId` entry, so the
         // transitional round trip covers a single handout master.
-        doc.push_handout_master(HandoutMaster::with_conformance(ConformanceClass::Transitional));
+        doc.push_handout_master(HandoutMaster::with_conformance(
+            ConformanceClass::Transitional,
+        ));
 
         let package = doc.to_package(&base).unwrap();
-        assert!(package.part("ppt/handoutMasters/handoutMaster1.xml").is_some());
+        assert!(
+            package
+                .part("ppt/handoutMasters/handoutMaster1.xml")
+                .is_some()
+        );
 
         let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
         assert_eq!(doc2.handout_masters().len(), 1);
@@ -1865,7 +1905,9 @@ mod tests {
     fn view_props_round_trip_transitional() {
         let base = URIString::parse("file:///p.pptx").unwrap();
         let mut doc = PresentationML::new(ConformanceClass::Transitional);
-        doc.set_view_props(Some(ViewProps::with_conformance(ConformanceClass::Transitional)));
+        doc.set_view_props(Some(ViewProps::with_conformance(
+            ConformanceClass::Transitional,
+        )));
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("docProps/viewProps1.xml").is_some());
@@ -1878,7 +1920,9 @@ mod tests {
     fn pres_props_round_trip_transitional() {
         let base = URIString::parse("file:///p.pptx").unwrap();
         let mut doc = PresentationML::new(ConformanceClass::Transitional);
-        doc.set_pres_props(Some(PresProps::with_conformance(ConformanceClass::Transitional)));
+        doc.set_pres_props(Some(PresProps::with_conformance(
+            ConformanceClass::Transitional,
+        )));
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("docProps/presProps1.xml").is_some());
@@ -1895,7 +1939,9 @@ mod tests {
         comments.push_comment(Comment::new(
             1,
             "1",
-            Fragment::new("<pos xmlns=\"http://purl.oclc.org/ooxml/presentationml/main\" x=\"0\" y=\"0\"/>"),
+            Fragment::new(
+                "<pos xmlns=\"http://purl.oclc.org/ooxml/presentationml/main\" x=\"0\" y=\"0\"/>",
+            ),
             "hello",
         ));
         doc.set_comments(Some(comments));
@@ -1903,7 +1949,9 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("comments/comment1.xml").is_some());
         assert!(
-            package.content_types().media_type_of("comments/comment1.xml")
+            package
+                .content_types()
+                .media_type_of("comments/comment1.xml")
                 == Some(COMMENTS_MEDIA_TYPE)
         );
 
@@ -1949,12 +1997,16 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("commentAuthors/authors1.xml").is_some());
         assert!(
-            package.content_types().media_type_of("commentAuthors/authors1.xml")
+            package
+                .content_types()
+                .media_type_of("commentAuthors/authors1.xml")
                 == Some(COMMENT_AUTHORS_MEDIA_TYPE)
         );
 
         let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
-        let authors = doc2.comment_authors().expect("comment authors part must round trip");
+        let authors = doc2
+            .comment_authors()
+            .expect("comment authors part must round trip");
         assert_eq!(authors.authors().len(), 1);
         assert_eq!(authors.authors()[0].name(), "Alice");
         assert_eq!(authors.authors()[0].initials(), "A");
@@ -1972,7 +2024,9 @@ mod tests {
         assert!(package.part("commentAuthors/authors1.xml").is_some());
 
         let doc2 = PresentationML::from_package(&package, ConformanceClass::Transitional).unwrap();
-        let authors = doc2.comment_authors().expect("comment authors part must round trip");
+        let authors = doc2
+            .comment_authors()
+            .expect("comment authors part must round trip");
         assert_eq!(authors.authors().len(), 1);
         assert_eq!(authors.authors()[0].name(), "Bob");
     }
@@ -1987,9 +2041,7 @@ mod tests {
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("tags/tag1.xml").is_some());
-        assert!(
-            package.content_types().media_type_of("tags/tag1.xml") == Some(TAGS_MEDIA_TYPE)
-        );
+        assert!(package.content_types().media_type_of("tags/tag1.xml") == Some(TAGS_MEDIA_TYPE));
 
         let doc2 = PresentationML::from_package(&package, ConformanceClass::Strict).unwrap();
         let tags = doc2.tags().expect("tags part must round trip");
@@ -2029,7 +2081,9 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("slideSyncData/slideSyncData1.xml").is_some());
         assert!(
-            package.content_types().media_type_of("slideSyncData/slideSyncData1.xml")
+            package
+                .content_types()
+                .media_type_of("slideSyncData/slideSyncData1.xml")
                 == Some(SLIDE_SYNC_DATA_MEDIA_TYPE)
         );
 
@@ -2116,7 +2170,9 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("ppt/theme/themeOverride1.xml").is_some());
         assert!(
-            package.content_types().media_type_of("ppt/theme/themeOverride1.xml")
+            package
+                .content_types()
+                .media_type_of("ppt/theme/themeOverride1.xml")
                 == Some(THEME_OVERRIDE_MEDIA_TYPE)
         );
 
@@ -2165,16 +2221,20 @@ mod tests {
     fn theme_override_round_trip_multiple() {
         let base = URIString::parse("file:///p.pptx").unwrap();
         let mut doc = PresentationML::new(ConformanceClass::Strict);
-        doc.push_theme_override(ThemeOverride::from_xml(
-            &minimal_theme_override_xml(ConformanceClass::Strict),
-            ConformanceClass::Strict,
-        )
-        .expect("theme override must parse"));
-        doc.push_theme_override(ThemeOverride::from_xml(
-            &minimal_theme_override_xml(ConformanceClass::Strict),
-            ConformanceClass::Strict,
-        )
-        .expect("theme override must parse"));
+        doc.push_theme_override(
+            ThemeOverride::from_xml(
+                &minimal_theme_override_xml(ConformanceClass::Strict),
+                ConformanceClass::Strict,
+            )
+            .expect("theme override must parse"),
+        );
+        doc.push_theme_override(
+            ThemeOverride::from_xml(
+                &minimal_theme_override_xml(ConformanceClass::Strict),
+                ConformanceClass::Strict,
+            )
+            .expect("theme override must parse"),
+        );
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part("ppt/theme/themeOverride1.xml").is_some());

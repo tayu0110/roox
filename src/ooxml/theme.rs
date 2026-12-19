@@ -89,9 +89,7 @@ fn set_opt_attr(el: &mut XmlElement, local: &str, value: Option<&str>) {
 fn child(el: &XmlElement, ns: &str, local: &str) -> Option<XmlElement> {
     let mut cursor = el.first_element_child();
     while let Some(c) = cursor {
-        if c.local_name().as_ref() == local
-            && c.namespace_name().as_deref() == Some(ns)
-        {
+        if c.local_name().as_ref() == local && c.namespace_name().as_deref() == Some(ns) {
             return Some(c);
         }
         cursor = c.next_element_sibling();
@@ -210,7 +208,8 @@ impl Theme {
 
     /// The `a:objectDefaults` child of the theme root, mutably.
     pub fn object_defaults_mut(&mut self) -> &mut ObjectStyleDefaults {
-        self.object_defaults.get_or_insert_with(ObjectStyleDefaults::new)
+        self.object_defaults
+            .get_or_insert_with(ObjectStyleDefaults::new)
     }
 
     /// The `a:extraClrSchemeLst` child of the theme root, in declaration
@@ -358,7 +357,8 @@ impl Theme {
         let mut doc = Document::new();
         let ns = self.ns();
         let mut root = a_el(&doc, "theme", ns);
-        root.declare_namespace(Some(NS_PREFIX), ns).expect("xmlns:a");
+        root.declare_namespace(Some(NS_PREFIX), ns)
+            .expect("xmlns:a");
         set_opt_attr(&mut root, "name", self.name.as_deref());
         if let Some(v) = &self.theme_elements {
             let mut el = a_el(&doc, "themeElements", ns);
@@ -448,7 +448,8 @@ impl ThemeElements {
 
     /// The colour scheme, mutably.
     pub fn clr_scheme_mut(&mut self) -> &mut ColorScheme {
-        self.clr_scheme.get_or_insert_with(|| ColorScheme::new(String::new()))
+        self.clr_scheme
+            .get_or_insert_with(|| ColorScheme::new(String::new()))
     }
 
     /// The font scheme (`a:fontScheme`). The schema requires it.
@@ -463,7 +464,8 @@ impl ThemeElements {
 
     /// The font scheme, mutably.
     pub fn font_scheme_mut(&mut self) -> &mut FontScheme {
-        self.font_scheme.get_or_insert_with(|| FontScheme::new(String::new()))
+        self.font_scheme
+            .get_or_insert_with(|| FontScheme::new(String::new()))
     }
 
     /// The format scheme (`a:fmtScheme`). The schema requires it.
@@ -478,7 +480,8 @@ impl ThemeElements {
 
     /// The format scheme, mutably.
     pub fn fmt_scheme_mut(&mut self) -> &mut StyleMatrix {
-        self.fmt_scheme.get_or_insert_with(|| StyleMatrix::new(String::new()))
+        self.fmt_scheme
+            .get_or_insert_with(|| StyleMatrix::new(String::new()))
     }
 
     /// The `a:extLst` child, as an opaque XML string.
@@ -529,7 +532,8 @@ impl ThemeElements {
             el.append_child(child_el).expect("append a:fmtScheme");
         }
         if let Some(raw) = &self.ext_lst {
-            el.append_child(parse_fragment(raw)).expect("append a:extLst");
+            el.append_child(parse_fragment(raw))
+                .expect("append a:extLst");
         }
     }
 }
@@ -588,7 +592,10 @@ impl ColorScheme {
     ///
     /// # Errors
     /// Returns [`OOXMLPartError`] if `slot` is not a known slot name.
-    pub fn slot(&self, slot: &str) -> Result<Option<&crate::ooxml::drawingml::Color>, OOXMLPartError> {
+    pub fn slot(
+        &self,
+        slot: &str,
+    ) -> Result<Option<&crate::ooxml::drawingml::Color>, OOXMLPartError> {
         match slot {
             "dk1" => Ok(self.dk1.as_ref()),
             "lt1" => Ok(self.lt1.as_ref()),
@@ -654,7 +661,10 @@ impl ColorScheme {
             if let Some(slot_el) = child(el, ns, slot)
                 && let Some(color_el) = slot_el.first_element_child()
             {
-                scheme.set_slot(slot, Some(Color::build(&color_el, &Ns::for_a(conformance))?))?;
+                scheme.set_slot(
+                    slot,
+                    Some(Color::build(&color_el, &Ns::for_a(conformance))?),
+                )?;
             }
         }
         if let Some(e) = child(el, ns, "extLst") {
@@ -678,7 +688,8 @@ impl ColorScheme {
             }
         }
         if let Some(raw) = &self.ext_lst {
-            el.append_child(parse_fragment(raw)).expect("append a:extLst");
+            el.append_child(parse_fragment(raw))
+                .expect("append a:extLst");
         }
     }
 }
@@ -789,7 +800,8 @@ impl FontScheme {
             el.append_child(child_el).expect("append a:minorFont");
         }
         if let Some(raw) = &self.ext_lst {
-            el.append_child(parse_fragment(raw)).expect("append a:extLst");
+            el.append_child(parse_fragment(raw))
+                .expect("append a:extLst");
         }
     }
 }
@@ -823,7 +835,8 @@ impl FontCollection {
 
     /// The Latin font, mutably.
     pub fn latin_mut(&mut self) -> &mut TextFont {
-        self.latin.get_or_insert_with(|| TextFont::new(String::new()))
+        self.latin
+            .get_or_insert_with(|| TextFont::new(String::new()))
     }
 
     /// The East-Asian font (`a:ea`). The schema requires it.
@@ -926,7 +939,8 @@ impl FontCollection {
             el.append_child(child_el).expect("append a:font");
         }
         if let Some(raw) = &self.ext_lst {
-            el.append_child(parse_fragment(raw)).expect("append a:extLst");
+            el.append_child(parse_fragment(raw))
+                .expect("append a:extLst");
         }
     }
 }
@@ -1174,14 +1188,22 @@ impl LineStyle {
         set_opt_attr(&mut ln, "cap", self.cap.as_deref());
         set_opt_attr(&mut ln, "cmpd", self.cmpd.as_deref());
         set_opt_attr(&mut ln, "algn", self.algn.as_deref());
-        for raw in [&self.fill, &self.dash, &self.join, &self.head_end, &self.tail_end]
-            .into_iter()
-            .flatten()
+        for raw in [
+            &self.fill,
+            &self.dash,
+            &self.join,
+            &self.head_end,
+            &self.tail_end,
+        ]
+        .into_iter()
+        .flatten()
         {
-            ln.append_child(parse_fragment(raw)).expect("append line child");
+            ln.append_child(parse_fragment(raw))
+                .expect("append line child");
         }
         if let Some(raw) = &self.ext_lst {
-            ln.append_child(parse_fragment(raw)).expect("append a:extLst");
+            ln.append_child(parse_fragment(raw))
+                .expect("append a:extLst");
         }
         parent.append_child(ln).expect("append a:ln");
     }
@@ -1233,10 +1255,14 @@ impl EffectStyle {
                 .expect("append a:effectLst"),
         }
         if let Some(raw) = &self.scene3d {
-            style.append_child(parse_fragment(raw)).expect("append a:scene3d");
+            style
+                .append_child(parse_fragment(raw))
+                .expect("append a:scene3d");
         }
         if let Some(raw) = &self.sp3d {
-            style.append_child(parse_fragment(raw)).expect("append a:sp3d");
+            style
+                .append_child(parse_fragment(raw))
+                .expect("append a:sp3d");
         }
         parent.append_child(style).expect("append a:effectStyle");
     }
@@ -1424,10 +1450,12 @@ impl StyleMatrix {
             for style in &self.bg_fill_styles {
                 style.append_into(&mut list, doc, &n);
             }
-            el.append_child(list).expect("append background fill style list");
+            el.append_child(list)
+                .expect("append background fill style list");
         }
         if let Some(raw) = &self.ext_lst {
-            el.append_child(parse_fragment(raw)).expect("append a:extLst");
+            el.append_child(parse_fragment(raw))
+                .expect("append a:extLst");
         }
     }
 }
@@ -1565,7 +1593,10 @@ impl ExtraClrScheme {
             .map(|c| ColorScheme::build(&c, conformance))
             .transpose()?;
         let clr_map = child(el, ns, "clrMap").map(|e| capture_fragment(e, ns));
-        Ok(Self { clr_scheme, clr_map })
+        Ok(Self {
+            clr_scheme,
+            clr_map,
+        })
     }
 
     fn append_into(&self, parent: &mut XmlElement, doc: &Document, ns: &str) {
@@ -1576,7 +1607,8 @@ impl ExtraClrScheme {
             el.append_child(scheme_el).expect("append a:clrScheme");
         }
         if let Some(raw) = &self.clr_map {
-            el.append_child(parse_fragment(raw)).expect("append a:clrMap");
+            el.append_child(parse_fragment(raw))
+                .expect("append a:clrMap");
         }
         parent.append_child(el).expect("append a:extraClrScheme");
     }
@@ -1667,10 +1699,14 @@ impl ObjectStyleDefaults {
             .into_iter()
             .flatten()
         {
-            parent.append_child(parse_fragment(raw)).expect("append object default");
+            parent
+                .append_child(parse_fragment(raw))
+                .expect("append object default");
         }
         if let Some(raw) = &self.ext_lst {
-            parent.append_child(parse_fragment(raw)).expect("append a:extLst");
+            parent
+                .append_child(parse_fragment(raw))
+                .expect("append a:extLst");
         }
     }
 }
@@ -1740,7 +1776,8 @@ impl ThemeOverride {
 
     /// The colour scheme override, mutably.
     pub fn clr_scheme_mut(&mut self) -> &mut ColorScheme {
-        self.clr_scheme.get_or_insert_with(|| ColorScheme::new(String::new()))
+        self.clr_scheme
+            .get_or_insert_with(|| ColorScheme::new(String::new()))
     }
 
     /// The font scheme override (`a:fontScheme`).
@@ -1755,7 +1792,8 @@ impl ThemeOverride {
 
     /// The font scheme override, mutably.
     pub fn font_scheme_mut(&mut self) -> &mut FontScheme {
-        self.font_scheme.get_or_insert_with(|| FontScheme::new(String::new()))
+        self.font_scheme
+            .get_or_insert_with(|| FontScheme::new(String::new()))
     }
 
     /// The format scheme override (`a:fmtScheme`).
@@ -1770,7 +1808,8 @@ impl ThemeOverride {
 
     /// The format scheme override, mutably.
     pub fn fmt_scheme_mut(&mut self) -> &mut StyleMatrix {
-        self.fmt_scheme.get_or_insert_with(|| StyleMatrix::new(String::new()))
+        self.fmt_scheme
+            .get_or_insert_with(|| StyleMatrix::new(String::new()))
     }
 
     /// The DrawingML namespace URI this override writes.
@@ -1821,7 +1860,8 @@ impl ThemeOverride {
         let mut doc = Document::new();
         let ns = self.ns();
         let mut root = a_el(&doc, "themeOverride", ns);
-        root.declare_namespace(Some(NS_PREFIX), ns).expect("xmlns:a");
+        root.declare_namespace(Some(NS_PREFIX), ns)
+            .expect("xmlns:a");
         if let Some(v) = &self.clr_scheme {
             let mut el = a_el(&doc, "clrScheme", ns);
             v.append_into(&mut el, &doc, ns);
@@ -1911,17 +1951,30 @@ mod tests {
         let clr_scheme = elements.clr_scheme().expect("clrScheme");
         assert_eq!(clr_scheme.name(), "Office");
         assert_eq!(
-            clr_scheme.slot("accent1").expect("known slot").map(|c| c.kind()),
+            clr_scheme
+                .slot("accent1")
+                .expect("known slot")
+                .map(|c| c.kind()),
             Some("srgbClr")
         );
         let font_scheme = elements.font_scheme().expect("fontScheme");
         assert_eq!(font_scheme.name(), "Office");
         assert_eq!(
-            font_scheme.major_font().expect("majorFont").latin().expect("latin").typeface(),
+            font_scheme
+                .major_font()
+                .expect("majorFont")
+                .latin()
+                .expect("latin")
+                .typeface(),
             "Cambria"
         );
         assert_eq!(
-            font_scheme.minor_font().expect("minorFont").latin().expect("latin").typeface(),
+            font_scheme
+                .minor_font()
+                .expect("minorFont")
+                .latin()
+                .expect("latin")
+                .typeface(),
             "Calibri"
         );
         let fmt_scheme = elements.fmt_scheme().expect("fmtScheme");
@@ -1934,9 +1987,11 @@ mod tests {
 
     #[test]
     fn parse_minimal_theme_transitional() {
-        let theme =
-            Theme::from_xml(&minimal_theme_xml(TRANSITIONAL_NS), ConformanceClass::Transitional)
-                .expect("transitional theme must parse");
+        let theme = Theme::from_xml(
+            &minimal_theme_xml(TRANSITIONAL_NS),
+            ConformanceClass::Transitional,
+        )
+        .expect("transitional theme must parse");
         assert_eq!(theme.conformance(), ConformanceClass::Transitional);
         let elements = theme.theme_elements().expect("themeElements");
         assert!(elements.clr_scheme().is_some());
@@ -1966,16 +2021,21 @@ mod tests {
             .clr_scheme()
             .expect("clrScheme");
         assert_eq!(
-            clr_scheme.slot("hlink").expect("known slot").and_then(|c| c.attribute("val")),
+            clr_scheme
+                .slot("hlink")
+                .expect("known slot")
+                .and_then(|c| c.attribute("val")),
             Some("0000FF")
         );
     }
 
     #[test]
     fn round_trip_minimal_theme_transitional() {
-        let theme =
-            Theme::from_xml(&minimal_theme_xml(TRANSITIONAL_NS), ConformanceClass::Transitional)
-                .expect("transitional theme must parse");
+        let theme = Theme::from_xml(
+            &minimal_theme_xml(TRANSITIONAL_NS),
+            ConformanceClass::Transitional,
+        )
+        .expect("transitional theme must parse");
         let xml = theme.to_xml();
         let reparsed = Theme::from_xml(&xml, ConformanceClass::Transitional)
             .expect("round trip must validate");
@@ -2002,8 +2062,14 @@ mod tests {
         theme
             .theme_elements_mut()
             .set_clr_scheme(Some(ColorScheme::new("MyColors")));
-        theme.theme_elements_mut().font_scheme_mut().set_name("MyFonts");
-        theme.theme_elements_mut().fmt_scheme_mut().set_name(Some("MyFormats"));
+        theme
+            .theme_elements_mut()
+            .font_scheme_mut()
+            .set_name("MyFonts");
+        theme
+            .theme_elements_mut()
+            .fmt_scheme_mut()
+            .set_name(Some("MyFormats"));
 
         let xml = theme.to_xml();
         assert!(xml.contains("name=\"MyTheme\""), "xml: {xml}");
@@ -2015,7 +2081,10 @@ mod tests {
     #[test]
     fn supplemental_fonts_are_preserved() {
         let mut theme = Theme::with_conformance(ConformanceClass::Strict);
-        let major_font = theme.theme_elements_mut().font_scheme_mut().major_font_mut();
+        let major_font = theme
+            .theme_elements_mut()
+            .font_scheme_mut()
+            .major_font_mut();
         major_font.push_supplemental_font(SupplementalFont::new("Jpan", "MS PGothic"));
         major_font.push_supplemental_font(SupplementalFont::new("Hans", "SimSun"));
 
@@ -2057,7 +2126,9 @@ mod tests {
         assert_eq!(lst.len(), 2);
         assert_eq!(lst[0].name(), Some("brand"));
         assert_eq!(
-            lst[0].color().map(|c| c.attribute("val").unwrap_or_default()),
+            lst[0]
+                .color()
+                .map(|c| c.attribute("val").unwrap_or_default()),
             Some("FF0000")
         );
         assert_eq!(lst[1].name(), Some("accent"));
@@ -2071,18 +2142,42 @@ mod tests {
             .expect("minimal theme must parse");
         let mut scheme = ColorScheme::new("extra");
         // ColorScheme requires all 12 slots to be present for valid RNG
-        scheme.set_slot("dk1", Some(Color::srgb("000000"))).expect("known slot");
-        scheme.set_slot("lt1", Some(Color::srgb("FFFFFF"))).expect("known slot");
-        scheme.set_slot("dk2", Some(Color::srgb("000000"))).expect("known slot");
-        scheme.set_slot("lt2", Some(Color::srgb("FFFFFF"))).expect("known slot");
-        scheme.set_slot("accent1", Some(Color::srgb("4F81BD"))).expect("known slot");
-        scheme.set_slot("accent2", Some(Color::srgb("00FF00"))).expect("known slot");
-        scheme.set_slot("accent3", Some(Color::srgb("0000FF"))).expect("known slot");
-        scheme.set_slot("accent4", Some(Color::srgb("FFFF00"))).expect("known slot");
-        scheme.set_slot("accent5", Some(Color::srgb("FF00FF"))).expect("known slot");
-        scheme.set_slot("accent6", Some(Color::srgb("00FFFF"))).expect("known slot");
-        scheme.set_slot("hlink", Some(Color::srgb("0000FF"))).expect("known slot");
-        scheme.set_slot("folHlink", Some(Color::srgb("FF0000"))).expect("known slot");
+        scheme
+            .set_slot("dk1", Some(Color::srgb("000000")))
+            .expect("known slot");
+        scheme
+            .set_slot("lt1", Some(Color::srgb("FFFFFF")))
+            .expect("known slot");
+        scheme
+            .set_slot("dk2", Some(Color::srgb("000000")))
+            .expect("known slot");
+        scheme
+            .set_slot("lt2", Some(Color::srgb("FFFFFF")))
+            .expect("known slot");
+        scheme
+            .set_slot("accent1", Some(Color::srgb("4F81BD")))
+            .expect("known slot");
+        scheme
+            .set_slot("accent2", Some(Color::srgb("00FF00")))
+            .expect("known slot");
+        scheme
+            .set_slot("accent3", Some(Color::srgb("0000FF")))
+            .expect("known slot");
+        scheme
+            .set_slot("accent4", Some(Color::srgb("FFFF00")))
+            .expect("known slot");
+        scheme
+            .set_slot("accent5", Some(Color::srgb("FF00FF")))
+            .expect("known slot");
+        scheme
+            .set_slot("accent6", Some(Color::srgb("00FFFF")))
+            .expect("known slot");
+        scheme
+            .set_slot("hlink", Some(Color::srgb("0000FF")))
+            .expect("known slot");
+        scheme
+            .set_slot("folHlink", Some(Color::srgb("FF0000")))
+            .expect("known slot");
         theme.push_extra_clr_scheme(ExtraClrScheme::with(scheme));
 
         let xml = theme.to_xml();
@@ -2109,7 +2204,7 @@ mod tests {
         // Parse a minimal theme to get valid themeElements, then add object defaults
         let mut theme = Theme::from_xml(&minimal_theme_xml(STRICT_NS), ConformanceClass::Strict)
             .expect("minimal theme must parse");
-        
+
         // a_CT_DefaultShapeDefinition requires spPr, bodyPr, and lstStyle
         let sp_def_xml = concat!(
             "<a:spDef xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">",
@@ -2255,8 +2350,14 @@ mod tests {
                 .and_then(|c| c.attribute("val")),
             Some("0000FF")
         );
-        assert_eq!(reparsed.font_scheme().expect("fontScheme").name(), "Override");
-        assert_eq!(reparsed.fmt_scheme().expect("fmtScheme").name(), Some("Override"));
+        assert_eq!(
+            reparsed.font_scheme().expect("fontScheme").name(),
+            "Override"
+        );
+        assert_eq!(
+            reparsed.fmt_scheme().expect("fmtScheme").name(),
+            Some("Override")
+        );
     }
 
     #[test]

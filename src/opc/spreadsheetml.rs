@@ -39,7 +39,7 @@ use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
 use crate::ooxml::spreadsheetml::{
-    Comments, Sheet, SharedStringTable, Styles, Worksheet, Workbook,
+    Comments, SharedStringTable, Sheet, Styles, Workbook, Worksheet,
 };
 use crate::ooxml::theme::Theme;
 use crate::opc::{
@@ -179,8 +179,11 @@ pub struct SpreadsheetML {
     /// package when writing.
     workbook_rid: String,
     /// The relationship `Id` of each sheet entry in the workbook's sheet
-    /// table, in order. Each `rId{index + 2}` references the sheet's
-    /// worksheet part `xl/worksheets/sheet{index + 1}.xml`.
+    /// table, in order. Each references the sheet's worksheet part
+    /// `xl/worksheets/sheet{index + 1}.xml`. When the workbook was read from
+    /// a package, these are the producer's `r:id` values; when the workbook
+    /// was built through [`SpreadsheetML::push_sheet`], they are assigned
+    /// sequentially from `rId2`.
     sheet_rids: Vec<String>,
     /// The worksheet models, one per entry of the workbook's sheet table, in
     /// order.
@@ -282,7 +285,8 @@ impl SpreadsheetML {
         let sheet = Sheet::new(name.into(), sheet_id, r_id.clone());
         self.workbook.sheets_mut().push(sheet);
         self.sheet_rids.push(r_id.clone());
-        self.worksheets.push(Worksheet::with_conformance(self.conformance));
+        self.worksheets
+            .push(Worksheet::with_conformance(self.conformance));
         self.comments
             .push(Comments::with_conformance(self.conformance));
         r_id
@@ -302,6 +306,16 @@ impl SpreadsheetML {
     /// The worksheet models, one per entry of the workbook's sheet table.
     pub fn worksheets(&self) -> &[Worksheet] {
         &self.worksheets
+    }
+
+    /// The lowest relationship `Id` (`rIdN`, N starting at 1) that is not
+    /// already present in `rels`.
+    fn next_r_id(rels: &Relationships) -> String {
+        let mut n = 1;
+        while rels.by_id(&format!("rId{n}")).is_some() {
+            n += 1;
+        }
+        format!("rId{n}")
     }
 
     /// Write this workbook to an OPC package, producing a fully-populated
@@ -412,7 +426,7 @@ impl SpreadsheetML {
             ConformanceClass::Transitional => SHARED_STRINGS_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         if !self.shared_strings.strings().is_empty() {
-            let shared_strings_rid = format!("rId{}", self.sheet_rids.len() + 2);
+            let shared_strings_rid = Self::next_r_id(&workbook_rels);
             workbook_rels.insert(Relationship::new(
                 shared_strings_rid,
                 shared_strings_relationship_type,
@@ -425,7 +439,7 @@ impl SpreadsheetML {
             ConformanceClass::Transitional => STYLES_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         if !self.styles.is_empty() {
-            let styles_rid = format!("rId{}", self.sheet_rids.len() + 3);
+            let styles_rid = Self::next_r_id(&workbook_rels);
             workbook_rels.insert(Relationship::new(
                 styles_rid,
                 styles_relationship_type,
@@ -438,7 +452,7 @@ impl SpreadsheetML {
             ConformanceClass::Transitional => THEME_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         if !self.theme.is_empty() {
-            let theme_rid = format!("rId{}", self.sheet_rids.len() + 4);
+            let theme_rid = Self::next_r_id(&workbook_rels);
             workbook_rels.insert(Relationship::new(
                 theme_rid,
                 theme_relationship_type,
@@ -756,7 +770,9 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(SPREADSHEETML_WORKBOOK_PART_NAME).is_some());
         assert!(
-            package.content_types().media_type_of(SPREADSHEETML_WORKBOOK_PART_NAME)
+            package
+                .content_types()
+                .media_type_of(SPREADSHEETML_WORKBOOK_PART_NAME)
                 == Some(SPREADSHEETML_SHEET_MAIN_MEDIA_TYPE)
         );
         assert!(package.part("xl/worksheets/sheet1.xml").is_some());
@@ -809,7 +825,10 @@ mod tests {
             .iter()
             .find(|r| r.r#type() == WORKSHEET_RELATIONSHIP_TYPE)
             .expect("worksheet relationship must exist");
-        assert_eq!(rels.resolved(worksheet_rel).unwrap(), "xl/worksheets/sheet1.xml");
+        assert_eq!(
+            rels.resolved(worksheet_rel).unwrap(),
+            "xl/worksheets/sheet1.xml"
+        );
     }
 
     #[test]
@@ -837,9 +856,15 @@ mod tests {
         doc.shared_strings_mut().push(ST_Xstring::new("world"));
 
         let package = doc.to_package(&base).unwrap();
-        assert!(package.part(SPREADSHEETML_SHARED_STRINGS_PART_NAME).is_some());
         assert!(
-            package.content_types().media_type_of(SPREADSHEETML_SHARED_STRINGS_PART_NAME)
+            package
+                .part(SPREADSHEETML_SHARED_STRINGS_PART_NAME)
+                .is_some()
+        );
+        assert!(
+            package
+                .content_types()
+                .media_type_of(SPREADSHEETML_SHARED_STRINGS_PART_NAME)
                 == Some(SPREADSHEETML_SHARED_STRINGS_MEDIA_TYPE)
         );
 
@@ -857,7 +882,11 @@ mod tests {
         doc.shared_strings_mut().push(ST_Xstring::new("hello"));
 
         let package = doc.to_package(&base).unwrap();
-        assert!(package.part(SPREADSHEETML_SHARED_STRINGS_PART_NAME).is_some());
+        assert!(
+            package
+                .part(SPREADSHEETML_SHARED_STRINGS_PART_NAME)
+                .is_some()
+        );
 
         let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
         assert_eq!(doc2.shared_strings().strings().len(), 1);
@@ -871,7 +900,11 @@ mod tests {
         doc.push_sheet("Sheet1", 1);
 
         let package = doc.to_package(&base).unwrap();
-        assert!(package.part(SPREADSHEETML_SHARED_STRINGS_PART_NAME).is_none());
+        assert!(
+            package
+                .part(SPREADSHEETML_SHARED_STRINGS_PART_NAME)
+                .is_none()
+        );
     }
 
     #[test]
@@ -887,7 +920,10 @@ mod tests {
             cell.set_t(Some(ST_Xstring::new("inlineStr")));
             cell.set_is(Some(ST_Xstring::new("hello")));
             row.push_cell(cell);
-            doc.worksheet_mut(0).expect("worksheet").sheet_data_mut().push(row);
+            doc.worksheet_mut(0)
+                .expect("worksheet")
+                .sheet_data_mut()
+                .push(row);
         }
 
         let package = doc.to_package(&base).unwrap();
@@ -913,12 +949,21 @@ mod tests {
             cell.set_r(Some(ST_Xstring::new("A1")));
             cell.set_v(Some(ST_Xstring::new("42")));
             row.push_cell(cell);
-            doc.worksheet_mut(1).expect("worksheet").sheet_data_mut().push(row);
+            doc.worksheet_mut(1)
+                .expect("worksheet")
+                .sheet_data_mut()
+                .push(row);
         }
 
         let package = doc.to_package(&base).unwrap();
         let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
-        assert!(doc2.worksheet(0).expect("worksheet").sheet_data().rows().is_empty());
+        assert!(
+            doc2.worksheet(0)
+                .expect("worksheet")
+                .sheet_data()
+                .rows()
+                .is_empty()
+        );
         let rows = doc2.worksheet(1).expect("worksheet").sheet_data().rows();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].cells()[0].v().map(|v| v.format()), Some("42"));
@@ -951,7 +996,9 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(SPREADSHEETML_STYLES_PART_NAME).is_some());
         assert!(
-            package.content_types().media_type_of(SPREADSHEETML_STYLES_PART_NAME)
+            package
+                .content_types()
+                .media_type_of(SPREADSHEETML_STYLES_PART_NAME)
                 == Some(SPREADSHEETML_STYLES_MEDIA_TYPE)
         );
 
@@ -1046,7 +1093,9 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(SPREADSHEETML_THEME_PART_NAME).is_some());
         assert!(
-            package.content_types().media_type_of(SPREADSHEETML_THEME_PART_NAME)
+            package
+                .content_types()
+                .media_type_of(SPREADSHEETML_THEME_PART_NAME)
                 == Some(SPREADSHEETML_THEME_MEDIA_TYPE)
         );
 
@@ -1078,15 +1127,15 @@ mod tests {
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(SPREADSHEETML_THEME_PART_NAME).is_some());
 
-        let doc2 =
-            SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
+        let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
         assert_eq!(doc2.theme().name(), Some("Office"));
-        assert!(doc2
-            .theme()
-            .theme_elements()
-            .expect("themeElements")
-            .font_scheme()
-            .is_some());
+        assert!(
+            doc2.theme()
+                .theme_elements()
+                .expect("themeElements")
+                .font_scheme()
+                .is_some()
+        );
     }
 
     fn sample_comment_text(ns: &str) -> crate::ooxml::spreadsheetml::CommentText {
@@ -1099,12 +1148,8 @@ mod tests {
     }
 
     fn sample_comment(ns: &str) -> crate::ooxml::spreadsheetml::Comment {
-        let mut comment = crate::ooxml::spreadsheetml::Comment::new(
-            "B2",
-            0,
-            sample_comment_text(ns),
-            None,
-        );
+        let mut comment =
+            crate::ooxml::spreadsheetml::Comment::new("B2", 0, sample_comment_text(ns), None);
         comment.set_comment_pr(Some(crate::ooxml::spreadsheetml::CommentPr::new(
             crate::ooxml::spreadsheetml::CommentAnchor::new(
                 crate::ooxml::spreadsheetml::AnchorMarker::new(
@@ -1189,7 +1234,12 @@ mod tests {
         assert!(package.part("xl/comments1.xml").is_none());
 
         let doc2 = SpreadsheetML::from_package(&package, ConformanceClass::Transitional).unwrap();
-        assert!(doc2.comments(0).expect("comments part").comments().is_empty());
+        assert!(
+            doc2.comments(0)
+                .expect("comments part")
+                .comments()
+                .is_empty()
+        );
         let comments = doc2.comments(1).expect("comments part");
         assert_eq!(comments.comments().len(), 1);
         assert_eq!(comments.comments()[0].r#ref(), "B2");

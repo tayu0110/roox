@@ -119,3 +119,89 @@ fn pptx_fixtures_presentation_properties_survive() {
         );
     }
 }
+
+/// Read each PresentationML fixture, export it back to a package, and assert the
+/// exported package can be read again with the same slide structure: no data is
+/// lost by the export.
+#[test]
+fn pptx_fixtures_round_trip() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("pptx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .pptx fixtures found; place LibreOffice-produced pptx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+
+        let mut pml =
+            PresentationML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as PresentationML: {error}",
+                        path.display()
+                    )
+                });
+
+        let exported = pml
+            .to_package(&URIString::parse("file:///fixture.pptx").unwrap())
+            .unwrap_or_else(|error| {
+                panic!(
+                    "fixture {} fails to export to a package: {error}",
+                    path.display()
+                )
+            });
+        let zip = exported.to_zip().expect("exported package zips");
+        let re_read = Package::from_reader(
+            std::io::Cursor::new(zip),
+            &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "exported fixture {} fails to re-open as a package: {error}",
+                path.display()
+            )
+        });
+
+        let pml2 =
+            PresentationML::from_package(&re_read, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "exported fixture {} fails to parse as PresentationML: {error}",
+                        path.display()
+                    )
+                });
+
+        assert_eq!(
+            pml2.slides().len(),
+            pml.slides().len(),
+            "fixture {} loses slides on export",
+            path.display()
+        );
+        assert_eq!(
+            pml2.slide_masters().len(),
+            pml.slide_masters().len(),
+            "fixture {} loses slide masters on export",
+            path.display()
+        );
+        assert_eq!(
+            pml2.slide_layouts().len(),
+            pml.slide_layouts().len(),
+            "fixture {} loses slide layouts on export",
+            path.display()
+        );
+    }
+}
