@@ -2833,7 +2833,7 @@ impl ParagraphProperties {
 
     /// Alignment (justify), if set.
     pub fn alignment(&self) -> Option<ST_Jc> {
-        self.jc
+        self.jc.clone()
     }
 
     /// The paragraph-style name, if set.
@@ -3123,7 +3123,7 @@ impl ParagraphProperties {
 
     /// Paragraph text direction (`w:textDirection`), if set.
     pub fn text_direction(&self) -> Option<ST_TextDirection> {
-        self.text_direction
+        self.text_direction.clone()
     }
 
     /// Set paragraph text direction, or `None` to clear.
@@ -6792,7 +6792,7 @@ impl SectionProperties {
 
     /// The text direction of the section, if set.
     pub fn text_direction(&self) -> Option<ST_TextDirection> {
-        self.text_direction
+        self.text_direction.clone()
     }
 
     /// The bidi flag, if set.
@@ -7043,7 +7043,7 @@ impl SectionProperties {
                 .expect("w:val");
             el.append_child(e).expect("append w:titlePg");
         }
-        if let Some(v) = s.text_direction {
+        if let Some(v) = &s.text_direction {
             let mut e = doc
                 .create_element("w:textDirection", Some(ns.into()))
                 .expect("w:textDirection");
@@ -7620,7 +7620,7 @@ impl TableProperties {
 
     /// The table alignment (`w:jc`), if set.
     pub fn jc(&self) -> Option<ST_JcTable> {
-        self.jc
+        self.jc.clone()
     }
 
     /// The spacing between cells (`w:tblCellSpacing`), if set.
@@ -7964,7 +7964,7 @@ impl TableProperties {
         if let Some(v) = &p.tbl_w {
             append_tbl_width_el(doc, "w:tblW", v, el, ns);
         }
-        if let Some(v) = p.jc {
+        if let Some(v) = &p.jc {
             let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
             e.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:jc val");
@@ -8097,7 +8097,7 @@ impl TableCellProperties {
 
     /// The text direction of the cell contents (`w:textDirection`), if set.
     pub fn text_direction(&self) -> Option<ST_TextDirection> {
-        self.text_direction
+        self.text_direction.clone()
     }
 
     /// Whether the cell contents should fit the cell width (`w:tcFitText`),
@@ -8412,7 +8412,7 @@ impl TableCellProperties {
             CellMargins::append(v, &mut e, doc, ns);
             el.append_child(e).expect("append w:tcMar");
         }
-        if let Some(v) = p.text_direction {
+        if let Some(v) = &p.text_direction {
             let mut e = doc
                 .create_element("w:textDirection", Some(ns.into()))
                 .expect("w:textDirection");
@@ -8675,7 +8675,7 @@ impl TableRowProperties {
 
     /// The row alignment (`w:jc`), if set.
     pub fn jc(&self) -> Option<ST_JcTable> {
-        self.jc
+        self.jc.clone()
     }
 
     /// Whether the row is hidden (`w:hidden`), if set.
@@ -8818,7 +8818,7 @@ impl TableRowProperties {
         if let Some(v) = &p.tbl_cell_spacing {
             append_tbl_width_el(doc, "w:tblCellSpacing", v, el, ns);
         }
-        if let Some(v) = p.jc {
+        if let Some(v) = &p.jc {
             let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
             e.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:jc val");
@@ -11786,7 +11786,7 @@ impl Lvl {
 
     /// The alignment of the level (`w:lvlJc`), if set.
     pub fn lvl_jc(&self) -> Option<ST_Jc> {
-        self.lvl_jc
+        self.lvl_jc.clone()
     }
 
     /// Set the alignment, or `None` to clear.
@@ -11977,7 +11977,7 @@ impl Lvl {
             LvlLegacy::append(v, &mut e, ns);
             el.append_child(e).expect("append w:legacy");
         }
-        if let Some(v) = l.lvl_jc {
+        if let Some(v) = &l.lvl_jc {
             let mut e = doc
                 .create_element("w:lvlJc", Some(ns.into()))
                 .expect("w:lvlJc");
@@ -28958,6 +28958,319 @@ impl DocPartBehaviors {
             root.append_child(e).expect("w:behavior");
         }
         Ok(root)
+    }
+}
+
+/// RecipientData (w_CT_RecipientData): data about a single data source record
+/// in a mail merge (`w:recipients`/`w:recipientData`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
+pub struct RecipientData {
+    /// The `w:active` child.
+    active: Option<ST_OnOff>,
+    /// The `w:column` child.
+    column: Option<ST_DecimalNumber>,
+    /// The `w:uniqueTag` child (an `xsd:base64Binary`, stored verbatim).
+    unique_tag: Option<String>,
+}
+
+impl RecipientData {
+    /// Create an empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `w:active` child, if set.
+    pub fn active(&self) -> Option<bool> {
+        self.active.as_ref().map(ST_OnOff::as_bool)
+    }
+
+    /// Set the `w:active` child.
+    pub fn set_active(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.active = v.map(Into::into);
+    }
+
+    /// The `w:column` child, if set.
+    pub fn column(&self) -> Option<&ST_DecimalNumber> {
+        self.column.as_ref()
+    }
+
+    /// Set the `w:column` child.
+    pub fn set_column(&mut self, v: Option<impl Into<ST_DecimalNumber>>) {
+        self.column = v.map(Into::into);
+    }
+
+    /// The `w:uniqueTag` child, if set.
+    pub fn unique_tag(&self) -> Option<&str> {
+        self.unique_tag.as_deref()
+    }
+
+    /// Set the `w:uniqueTag` child.
+    pub fn set_unique_tag(&mut self, v: Option<impl Into<String>>) {
+        self.unique_tag = v.map(Into::into);
+    }
+
+    fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
+        if el.local_name().as_ref() != "recipientData" {
+            return Err(unsupported(format!(
+                "expected <recipientData> but got <{}>",
+                el.local_name()
+            )));
+        }
+        let mut this = Self::default();
+        let mut cursor = el.first_element_child();
+        while let Some(child) = cursor {
+            let local_name = child.local_name().as_ref().to_string();
+            if child.namespace_name().as_deref() == Some(expected_ns) {
+                match local_name.as_str() {
+                    "active" => {
+                        this.active = Some(w_val_onoff(&child, expected_ns)?);
+                    }
+                    "column" => {
+                        let val = optional_w_attr(&child, expected_ns, "val").ok_or_else(|| {
+                            unsupported("w:column requires a w:val of w_ST_DecimalNumber")
+                        })?;
+                        this.column = Some(ST_DecimalNumber::parse(&val)?);
+                    }
+                    "uniqueTag" => {
+                        this.unique_tag = Some(w_val_string(&child, expected_ns)?.format().to_string());
+                    }
+                    _ => {}
+                }
+            }
+            cursor = child.next_element_sibling();
+        }
+        Ok(this)
+    }
+
+    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+        let mut root = doc
+            .create_element("w:recipientData", Some(ns.into()))
+            .expect("w:recipientData");
+        if let Some(active) = &self.active {
+            let mut e = doc
+                .create_element("w:active", Some(ns.into()))
+                .expect("w:active");
+            e.set_attribute("w:val", Some(ns), Some(active.format()))
+                .expect("w:val");
+            root.append_child(e).expect("w:active");
+        }
+        if let Some(column) = &self.column {
+            let mut e = doc
+                .create_element("w:column", Some(ns.into()))
+                .expect("w:column");
+            e.set_attribute("w:val", Some(ns), Some(&column.to_string()))
+                .expect("w:val");
+            root.append_child(e).expect("w:column");
+        }
+        if let Some(tag) = &self.unique_tag {
+            let mut e = doc
+                .create_element("w:uniqueTag", Some(ns.into()))
+                .expect("w:uniqueTag");
+            e.set_attribute("w:val", Some(ns), Some(tag))
+                .expect("w:val");
+            root.append_child(e).expect("w:uniqueTag");
+        }
+        Ok(root)
+    }
+}
+
+/// Recipients (w_CT_Recipients): the inclusion/exclusion data for a mail merge
+/// data source, the root element of the Mail Merge Recipient Data part
+/// (`word/mailMerge/recipientData1.xml`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recipients {
+    conformance: ConformanceClass,
+    /// The `w:recipientData*` children, in declaration order.
+    recipient_data: Vec<RecipientData>,
+}
+
+impl Default for Recipients {
+    fn default() -> Self {
+        Self {
+            conformance: ConformanceClass::Strict,
+            recipient_data: Vec::new(),
+        }
+    }
+}
+
+impl Recipients {
+    /// Create an empty recipients list.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create an empty recipients list targeting the given conformance class.
+    pub fn with_conformance(conformance: ConformanceClass) -> Self {
+        Self {
+            conformance,
+            ..Self::default()
+        }
+    }
+
+    /// The conformance class this part targets.
+    pub fn conformance(&self) -> ConformanceClass {
+        self.conformance
+    }
+
+    /// Set the conformance class.
+    pub fn set_conformance(&mut self, v: ConformanceClass) {
+        self.conformance = v;
+    }
+
+    fn expected_ns(conformance: ConformanceClass) -> &'static str {
+        if conformance == ConformanceClass::Strict {
+            W_NS
+        } else {
+            W_NS_TRANSITIONAL
+        }
+    }
+
+    /// The `w:recipientData*` children, in declaration order.
+    pub fn recipient_data(&self) -> &[RecipientData] {
+        &self.recipient_data
+    }
+
+    /// The `w:recipientData*` children, as a mutable slice.
+    pub fn recipient_data_mut(&mut self) -> &mut Vec<RecipientData> {
+        &mut self.recipient_data
+    }
+
+    /// Append recipient data.
+    pub fn push_recipient_data(&mut self, rd: RecipientData) {
+        self.recipient_data.push(rd);
+    }
+
+    /// Whether this part is empty.
+    pub fn is_empty(&self) -> bool {
+        self.recipient_data.is_empty()
+    }
+
+    /// Parse a WordprocessingML mail merge recipient data part from XML.
+    ///
+    /// The XML is first validated against the RELAX NG schema for the given
+    /// conformance class, then mapped into the model. Content that the current
+    /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
+    pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
+        let root =
+            validate_xml(PartName::WordprocessingMLMailMergeRecipientData, conformance, xml)?;
+        Self::build(&root, conformance)
+    }
+
+    fn build(
+        root: &XmlElement,
+        conformance: ConformanceClass,
+    ) -> Result<Self, OOXMLPartError> {
+        let expected_ns = Self::expected_ns(conformance);
+        if root.local_name().as_ref() != "recipients" {
+            return Err(unsupported(format!(
+                "expected <recipients> but got <{}>",
+                root.local_name()
+            )));
+        }
+        if root.namespace_name().as_deref() != Some(expected_ns) {
+            return Err(unsupported(format!(
+                "recipients root namespace {:#?} does not match conformance {conformance:?} (expected {expected_ns})",
+                root.namespace_name().as_deref()
+            )));
+        }
+        let mut this = Self {
+            conformance,
+            ..Self::default()
+        };
+        let mut cursor = root.first_element_child();
+        while let Some(child) = cursor {
+            let local = child.local_name();
+            if child.namespace_name().as_deref() != Some(expected_ns) {
+                return Err(unsupported(format!(
+                    "within <w:recipients>: <{}> is in {:?} but the expected namespace is {expected_ns}",
+                    local.as_ref(),
+                    child.namespace_name().as_deref()
+                )));
+            }
+            match local.as_ref() {
+                "recipientData" => {
+                    this.recipient_data.push(RecipientData::build(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                other => {
+                    return Err(unsupported(format!(
+                        "<w:recipients> child <{other}> is not supported (yet)"
+                    )));
+                }
+            }
+        }
+        Ok(this)
+    }
+
+    /// Serialize to XML.
+    pub fn to_xml(&self) -> String {
+        let ns = Self::expected_ns(self.conformance);
+        let mut doc = anyxml::tree::Document::new();
+        let mut root = doc
+            .create_element("w:recipients", Some(ns.into()))
+            .expect("w:recipients");
+        root.declare_namespace(Some("w"), ns).expect("xmlns:w");
+        for rd in &self.recipient_data {
+            let _ = root.append_child(rd.to_element(&doc, ns).expect("w:recipientData"));
+        }
+        doc.append_child(root).expect("append");
+        doc.to_string()
+    }
+}
+
+#[cfg(test)]
+mod recipients_tests {
+    use super::*;
+
+    #[test]
+    fn recipients_round_trip_strict() {
+        let mut recipients = Recipients::new();
+        let mut rd = RecipientData::new();
+        rd.set_active(Some(ST_OnOff::parse("1").unwrap()));
+        rd.set_column(Some(ST_DecimalNumber::parse("1").unwrap()));
+        rd.set_unique_tag(Some("tag1"));
+        recipients.push_recipient_data(rd);
+
+        let xml = recipients.to_xml();
+        assert!(xml.contains("<w:recipients"), "{xml}");
+        assert!(xml.contains("<w:recipientData"), "{xml}");
+        assert!(xml.contains("<w:active"), "{xml}");
+        assert!(xml.contains("<w:column"), "{xml}");
+        assert!(xml.contains("<w:uniqueTag"), "{xml}");
+
+        let recipients2 = Recipients::from_xml(&xml, ConformanceClass::Strict).unwrap();
+        assert_eq!(recipients2.recipient_data().len(), 1);
+        assert_eq!(recipients2.recipient_data()[0].active(), Some(true));
+        assert_eq!(
+            recipients2.recipient_data()[0].column().map(|v| v.as_i64()),
+            Some(1)
+        );
+        assert_eq!(recipients2.recipient_data()[0].unique_tag(), Some("tag1"));
+    }
+
+    #[test]
+    fn recipients_round_trip_transitional() {
+        let mut recipients = Recipients::with_conformance(ConformanceClass::Transitional);
+        let mut rd = RecipientData::new();
+        rd.set_active(Some(ST_OnOff::parse("0").unwrap()));
+        rd.set_column(Some(ST_DecimalNumber::parse("42").unwrap()));
+        rd.set_unique_tag(Some("tagX"));
+        recipients.push_recipient_data(rd);
+
+        let xml = recipients.to_xml();
+        assert!(
+            xml.contains("xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""),
+            "{xml}"
+        );
+        let recipients2 =
+            Recipients::from_xml(&xml, ConformanceClass::Transitional).unwrap();
+        assert_eq!(recipients2.recipient_data().len(), 1);
+        assert_eq!(recipients2.recipient_data()[0].active(), Some(false));
+        assert_eq!(
+            recipients2.recipient_data()[0].column().map(|v| v.as_i64()),
+            Some(42)
+        );
     }
 }
 

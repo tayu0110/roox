@@ -61,9 +61,9 @@ pub use wordprocessingml::{
     FtnEdnDocProps, FtnEdnSepRef, HeaderFooter, HeaderFooterReference, Kinsoku, LatentStyles,
     LevelText, LsdException, Lvl, LvlLegacy, MailMerge, Num, NumFmt, NumLvl, NumPicBullet,
     NumPr, Numbering, Odso, OdsoFieldMapData, OptimizeForBrowser, PropertyChange, ProofState,
-    ReadingModeInkLockDown, SaveThroughXslt, Settings, SmartTagType, Style, StylePaneFormatFilter,
-    Styles, TableStyleProperties, ThemeFontLang, TrackChange, TrackChangesView, TrackedChange,
-    WebSettings, WriteProtection, WritingStyle, Zoom,
+    ReadingModeInkLockDown, RecipientData, Recipients, SaveThroughXslt, Settings, SmartTagType,
+    Style, StylePaneFormatFilter, Styles, TableStyleProperties, ThemeFontLang, TrackChange,
+    TrackChangesView, TrackedChange, WebSettings, WriteProtection, WritingStyle, Zoom,
 };
 
 /// Content-part default namespaces for each conformance class, as specified by

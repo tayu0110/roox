@@ -954,34 +954,43 @@ impl From<ST_TblWidthType> for String {
 }
 
 /// Table alignment (ECMA-376 18.18.41 ST_JcTable).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+///
+/// The transitional schema additionally allows the values `left` and `right`,
+/// which are accepted by [`parse`](Self::parse) and preserved as-is via
+/// [`format`](Self::format).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_JcTable {
-    /// `start` — flush left.
+    /// `start` — flush with the start edge of the table.
     Start,
-    /// `center` — centred.
+    /// `center` — centred on the table.
     Center,
-    /// `end` — flush right.
+    /// `end` — flush with the end edge of the table.
     End,
+    /// A transitional-only alignment value (`left` or `right`).
+    Other(Box<str>),
 }
 
 impl ST_JcTable {
     /// Parse an `ST_JcTable` value.
     pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
         use ST_JcTable::*;
-        Ok(match s.trim() {
+        let s = s.trim();
+        Ok(match s {
             "start" => Start,
             "center" => Center,
             "end" => End,
+            "left" | "right" => Other(s.into()),
             other => return err!(other),
         })
     }
 
     /// The canonical literal form.
-    pub const fn format(self) -> &'static str {
+    pub fn format(&self) -> &str {
         match self {
             Self::Start => "start",
             Self::Center => "center",
             Self::End => "end",
+            Self::Other(s) => s,
         }
     }
 }
@@ -1309,7 +1318,11 @@ impl From<ST_TextAlignment> for String {
 ///
 /// The vertical variants (`tbV`, `rlV`, `lrV`) rotate the text and are
 /// typically used for vertical tables.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+///
+/// The transitional schema additionally allows the values `btLr`, `lrTb`,
+/// `lrTbV`, `tbLrV`, `tbRl`, and `tbRlV`, which are accepted by
+/// [`parse`](Self::parse) and preserved as-is via [`format`](Self::format).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_TextDirection {
     /// `tb` — top to bottom (the default, upright text).
     TopBottom,
@@ -1323,25 +1336,30 @@ pub enum ST_TextDirection {
     RightToLeftVertical,
     /// `lrV` — left to right, vertical text.
     LeftToRightVertical,
+    /// A transitional-only text direction value (`btLr`, `lrTb`, `lrTbV`,
+    /// `tbLrV`, `tbRl`, or `tbRlV`).
+    Other(Box<str>),
 }
 
 impl ST_TextDirection {
     /// Parse an `ST_TextDirection` value.
     pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
         use ST_TextDirection::*;
-        Ok(match s.trim() {
+        let s = s.trim();
+        Ok(match s {
             "tb" => TopBottom,
             "rl" => RightToLeft,
             "lr" => LeftToRight,
             "tbV" => TopBottomVertical,
             "rlV" => RightToLeftVertical,
             "lrV" => LeftToRightVertical,
+            "btLr" | "lrTb" | "lrTbV" | "tbLrV" | "tbRl" | "tbRlV" => Other(s.into()),
             other => return err!(other),
         })
     }
 
     /// Canonical literal form.
-    pub const fn format(self) -> &'static str {
+    pub fn format(&self) -> &str {
         match self {
             Self::TopBottom => "tb",
             Self::RightToLeft => "rl",
@@ -1349,6 +1367,7 @@ impl ST_TextDirection {
             Self::TopBottomVertical => "tbV",
             Self::RightToLeftVertical => "rlV",
             Self::LeftToRightVertical => "lrV",
+            Self::Other(s) => s,
         }
     }
 }
@@ -2455,7 +2474,11 @@ impl From<ST_HeightRule> for String {
 }
 
 /// Paragraph alignment (ECMA-376 18.18.40 ST_Jc, a.k.a. `ST_JC`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+///
+/// The transitional schema additionally allows the values `left` and `right`,
+/// which are accepted by [`parse`](Self::parse) and preserved as-is via
+/// [`format`](Self::format).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_Jc {
     /// `start` — flush with the start edge of the line.
     Start,
@@ -2477,13 +2500,16 @@ pub enum ST_Jc {
     LowKashida,
     /// `thaiDistribute` — Thai justify mode.
     ThaiDistribute,
+    /// A transitional-only alignment value (`left` or `right`).
+    Other(Box<str>),
 }
 
 impl ST_Jc {
     /// Parse a `ST_Jc` value.
     pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
         use ST_Jc::*;
-        Ok(match s.trim() {
+        let s = s.trim();
+        Ok(match s {
             "start" => Start,
             "center" => Center,
             "end" => End,
@@ -2494,12 +2520,13 @@ impl ST_Jc {
             "highKashida" => HighKashida,
             "lowKashida" => LowKashida,
             "thaiDistribute" => ThaiDistribute,
+            "left" | "right" => Other(s.into()),
             other => return err!(other),
         })
     }
 
     /// The canonical literal form.
-    pub const fn format(self) -> &'static str {
+    pub fn format(&self) -> &str {
         match self {
             Self::Start => "start",
             Self::Center => "center",
@@ -2511,6 +2538,7 @@ impl ST_Jc {
             Self::HighKashida => "highKashida",
             Self::LowKashida => "lowKashida",
             Self::ThaiDistribute => "thaiDistribute",
+            Self::Other(s) => s,
         }
     }
 }
@@ -4519,6 +4547,11 @@ mod tests {
         ] {
             let got = ST_JcTable::parse(v).unwrap();
             assert_eq!(got, expect, "{v}");
+            assert_eq!(got.format(), v);
+        }
+        // The transitional schema additionally allows `left` and `right`.
+        for v in ["left", "right"] {
+            let got = ST_JcTable::parse(v).unwrap();
             assert_eq!(got.format(), v);
         }
         assert!(ST_JcTable::parse("both").is_err());

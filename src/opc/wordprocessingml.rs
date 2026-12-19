@@ -28,7 +28,7 @@ use anyxml::uri::URIString;
 use crate::ooxml::ConformanceClass;
 use crate::ooxml::wordprocessingml::{
     Comments, Document, Endnotes, FontTable, Footnotes, GlossaryDocument, HeaderFooter, Numbering,
-    Settings, Styles, WebSettings,
+    Recipients, Settings, Styles, WebSettings,
 };
 use crate::opc::{
     content_types::ContentTypes,
@@ -72,6 +72,10 @@ pub const WORD_WEB_SETTINGS_PART_NAME: &str = "word/webSettings.xml";
 
 /// The glossary document part name of a WordprocessingML package.
 pub const WORD_GLOSSARY_DOCUMENT_PART_NAME: &str = "word/glossary/document.xml";
+
+/// The mail merge recipient data part name of a WordprocessingML package.
+pub const WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME: &str =
+    "word/mailMerge/recipientData1.xml";
 
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
@@ -120,6 +124,10 @@ pub const WORDPROCESSINGML_WEB_SETTINGS_MEDIA_TYPE: &str =
 /// The media type of a WordprocessingML glossary document part.
 pub const WORDPROCESSINGML_GLOSSARY_MEDIA_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.glossary+xml";
+
+/// The media type of a WordprocessingML mail merge recipient data part.
+pub const WORDPROCESSINGML_MAIL_MERGE_RECIPIENT_DATA_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.mailMergeRecipientData+xml";
 
 /// The office-document relationship type that names the main document part.
 pub const OFFICE_DOCUMENT_RELATIONSHIP_TYPE: &str =
@@ -193,6 +201,16 @@ pub const GLOSSARY_RELATIONSHIP_TYPE: &str =
 /// part (transitional).
 pub const GLOSSARY_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/glossaryDocument";
+
+/// The mail merge recipient data relationship type that names the mail merge
+/// recipient data part (strict).
+pub const MAIL_MERGE_RECIPIENT_DATA_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/mailMergeRecipientData";
+
+/// The mail merge recipient data relationship type that names the mail merge
+/// recipient data part (transitional).
+pub const MAIL_MERGE_RECIPIENT_DATA_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/mailMergeRecipientData";
 
 /// The header relationship type that names the header part (strict).
 pub const HEADER_RELATIONSHIP_TYPE: &str =
@@ -300,6 +318,12 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the glossary document part from
     /// the main document part when writing.
     glossary_rid: String,
+    /// The mail merge recipient data part model
+    /// (`word/mailMerge/recipientData1.xml`).
+    mail_merge_recipient_data: Recipients,
+    /// The relationship `Id` used to reference the mail merge recipient data
+    /// part from the main document part when writing.
+    mail_merge_recipient_data_rid: String,
 }
 
 impl WordprocessingML {
@@ -332,6 +356,8 @@ impl WordprocessingML {
             web_settings_rid: "rId11".into(),
             glossary: GlossaryDocument::with_conformance(conformance),
             glossary_rid: "rId12".into(),
+            mail_merge_recipient_data: Recipients::with_conformance(conformance),
+            mail_merge_recipient_data_rid: "rId13".into(),
         }
     }
 
@@ -476,6 +502,22 @@ impl WordprocessingML {
         &mut self.glossary
     }
 
+    /// The mail merge recipient data part model
+    /// (`word/mailMerge/recipientData1.xml`).
+    pub fn mail_merge_recipient_data(&self) -> &Recipients {
+        &self.mail_merge_recipient_data
+    }
+
+    /// The mail merge recipient data part model, mutably.
+    pub fn mail_merge_recipient_data_mut(&mut self) -> &mut Recipients {
+        &mut self.mail_merge_recipient_data
+    }
+
+    /// Set the mail merge recipient data part model.
+    pub fn set_mail_merge_recipient_data(&mut self, v: Recipients) {
+        self.mail_merge_recipient_data = v;
+    }
+
     /// Write this document to an OPC package, producing a fully-populated
     /// package (Media Types, root relationships, and the main document part).
     ///
@@ -558,6 +600,12 @@ impl WordprocessingML {
                 WORDPROCESSINGML_GLOSSARY_MEDIA_TYPE,
             );
         }
+        if !self.mail_merge_recipient_data.is_empty() {
+            content_types.set_override(
+                WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME,
+                WORDPROCESSINGML_MAIL_MERGE_RECIPIENT_DATA_MEDIA_TYPE,
+            );
+        }
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -607,6 +655,12 @@ impl WordprocessingML {
         let glossary_relationship_type = match self.conformance {
             ConformanceClass::Strict => GLOSSARY_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => GLOSSARY_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let mail_merge_recipient_data_relationship_type = match self.conformance {
+            ConformanceClass::Strict => MAIL_MERGE_RECIPIENT_DATA_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => {
+                MAIL_MERGE_RECIPIENT_DATA_RELATIONSHIP_TYPE_TRANSITIONAL
+            }
         };
 
         let mut root = Relationships::new(base_uri, "")?;
@@ -663,6 +717,14 @@ impl WordprocessingML {
                 self.glossary_rid.clone(),
                 glossary_relationship_type,
                 "glossary/document.xml",
+                RelationshipMode::Internal,
+            )?);
+        }
+        if !self.mail_merge_recipient_data.is_empty() {
+            document_rels.insert(Relationship::new(
+                self.mail_merge_recipient_data_rid.clone(),
+                mail_merge_recipient_data_relationship_type,
+                "mailMerge/recipientData1.xml",
                 RelationshipMode::Internal,
             )?);
         }
@@ -790,6 +852,16 @@ impl WordprocessingML {
             package.insert_part(glossary_part);
         }
 
+        if !self.mail_merge_recipient_data.is_empty() {
+            let mail_merge_recipient_data_xml = self.mail_merge_recipient_data.to_xml();
+            let mail_merge_recipient_data_part = Part::new(
+                WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME,
+                Some(WORDPROCESSINGML_MAIL_MERGE_RECIPIENT_DATA_MEDIA_TYPE),
+                mail_merge_recipient_data_xml,
+            );
+            package.insert_part(mail_merge_recipient_data_part);
+        }
+
         Ok(package)
     }
 
@@ -821,6 +893,8 @@ impl WordprocessingML {
         let font_table = Self::resolve_font_table_part(package, conformance)?;
         let web_settings = Self::resolve_web_settings_part(package, conformance)?;
         let glossary = Self::resolve_glossary_part(package, conformance)?;
+        let mail_merge_recipient_data =
+            Self::resolve_mail_merge_recipient_data_part(package, conformance)?;
         Ok(Self {
             document,
             conformance,
@@ -847,6 +921,8 @@ impl WordprocessingML {
             web_settings_rid: "rId11".into(),
             glossary: glossary.unwrap_or_default(),
             glossary_rid: "rId12".into(),
+            mail_merge_recipient_data: mail_merge_recipient_data.unwrap_or_default(),
+            mail_merge_recipient_data_rid: "rId13".into(),
         })
     }
 
@@ -1225,6 +1301,43 @@ impl WordprocessingML {
         let xml = part.text()?;
         let glossary = GlossaryDocument::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(glossary))
+    }
+
+    /// Resolve the mail merge recipient data part of a WordprocessingML
+    /// package, using the main document part's `mailMergeRecipientData`
+    /// relationship to find its part name. The part is optional; returns
+    /// `Ok(None)` if no `mailMergeRecipientData` relationship or part is
+    /// present.
+    fn resolve_mail_merge_recipient_data_part(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> Result<Option<Recipients>, PackageError> {
+        let main_part_name = match Self::main_part_name(package) {
+            Some(name) => name,
+            None => return Ok(None),
+        };
+        let rels = match package.relationships_of(&main_part_name) {
+            Some(rels) => rels,
+            None => return Ok(None),
+        };
+        let is_mail_merge_recipient_data = |r: &Relationship| {
+            r.r#type() == MAIL_MERGE_RECIPIENT_DATA_RELATIONSHIP_TYPE
+                || r.r#type() == MAIL_MERGE_RECIPIENT_DATA_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(rel) = rels
+            .iter()
+            .find(|r| is_mail_merge_recipient_data(r))
+        else {
+            return Ok(None);
+        };
+        let part_name = rels.resolved(rel)?;
+        let Some(part) = package.part(&part_name) else {
+            return Ok(None);
+        };
+        let xml = part.text()?;
+        let recipients =
+            Recipients::from_xml(xml, conformance).map_err(PackageError::from)?;
+        Ok(Some(recipients))
     }
 }
 
@@ -2097,5 +2210,83 @@ mod tests {
         .unwrap();
         assert!(doc2.glossary().doc_parts().is_some());
         assert_eq!(doc2.glossary().doc_parts().unwrap().doc_parts().len(), 1);
+    }
+
+    #[test]
+    fn mail_merge_recipient_data_round_trip_strict() {
+        use crate::ooxml::wordprocessingml::RecipientData;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Strict);
+        let mut rd = RecipientData::new();
+        rd.set_active(Some(crate::ooxml::ST_OnOff::parse("1").unwrap()));
+        rd.set_column(Some(crate::ooxml::ST_DecimalNumber::parse("5").unwrap()));
+        rd.set_unique_tag(Some("YWJjMTIz"));
+        doc.mail_merge_recipient_data_mut().push_recipient_data(rd);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME).is_some());
+        assert!(
+            package
+                .content_types()
+                .media_type_of(WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME)
+                == Some(WORDPROCESSINGML_MAIL_MERGE_RECIPIENT_DATA_MEDIA_TYPE)
+        );
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Strict)
+        })
+        .unwrap();
+        assert_eq!(doc2.mail_merge_recipient_data().recipient_data().len(), 1);
+        assert_eq!(
+            doc2.mail_merge_recipient_data().recipient_data()[0].active(),
+            Some(true)
+        );
+        assert_eq!(
+            doc2.mail_merge_recipient_data().recipient_data()[0]
+                .column()
+                .map(|v| v.as_i64()),
+            Some(5)
+        );
+        assert_eq!(
+            doc2.mail_merge_recipient_data().recipient_data()[0].unique_tag(),
+            Some("YWJjMTIz")
+        );
+    }
+
+    #[test]
+    fn mail_merge_recipient_data_round_trip_transitional() {
+        use crate::ooxml::wordprocessingml::RecipientData;
+
+        let base = URIString::parse("file:///w.docx").unwrap();
+        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
+        let mut rd = RecipientData::new();
+        rd.set_active(Some(crate::ooxml::ST_OnOff::parse("0").unwrap()));
+        rd.set_column(Some(crate::ooxml::ST_DecimalNumber::parse("99").unwrap()));
+        rd.set_unique_tag(Some("eHl6Nzg5"));
+        doc.mail_merge_recipient_data_mut().push_recipient_data(rd);
+
+        let package = doc.to_package(&base).unwrap();
+        assert!(package.part(WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME).is_some());
+
+        let doc2 = crate::ooxml::with_large_stack(move || {
+            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
+        })
+        .unwrap();
+        assert_eq!(doc2.mail_merge_recipient_data().recipient_data().len(), 1);
+        assert_eq!(
+            doc2.mail_merge_recipient_data().recipient_data()[0].active(),
+            Some(false)
+        );
+        assert_eq!(
+            doc2.mail_merge_recipient_data().recipient_data()[0]
+                .column()
+                .map(|v| v.as_i64()),
+            Some(99)
+        );
+        assert_eq!(
+            doc2.mail_merge_recipient_data().recipient_data()[0].unique_tag(),
+            Some("eHl6Nzg5")
+        );
     }
 }
