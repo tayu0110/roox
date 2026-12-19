@@ -18,6 +18,7 @@
 use std::io::Read;
 
 use anyxml::{
+    XML_XML_NAMESPACE,
     error::XMLError,
     relaxng::RelaxNGSchema,
     sax::{DefaultSAXHandler, EntityResolver, ErrorHandler, SAXHandler, XMLReader},
@@ -27,6 +28,7 @@ use anyxml::{
 
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
+use crate::ooxml::{A_NS, A_NS_TRANSITIONAL, SML_NS, SML_NS_TRANSITIONAL};
 
 /// Conformance resource base URI for the `strict` class.
 const STRICT_DIR: &str = "roox://ooxml/strict/";
@@ -188,6 +190,9 @@ pub fn validate_xml(
 ) -> Result<Element, OOXMLPartError> {
     let root = parse_part(std::io::Cursor::new(src.as_bytes()))?;
     strip_mce_attributes(&root);
+    strip_xml_space_attributes(&root);
+    unwrap_alternate_content(&root);
+    normalize_bullet_size(&root);
     let mut handler = RncSchemaHandler::default();
     let mut schema = cached_schema(name, conformance)?;
     schema
@@ -207,7 +212,12 @@ const MCE_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/200
 /// on any element, removed before RELAX NG validation so that producers which
 /// use markup compatibility (for example LibreOffice, which emits
 /// `mc:Ignorable` on the document root) can be read.
-const MCE_ATTRIBUTES: [&str; 4] = ["Ignorable", "mustUnderstand", "preserveSpace", "processContent"];
+const MCE_ATTRIBUTES: [&str; 4] = [
+    "Ignorable",
+    "mustUnderstand",
+    "preserveSpace",
+    "processContent",
+];
 
 /// Remove the Markup Compatibility attributes (`mc:Ignorable`,
 /// `mc:mustUnderstand`, `mc:preserveSpace`, and `mc:processContent`) from
@@ -225,6 +235,95 @@ fn strip_mce_attributes(element: &anyxml::tree::Element) {
     let mut child = element.first_element_child();
     while let Some(child_element) = child {
         strip_mce_attributes(&child_element);
+        child = child_element.next_element_sibling();
+    }
+}
+
+/// Remove `xml:space` attributes from SpreadsheetML elements, in place.
+///
+/// SpreadsheetML defines its shared-string text type as a plain string
+/// (`s_ST_Xstring`), so the SpreadsheetML grammars do not allow the
+/// `xml:space` attribute that producers such as LibreOffice place on `<si><t>`
+/// elements. Removing the attribute before validation lets such documents be
+/// read while keeping the crate's schemas spec-conformant.
+fn strip_xml_space_attributes(element: &anyxml::tree::Element) {
+    let mut element = element.clone();
+    let namespace_name = element.namespace_name();
+    if namespace_name.as_deref() == Some(SML_NS)
+        || namespace_name.as_deref() == Some(SML_NS_TRANSITIONAL)
+    {
+        while element
+            .remove_attribute("space", Some(XML_XML_NAMESPACE))
+            .is_some()
+        {}
+    }
+    let mut child = element.first_element_child();
+    while let Some(child_element) = child {
+        strip_xml_space_attributes(&child_element);
+        child = child_element.next_element_sibling();
+    }
+}
+
+/// Replace every `mc:AlternateContent` element with its fallback content, in
+/// place.
+///
+/// ECMA-376 Part 3 (Markup Compatibility and Extensibility) defines
+/// `mc:AlternateContent` to select the `mc:Choice` branch when the namespaces
+/// named by its `Requires` attribute are supported, and the `mc:Fallback`
+/// branch otherwise. The crate's RELAX NG grammars describe the base document
+/// format and do not accommodate the extension content that appears in the
+/// choice branch (for example a `p14`-specific attribute on a transition
+/// element), so the fallback branch is used. This lets documents that use
+/// markup compatibility be read while keeping the crate's schemas
+/// spec-conformant.
+fn unwrap_alternate_content(element: &anyxml::tree::Element) {
+    let mut child = element.first_element_child();
+    while let Some(mut child_element) = child {
+        if child_element.namespace_name().as_deref() == Some(MCE_NS)
+            && &*child_element.local_name() == "AlternateContent"
+        {
+            let mut fallback = child_element.first_element_child().filter(|e| {
+                e.namespace_name().as_deref() == Some(MCE_NS) && &*e.local_name() == "Fallback"
+            });
+            while let Some(mut fallback_child) =
+                fallback.as_mut().and_then(|e| e.first_element_child())
+            {
+                child_element
+                    .insert_previous_sibling(fallback_child.clone())
+                    .ok();
+                fallback_child.detach().ok();
+            }
+            child_element.detach().ok();
+        } else {
+            unwrap_alternate_content(&child_element);
+        }
+        child = child_element.next_element_sibling();
+    }
+}
+
+/// Normalize the `val` attribute of `a:buSzPct` elements, in place.
+///
+/// The specification defines the bullet size percent type (`a_ST_TextBulletSizePercent`) as a percentage string in the range 25% to 400% (for example `45%`). Some producers (for example LibreOffice) emit the value as an integer number of thousandths of a percent (for example `45000`) instead. When the attribute value is a plain integer without a percent sign, it is rewritten to the percentage form the schema requires.
+fn normalize_bullet_size(element: &anyxml::tree::Element) {
+    let element = element.clone();
+    let namespace_name = element.namespace_name();
+    let is_drawingml = namespace_name.as_deref() == Some(A_NS)
+        || namespace_name.as_deref() == Some(A_NS_TRANSITIONAL);
+    if is_drawingml
+        && &*element.local_name() == "buSzPct"
+        && let Some(value) = element.get_attribute("val", None)
+        && !value.ends_with('%')
+        && let Ok(thousandths) = value.parse::<u32>()
+    {
+        let percent = thousandths / 1000;
+        let normalized = format!("{percent}%");
+        if let Some(mut attribute) = element.get_attribute_node("val", None) {
+            attribute.set_value(&normalized).ok();
+        }
+    }
+    let mut child = element.first_element_child();
+    while let Some(child_element) = child {
+        normalize_bullet_size(&child_element);
         child = child_element.next_element_sibling();
     }
 }

@@ -136,17 +136,37 @@ impl Package {
             drop(f);
 
             if is_rels {
-                // /dir/_rels/file.rels -> source part /dir/file
-                let (dir, file) = normalized.rsplit_once("/_rels/").ok_or_else(|| {
+                // `dir/_rels/file.rels` names the source part `dir/file`; at
+                // the package root, `_rels/file.rels` names `file`.
+                let base = normalized.strip_suffix(".rels").ok_or_else(|| {
                     PackageError::XMLError(anyxml::error::XMLError::InternalError)
                 })?;
-                let source = format!("{dir}/{file}");
+                let source = match base.strip_prefix("_rels/") {
+                    Some(rest) => rest.to_string(),
+                    None => {
+                        let (dir, file) = base.rsplit_once("/_rels/").ok_or_else(|| {
+                            PackageError::XMLError(anyxml::error::XMLError::InternalError)
+                        })?;
+                        format!("{dir}/{file}")
+                    }
+                };
                 let xml = String::from_utf8(bytes).map_err(|e| PackageError::Utf8(Box::new(e)))?;
                 let target = Relationships::from_reader(&source, base_uri, &xml)?;
-                if part_relationships.insert(source, target).is_some() {
+                if part_relationships.insert(source.clone(), target).is_some() {
                     return Err(PackageError::XMLError(
                         anyxml::error::XMLError::InternalError,
                     ));
+                }
+                // Attach the relationships to the source part when it was
+                // already read; when it is read later, it looks the
+                // relationships up here.
+                if let Some(part) = parts.get_mut(&source) {
+                    part.set_relationships(
+                        part_relationships
+                            .get(&source)
+                            .expect("relationships was just inserted")
+                            .clone(),
+                    );
                 }
             } else {
                 let media_type = content_types.media_type_of(part_name_no_slash);
