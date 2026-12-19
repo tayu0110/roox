@@ -20,9 +20,9 @@ use std::process::{Command, Stdio};
 
 use anyxml::uri::URIString;
 
-use roox::opc::wordprocessingml::WordprocessingML;
-use roox::opc::SpreadsheetML;
 use roox::Package;
+use roox::opc::SpreadsheetML;
+use roox::opc::wordprocessingml::WordprocessingML;
 
 // ---------------------------------------------------------------------------
 // LibreOffice helpers
@@ -127,11 +127,12 @@ fn libreoffice_convert(
     let produced = output
         .parent()
         .expect("output path has a parent")
-        .join(format!("{stem}.{ext}", ext = filter.split(':').next().unwrap_or("out")));
+        .join(format!(
+            "{stem}.{ext}",
+            ext = filter.split(':').next().unwrap_or("out")
+        ));
     let bytes = std::fs::read(&produced).map_err(|e| {
-        format!(
-            "LibreOffice produced no readable file at {produced:?}: {e}; LO stderr: {stderr}",
-        )
+        format!("LibreOffice produced no readable file at {produced:?}: {e}; LO stderr: {stderr}",)
     })?;
     let _ = std::fs::remove_dir_all(&profile);
     Ok(bytes)
@@ -214,8 +215,8 @@ fn build_xlsx_bytes() -> Vec<u8> {
 fn minimal_theme(conformance: roox::ooxml::ConformanceClass) -> roox::ooxml::theme::Theme {
     use roox::ooxml::drawingml::Color;
     use roox::ooxml::theme::{
-        ColorScheme, EffectStyle, FillStyle, FontScheme, LineStyle, StyleMatrix, TextFont, Theme,
-        COLOR_SLOTS,
+        COLOR_SLOTS, ColorScheme, EffectStyle, FillStyle, FontScheme, LineStyle, StyleMatrix,
+        TextFont, Theme,
     };
 
     let mut theme = Theme::with_conformance(conformance);
@@ -266,7 +267,8 @@ fn build_pptx_bytes() -> Vec<u8> {
 
     // A slide size is required for the trusted implementation to lay out the
     // presentation; without it the package is rejected on load.
-    pml.presentation_mut().set_sld_sz(Some(SlideSize::new(12192000, 6858000)));
+    pml.presentation_mut()
+        .set_sld_sz(Some(SlideSize::new(12192000, 6858000)));
 
     // A slide master and a layout give the slide a place to inherit from.
     pml.push_slide_master(SlideMaster::with_conformance(conformance));
@@ -306,9 +308,8 @@ fn read_libreoffice_produced_docx() {
     )
     .expect("package reads");
 
-    let wml =
-        WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
-            .expect("WordprocessingML reads from LibreOffice package");
+    let wml = WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+        .expect("WordprocessingML reads from LibreOffice package");
 
     let paragraphs: Vec<String> = wml
         .document()
@@ -319,7 +320,9 @@ fn read_libreoffice_produced_docx() {
         .map(paragraph_text)
         .collect();
     assert!(
-        paragraphs.iter().any(|text| text.contains("Plain paragraph")),
+        paragraphs
+            .iter()
+            .any(|text| text.contains("Plain paragraph")),
         "paragraph text from the LibreOffice document: {paragraphs:?}"
     );
 }
@@ -379,9 +382,8 @@ fn roox_round_trip_preserves_paragraphs() {
         &base,
     )
     .expect("package reads back");
-    let reparsed =
-        WordprocessingML::from_package(&re_read, roox::ooxml::ConformanceClass::Strict)
-            .expect("WordprocessingML reads back");
+    let reparsed = WordprocessingML::from_package(&re_read, roox::ooxml::ConformanceClass::Strict)
+        .expect("WordprocessingML reads back");
 
     let paragraphs: Vec<String> = reparsed
         .document()
