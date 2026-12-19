@@ -2833,7 +2833,7 @@ impl ParagraphProperties {
 
     /// Alignment (justify), if set.
     pub fn alignment(&self) -> Option<ST_Jc> {
-        self.jc
+        self.jc.clone()
     }
 
     /// The paragraph-style name, if set.
@@ -3123,7 +3123,7 @@ impl ParagraphProperties {
 
     /// Paragraph text direction (`w:textDirection`), if set.
     pub fn text_direction(&self) -> Option<ST_TextDirection> {
-        self.text_direction
+        self.text_direction.clone()
     }
 
     /// Set paragraph text direction, or `None` to clear.
@@ -6792,7 +6792,7 @@ impl SectionProperties {
 
     /// The text direction of the section, if set.
     pub fn text_direction(&self) -> Option<ST_TextDirection> {
-        self.text_direction
+        self.text_direction.clone()
     }
 
     /// The bidi flag, if set.
@@ -7043,7 +7043,7 @@ impl SectionProperties {
                 .expect("w:val");
             el.append_child(e).expect("append w:titlePg");
         }
-        if let Some(v) = s.text_direction {
+        if let Some(v) = &s.text_direction {
             let mut e = doc
                 .create_element("w:textDirection", Some(ns.into()))
                 .expect("w:textDirection");
@@ -7620,7 +7620,7 @@ impl TableProperties {
 
     /// The table alignment (`w:jc`), if set.
     pub fn jc(&self) -> Option<ST_JcTable> {
-        self.jc
+        self.jc.clone()
     }
 
     /// The spacing between cells (`w:tblCellSpacing`), if set.
@@ -7964,7 +7964,7 @@ impl TableProperties {
         if let Some(v) = &p.tbl_w {
             append_tbl_width_el(doc, "w:tblW", v, el, ns);
         }
-        if let Some(v) = p.jc {
+        if let Some(v) = &p.jc {
             let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
             e.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:jc val");
@@ -8097,7 +8097,7 @@ impl TableCellProperties {
 
     /// The text direction of the cell contents (`w:textDirection`), if set.
     pub fn text_direction(&self) -> Option<ST_TextDirection> {
-        self.text_direction
+        self.text_direction.clone()
     }
 
     /// Whether the cell contents should fit the cell width (`w:tcFitText`),
@@ -8412,7 +8412,7 @@ impl TableCellProperties {
             CellMargins::append(v, &mut e, doc, ns);
             el.append_child(e).expect("append w:tcMar");
         }
-        if let Some(v) = p.text_direction {
+        if let Some(v) = &p.text_direction {
             let mut e = doc
                 .create_element("w:textDirection", Some(ns.into()))
                 .expect("w:textDirection");
@@ -8675,7 +8675,7 @@ impl TableRowProperties {
 
     /// The row alignment (`w:jc`), if set.
     pub fn jc(&self) -> Option<ST_JcTable> {
-        self.jc
+        self.jc.clone()
     }
 
     /// Whether the row is hidden (`w:hidden`), if set.
@@ -8818,7 +8818,7 @@ impl TableRowProperties {
         if let Some(v) = &p.tbl_cell_spacing {
             append_tbl_width_el(doc, "w:tblCellSpacing", v, el, ns);
         }
-        if let Some(v) = p.jc {
+        if let Some(v) = &p.jc {
             let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
             e.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:jc val");
@@ -11786,7 +11786,7 @@ impl Lvl {
 
     /// The alignment of the level (`w:lvlJc`), if set.
     pub fn lvl_jc(&self) -> Option<ST_Jc> {
-        self.lvl_jc
+        self.lvl_jc.clone()
     }
 
     /// Set the alignment, or `None` to clear.
@@ -11977,7 +11977,7 @@ impl Lvl {
             LvlLegacy::append(v, &mut e, ns);
             el.append_child(e).expect("append w:legacy");
         }
-        if let Some(v) = l.lvl_jc {
+        if let Some(v) = &l.lvl_jc {
             let mut e = doc
                 .create_element("w:lvlJc", Some(ns.into()))
                 .expect("w:lvlJc");
