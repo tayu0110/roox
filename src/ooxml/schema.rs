@@ -187,6 +187,7 @@ pub fn validate_xml(
     src: &str,
 ) -> Result<Element, OOXMLPartError> {
     let root = parse_part(std::io::Cursor::new(src.as_bytes()))?;
+    strip_mce_attributes(&root);
     let mut handler = RncSchemaHandler::default();
     let mut schema = cached_schema(name, conformance)?;
     schema
@@ -196,4 +197,34 @@ pub fn validate_xml(
         return Err(OOXMLPartError::XMLError(XMLError::InternalError));
     }
     Ok(root)
+}
+
+/// The Markup Compatibility namespace used by Office Open XML producers
+/// (ECMA-376 Part 3, Markup Compatibility and Extensibility).
+const MCE_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+/// The Markup Compatibility attributes that the MCE processing model permits
+/// on any element, removed before RELAX NG validation so that producers which
+/// use markup compatibility (for example LibreOffice, which emits
+/// `mc:Ignorable` on the document root) can be read.
+const MCE_ATTRIBUTES: [&str; 4] = ["Ignorable", "mustUnderstand", "preserveSpace", "processContent"];
+
+/// Remove the Markup Compatibility attributes (`mc:Ignorable`,
+/// `mc:mustUnderstand`, `mc:preserveSpace`, and `mc:processContent`) from
+/// `element` and all of its descendants, in place.
+///
+/// The MCE processing model treats these attributes as annotations that do not
+/// carry information for the consumer of the document, so removing them before
+/// validation keeps the crate's schemas spec-conformant while allowing documents
+/// that use markup compatibility to be read.
+fn strip_mce_attributes(element: &anyxml::tree::Element) {
+    let mut element = element.clone();
+    for name in MCE_ATTRIBUTES {
+        while element.remove_attribute(name, Some(MCE_NS)).is_some() {}
+    }
+    let mut child = element.first_element_child();
+    while let Some(child_element) = child {
+        strip_mce_attributes(&child_element);
+        child = child_element.next_element_sibling();
+    }
 }
