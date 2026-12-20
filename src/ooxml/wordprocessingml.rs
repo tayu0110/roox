@@ -18902,64 +18902,26 @@ impl CompatSetting {
     }
 
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
-        let mut this = Self::default();
-        let mut cursor = el.first_element_child();
-        while let Some(child) = cursor {
-            let local = child.local_name();
-            if child.namespace_name().as_deref() != Some(expected_ns) {
-                return Err(unsupported(format!(
-                    "within <w:compatsetting>: <{}> is in {:?} but the document namespace is {expected_ns}",
-                    local.as_ref(),
-                    child.namespace_name().as_deref()
-                )));
-            }
-            match local.as_ref() {
-                "name" => {
-                    this.name = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
-                    cursor = child.next_element_sibling();
-                }
-                "uri" => {
-                    this.uri = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
-                    cursor = child.next_element_sibling();
-                }
-                "val" => {
-                    this.val = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
-                    cursor = child.next_element_sibling();
-                }
-                other => {
-                    return Err(unsupported(format!(
-                        "unexpected child <{other}> within this element"
-                    )));
-                }
-            }
-        }
+        let this = Self {
+            name: optional_w_attr(el, expected_ns, "name").map(ST_String::new),
+            uri: optional_w_attr(el, expected_ns, "uri").map(ST_String::new),
+            val: optional_w_attr(el, expected_ns, "val").map(ST_String::new),
+        };
         Ok(this)
     }
 
-    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
         if let Some(v) = &self.name {
-            let mut e = doc
-                .create_element("w:name", Some(ns.into()))
-                .expect("element");
-            e.set_attribute("w:val", Some(ns), Some(v.format()))
-                .expect("w:val");
-            el.append_child(e).expect("append w:name");
+            el.set_attribute("w:name", Some(ns), Some(v.format()))
+                .expect("w:name");
         }
         if let Some(v) = &self.uri {
-            let mut e = doc
-                .create_element("w:uri", Some(ns.into()))
-                .expect("element");
-            e.set_attribute("w:val", Some(ns), Some(v.format()))
-                .expect("w:val");
-            el.append_child(e).expect("append w:uri");
+            el.set_attribute("w:uri", Some(ns), Some(v.format()))
+                .expect("w:uri");
         }
         if let Some(v) = &self.val {
-            let mut e = doc
-                .create_element("w:val", Some(ns.into()))
-                .expect("element");
-            e.set_attribute("w:val", Some(ns), Some(v.format()))
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:val");
-            el.append_child(e).expect("append w:val");
         }
     }
 }

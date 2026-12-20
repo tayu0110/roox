@@ -7,6 +7,9 @@
 //! LibreOffice before its content is trusted.
 
 use roox::Package;
+use roox::ooxml::{
+    ST_FontFamily, ST_SectionMark, ST_StyleType, ST_TblLayoutType, ST_TblWidthType, ST_Underline,
+};
 use roox::opc::wordprocessingml::WordprocessingML;
 
 use crate::helpers::{extension, fixture_dir, fixtures, read_bytes};
@@ -530,9 +533,699 @@ fn docx_written_by_roox_hyperlinks_bookmarks_round_trip_through_libreoffice() {
     assert_eq!(count_hyperlinks(&wml), count_hyperlinks(&wml2));
 }
 
+/// Read the `libreoffice-rich.docx` fixture and assert that its run-level
+/// formatting is recovered: bold, font size, colour, underline, and the style
+/// reference on hyperlink runs.
+#[test]
+fn docx_rich_fixture_run_properties() {
+    let path = fixture_dir().join("libreoffice-rich.docx");
+    if !path.exists() {
+        eprintln!("skipping: {} does not exist", path.display());
+        return;
+    }
+
+    let wml = open_docx(&path);
+    let paragraphs: Vec<_> = wml
+        .document()
+        .body()
+        .blocks()
+        .iter()
+        .filter_map(|block| block.as_paragraph())
+        .collect();
+
+    // Paragraph 1 is the bold, 36-half-point title.
+    let title = paragraphs
+        .first()
+        .unwrap_or_else(|| panic!("fixture {} has no paragraphs", path.display()));
+    let title_runs: Vec<_> = title.runs().into_iter().collect();
+    assert_eq!(
+        title_runs.len(),
+        1,
+        "the title paragraph of {} should hold a single run",
+        path.display()
+    );
+    let title_props = title_runs[0].properties().unwrap_or_else(|| {
+        panic!(
+            "the title run of {} carries no run properties",
+            path.display()
+        )
+    });
+    assert_eq!(
+        title_props.bold(),
+        Some(true),
+        "the title run of {} should be bold",
+        path.display()
+    );
+    assert_eq!(
+        title_props.sz().map(|sz| sz.format().to_string()),
+        Some("36".to_string()),
+        "the title run of {} should be 36 half-points",
+        path.display()
+    );
+
+    // Paragraph 2 carries the mixed-formatting runs.
+    let mixed = paragraphs
+        .get(1)
+        .unwrap_or_else(|| panic!("fixture {} has no second paragraph", path.display()));
+    let mixed_runs: Vec<_> = mixed.runs().into_iter().collect();
+    let monospace = find_run_by_text(&mixed_runs, "monospace Courier");
+    let big_red = find_run_by_text(&mixed_runs, "big red");
+    let underlined = find_run_by_text(&mixed_runs, "underline");
+
+    let monospace_props = monospace.unwrap().properties().unwrap_or_else(|| {
+        panic!(
+            "the monospace run of {} carries no run properties",
+            path.display()
+        )
+    });
+    assert_eq!(
+        monospace_props.sz().map(|sz| sz.format().to_string()),
+        Some("28".to_string()),
+        "the monospace run of {} should be 28 half-points",
+        path.display()
+    );
+
+    let big_red_props = big_red.unwrap().properties().unwrap_or_else(|| {
+        panic!(
+            "the big red run of {} carries no run properties",
+            path.display()
+        )
+    });
+    assert_eq!(
+        big_red_props
+            .color()
+            .map(|color| color.format().to_string()),
+        Some("FF0000".to_string()),
+        "the big red run of {} should be coloured FF0000",
+        path.display()
+    );
+    assert_eq!(
+        big_red_props.sz().map(|sz| sz.format().to_string()),
+        Some("40".to_string()),
+        "the big red run of {} should be 40 half-points",
+        path.display()
+    );
+
+    let underlined_props = underlined.unwrap().properties().unwrap_or_else(|| {
+        panic!(
+            "the underlined run of {} carries no run properties",
+            path.display()
+        )
+    });
+    assert_eq!(
+        underlined_props.underline(),
+        Some(ST_Underline::Single),
+        "the underlined run of {} should be singly underlined",
+        path.display()
+    );
+}
+
+/// Read the `libreoffice-rich.docx` fixture and assert that its table structure
+/// is recovered: the grid columns, the cell text, and the table properties.
+#[test]
+fn docx_rich_fixture_table_structure() {
+    let path = fixture_dir().join("libreoffice-rich.docx");
+    if !path.exists() {
+        eprintln!("skipping: {} does not exist", path.display());
+        return;
+    }
+
+    let wml = open_docx(&path);
+    let tables: Vec<_> = wml
+        .document()
+        .body()
+        .blocks()
+        .iter()
+        .filter_map(|block| block.as_table())
+        .collect();
+    assert_eq!(
+        tables.len(),
+        1,
+        "fixture {} should hold exactly one table",
+        path.display()
+    );
+    let table = tables[0];
+
+    let grid_cols: Vec<_> = table.grid_cols().iter().collect();
+    assert_eq!(
+        grid_cols.len(),
+        2,
+        "the table of {} should have two grid columns",
+        path.display()
+    );
+    assert_eq!(
+        grid_cols[0].w().map(|w| w.format().to_string()),
+        Some("4818".to_string()),
+        "the first grid column of {} should be 4818 twips",
+        path.display()
+    );
+    assert_eq!(
+        grid_cols[1].w().map(|w| w.format().to_string()),
+        Some("4820".to_string()),
+        "the second grid column of {} should be 4820 twips",
+        path.display()
+    );
+
+    let rows: Vec<_> = table.rows().iter().collect();
+    assert_eq!(
+        rows.len(),
+        2,
+        "the table of {} should have two rows",
+        path.display()
+    );
+    for row in &rows {
+        assert_eq!(
+            row.cells().len(),
+            2,
+            "each row of the table in {} should have two cells",
+            path.display()
+        );
+    }
+
+    let first_row_texts: Vec<String> = rows[0].cells().iter().map(cell_text).collect();
+    assert_eq!(first_row_texts, vec!["r1c1".to_string(), "7".to_string()]);
+    let second_row_texts: Vec<String> = rows[1].cells().iter().map(cell_text).collect();
+    assert_eq!(
+        second_row_texts,
+        vec!["r2c1".to_string(), "9.5".to_string()]
+    );
+
+    let props = table.properties().unwrap_or_else(|| {
+        panic!(
+            "the table of {} carries no table properties",
+            path.display()
+        )
+    });
+    assert_eq!(
+        props.tbl_w().map(|w| w.w().map(|w| w.format().to_string())),
+        Some(Some("5000".to_string())),
+        "the table of {} should be 5000 units wide",
+        path.display()
+    );
+    assert_eq!(
+        props.tbl_w().map(|w| w.t_type()),
+        Some(Some(ST_TblWidthType::Pct)),
+        "the table of {} should use a percentage width",
+        path.display()
+    );
+    assert_eq!(
+        props.tbl_layout(),
+        Some(ST_TblLayoutType::Fixed),
+        "the table of {} should have a fixed layout",
+        path.display()
+    );
+}
+
+/// Read the `libreoffice-rich.docx` fixture and assert that its numbering part
+/// is recovered: the numbered paragraphs reference a numbering definition whose
+/// levels declare the expected number formats.
+#[test]
+fn docx_rich_fixture_numbering() {
+    let path = fixture_dir().join("libreoffice-rich.docx");
+    if !path.exists() {
+        eprintln!("skipping: {} does not exist", path.display());
+        return;
+    }
+
+    let wml = open_docx(&path);
+    let paragraphs: Vec<_> = wml
+        .document()
+        .body()
+        .blocks()
+        .iter()
+        .filter_map(|block| block.as_paragraph())
+        .collect();
+
+    let list_paras: Vec<_> = paragraphs
+        .iter()
+        .filter(|p| p.properties().and_then(|props| props.num_pr()).is_some())
+        .collect();
+    assert_eq!(
+        list_paras.len(),
+        2,
+        "fixture {} should have exactly two numbered paragraphs",
+        path.display()
+    );
+    for paragraph in &list_paras {
+        let num_pr = paragraph
+            .properties()
+            .and_then(|props| props.num_pr())
+            .unwrap_or_else(|| panic!("fixture {} lost its numbering properties", path.display()));
+        assert_eq!(
+            num_pr.num_id().map(|id| id.as_i64()),
+            Some(1),
+            "the numbered paragraphs of {} should reference numbering definition 1",
+            path.display()
+        );
+        assert_eq!(
+            num_pr.ilvl().map(|ilvl| ilvl.as_i64()),
+            Some(0),
+            "the numbered paragraphs of {} should be at level 0",
+            path.display()
+        );
+    }
+
+    let numbering = wml.numbering();
+    let num = numbering.num_by_id(1).unwrap_or_else(|| {
+        panic!(
+            "fixture {} should resolve numbering definition 1",
+            path.display()
+        )
+    });
+    assert_eq!(
+        num.abstract_num_id().map(|id| id.as_i64()),
+        Some(1),
+        "numbering definition 1 of {} should map to abstract definition 1",
+        path.display()
+    );
+
+    let abstract_num = numbering.abstract_num_by_id(1).unwrap_or_else(|| {
+        panic!(
+            "fixture {} should resolve abstract definition 1",
+            path.display()
+        )
+    });
+    let level = abstract_num.lvl_by_ilvl(0).unwrap_or_else(|| {
+        panic!(
+            "abstract definition 1 of {} should declare level 0",
+            path.display()
+        )
+    });
+    assert_eq!(
+        level.ilvl().map(|ilvl| ilvl.as_i64()),
+        Some(0),
+        "the level of {} should be at index 0",
+        path.display()
+    );
+    assert!(
+        level.num_fmt().is_some(),
+        "the level of {} should declare a number format",
+        path.display()
+    );
+}
+
+/// Read the `libreoffice-rich.docx` fixture and assert that its styles part is
+/// recovered: the styles can be looked up by id and carry their declared
+/// properties.
+#[test]
+fn docx_rich_fixture_styles() {
+    let path = fixture_dir().join("libreoffice-rich.docx");
+    if !path.exists() {
+        eprintln!("skipping: {} does not exist", path.display());
+        return;
+    }
+
+    let wml = open_docx(&path);
+    let styles = wml.styles();
+
+    let hyperlink = styles.style_by_id("Hyperlink").unwrap_or_else(|| {
+        panic!(
+            "fixture {} should declare the Hyperlink style",
+            path.display()
+        )
+    });
+    assert_eq!(
+        hyperlink.t_type(),
+        Some(ST_StyleType::Character),
+        "the Hyperlink style of {} should be a character style",
+        path.display()
+    );
+    let hyperlink_rpr = hyperlink.r_pr().unwrap_or_else(|| {
+        panic!(
+            "the Hyperlink style of {} carries no run properties",
+            path.display()
+        )
+    });
+    assert_eq!(
+        hyperlink_rpr
+            .color()
+            .map(|color| color.format().to_string()),
+        Some("000080".to_string()),
+        "the Hyperlink style of {} should be coloured 000080",
+        path.display()
+    );
+    assert_eq!(
+        hyperlink_rpr.underline(),
+        Some(ST_Underline::Single),
+        "the Hyperlink style of {} should be singly underlined",
+        path.display()
+    );
+
+    let heading = styles.style_by_id("Heading").unwrap_or_else(|| {
+        panic!(
+            "fixture {} should declare the Heading style",
+            path.display()
+        )
+    });
+    assert_eq!(
+        heading.t_type(),
+        Some(ST_StyleType::Paragraph),
+        "the Heading style of {} should be a paragraph style",
+        path.display()
+    );
+    assert_eq!(
+        heading.based_on().map(|s| s.format().to_string()),
+        Some("Normal".to_string()),
+        "the Heading style of {} should be based on Normal",
+        path.display()
+    );
+    assert_eq!(
+        heading.next().map(|s| s.format().to_string()),
+        Some("BodyText".to_string()),
+        "the Heading style of {} should be followed by BodyText",
+        path.display()
+    );
+    let heading_ppr = heading.p_pr().unwrap_or_else(|| {
+        panic!(
+            "the Heading style of {} carries no paragraph properties",
+            path.display()
+        )
+    });
+    let spacing = heading_ppr.spacing().unwrap_or_else(|| {
+        panic!(
+            "the Heading style of {} declares no spacing",
+            path.display()
+        )
+    });
+    assert_eq!(
+        spacing.before().map(|s| s.format().to_string()),
+        Some("240".to_string()),
+        "the Heading style of {} should have 240 twips before spacing",
+        path.display()
+    );
+    assert_eq!(
+        spacing.after().map(|s| s.format().to_string()),
+        Some("120".to_string()),
+        "the Heading style of {} should have 120 twips after spacing",
+        path.display()
+    );
+}
+
+/// Read the `libreoffice-rich.docx` fixture and assert that its section
+/// properties are recovered: the page size, margins, and section type.
+#[test]
+fn docx_rich_fixture_section_properties() {
+    let path = fixture_dir().join("libreoffice-rich.docx");
+    if !path.exists() {
+        eprintln!("skipping: {} does not exist", path.display());
+        return;
+    }
+
+    let wml = open_docx(&path);
+    let section =
+        wml.document().body().section().unwrap_or_else(|| {
+            panic!("fixture {} should carry section properties", path.display())
+        });
+
+    assert_eq!(
+        section.sect_type(),
+        Some(ST_SectionMark::NextPage),
+        "the section of {} should start on the next page",
+        path.display()
+    );
+
+    let page_size = section
+        .pg_sz()
+        .unwrap_or_else(|| panic!("the section of {} declares no page size", path.display()));
+    assert_eq!(
+        page_size.w().map(|w| w.format().to_string()),
+        Some("11906".to_string()),
+        "the page width of {} should be 11906 twips",
+        path.display()
+    );
+    assert_eq!(
+        page_size.h().map(|h| h.format().to_string()),
+        Some("16838".to_string()),
+        "the page height of {} should be 16838 twips",
+        path.display()
+    );
+
+    let margins = section
+        .pg_mar()
+        .unwrap_or_else(|| panic!("the section of {} declares no page margins", path.display()));
+    assert_eq!(
+        margins.left().map(|m| m.format().to_string()),
+        Some("1134".to_string()),
+        "the left margin of {} should be 1134 twips",
+        path.display()
+    );
+    assert_eq!(
+        margins.right().map(|m| m.format().to_string()),
+        Some("1134".to_string()),
+        "the right margin of {} should be 1134 twips",
+        path.display()
+    );
+    assert_eq!(
+        margins.top().map(|m| m.format().to_string()),
+        Some("1134".to_string()),
+        "the top margin of {} should be 1134 twips",
+        path.display()
+    );
+    assert_eq!(
+        margins.bottom().map(|m| m.format().to_string()),
+        Some("1134".to_string()),
+        "the bottom margin of {} should be 1134 twips",
+        path.display()
+    );
+}
+
+/// Read the `libreoffice-rich.docx` fixture and assert that its settings part is
+/// recovered: the zoom level, the default tab stop, and the compatibility
+/// settings.
+#[test]
+fn docx_rich_fixture_settings() {
+    let path = fixture_dir().join("libreoffice-rich.docx");
+    if !path.exists() {
+        eprintln!("skipping: {} does not exist", path.display());
+        return;
+    }
+
+    let wml = open_docx(&path);
+    let settings = wml.settings();
+
+    assert_eq!(
+        settings
+            .zoom()
+            .map(|zoom| zoom.percent().map(|p| p.format().to_string())),
+        Some(Some("100".to_string())),
+        "the zoom of {} should be 100 percent",
+        path.display()
+    );
+    assert_eq!(
+        settings
+            .default_tab_stop()
+            .map(|tab| tab.format().to_string()),
+        Some("709".to_string()),
+        "the default tab stop of {} should be 709 twips",
+        path.display()
+    );
+    assert_eq!(
+        settings.auto_hyphenation(),
+        Some(true),
+        "auto hyphenation should be enabled in {}",
+        path.display()
+    );
+
+    let compat = settings.compat().unwrap_or_else(|| {
+        panic!(
+            "fixture {} should carry compatibility settings",
+            path.display()
+        )
+    });
+    let compat_settings = compat.compat_setting();
+    assert_eq!(
+        compat_settings.len(),
+        1,
+        "the settings of {} should carry one compatibility setting",
+        path.display()
+    );
+    assert_eq!(
+        compat_settings[0]
+            .name()
+            .map(|name| name.format().to_string()),
+        Some("compatibilityMode".to_string()),
+        "the compatibility setting of {} should be named compatibilityMode",
+        path.display()
+    );
+    assert_eq!(
+        compat_settings[0].val().map(|val| val.format().to_string()),
+        Some("12".to_string()),
+        "the compatibility mode of {} should be 12",
+        path.display()
+    );
+}
+
+/// Read the `libreoffice-rich.docx` fixture and assert that its font table is
+/// recovered: the fonts can be looked up by name and carry their declared
+/// families.
+#[test]
+fn docx_rich_fixture_font_table() {
+    let path = fixture_dir().join("libreoffice-rich.docx");
+    if !path.exists() {
+        eprintln!("skipping: {} does not exist", path.display());
+        return;
+    }
+
+    let wml = open_docx(&path);
+    let font_table = wml.font_table();
+
+    let liberation_sans = font_table
+        .font_by_name("Liberation Sans")
+        .unwrap_or_else(|| panic!("fixture {} should declare Liberation Sans", path.display()));
+    assert_eq!(
+        liberation_sans
+            .alt_name()
+            .map(|name| name.format().to_string()),
+        Some("Arial".to_string()),
+        "Liberation Sans in {} should have Arial as its alternate name",
+        path.display()
+    );
+    assert_eq!(
+        liberation_sans.family(),
+        Some(ST_FontFamily::Swiss),
+        "Liberation Sans in {} should have the Swiss family",
+        path.display()
+    );
+
+    let starbats = font_table
+        .font_by_name("starbats")
+        .unwrap_or_else(|| panic!("fixture {} should declare starbats", path.display()));
+    assert_eq!(
+        starbats.family(),
+        Some(ST_FontFamily::Auto),
+        "starbats in {} should have the Auto family",
+        path.display()
+    );
+}
+
+/// Read the `libreoffice-hyperlinks.docx` fixture and assert that its
+/// hyperlinks and bookmarks resolve through the package relationships.
+#[test]
+fn docx_hyperlinks_fixture_targets_resolve() {
+    let path = fixture_dir().join("libreoffice-hyperlinks.docx");
+    if !path.exists() {
+        eprintln!("skipping: {} does not exist", path.display());
+        return;
+    }
+
+    let bytes = read_bytes(&path);
+    let package = Package::from_reader(
+        std::io::Cursor::new(bytes),
+        &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+    )
+    .unwrap_or_else(|error| {
+        panic!(
+            "fixture {} fails to open as a package: {error}",
+            path.display()
+        )
+    });
+    let wml = WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to parse as WordprocessingML: {error}",
+                path.display()
+            )
+        });
+
+    let rels = package
+        .relationships_of("/word/document.xml")
+        .unwrap_or_else(|| {
+            panic!(
+                "fixture {} should have relationships for word/document.xml",
+                path.display()
+            )
+        });
+    let external_rels: Vec<_> = rels
+        .iter()
+        .filter(|rel| {
+            rel.r#type().ends_with("hyperlink")
+                && rel.mode() == roox::opc::RelationshipMode::External
+        })
+        .collect();
+    assert_eq!(
+        external_rels.len(),
+        1,
+        "fixture {} should carry exactly one external hyperlink relationship",
+        path.display()
+    );
+    let resolved = rels.resolved(external_rels[0]).unwrap_or_else(|error| {
+        panic!(
+            "the external hyperlink of {} fails to resolve: {error}",
+            path.display()
+        )
+    });
+    assert_eq!(
+        resolved,
+        "https://example.com/",
+        "the external hyperlink of {} should resolve to the example URL",
+        path.display()
+    );
+
+    // The bookmark name must be recoverable from the bookmark start.
+    let bookmark_names: Vec<String> = wml
+        .document()
+        .body()
+        .blocks()
+        .iter()
+        .filter_map(|block| block.as_paragraph())
+        .flat_map(|p| p.inlines())
+        .filter_map(|inline| match inline {
+            roox::ooxml::wordprocessingml::ParagraphInline::BookmarkStart(bm) => {
+                bm.name().map(|name| name.format().to_string())
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(
+        bookmark_names.iter().any(|name| name == "TrustedAnchor"),
+        "fixture {} should declare the TrustedAnchor bookmark, found: {bookmark_names:?}",
+        path.display()
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/// Open `path` as a WordprocessingML model.
+fn open_docx(path: &std::path::Path) -> WordprocessingML {
+    let bytes = read_bytes(path);
+    let package = Package::from_reader(
+        std::io::Cursor::new(bytes),
+        &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+    )
+    .unwrap_or_else(|error| {
+        panic!(
+            "fixture {} fails to open as a package: {error}",
+            path.display()
+        )
+    });
+    WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to parse as WordprocessingML: {error}",
+                path.display()
+            )
+        })
+}
+
+/// Find the run of `runs` whose text content equals `text`.
+fn find_run_by_text<'a>(
+    runs: &[&'a roox::ooxml::wordprocessingml::Run],
+    text: &str,
+) -> Option<&'a roox::ooxml::wordprocessingml::Run> {
+    runs.iter().copied().find(|run| run_text(run) == text)
+}
+
+/// Concatenate the text of a table cell's first paragraph.
+fn cell_text(cell: &roox::ooxml::wordprocessingml::TableCell) -> String {
+    cell.blocks()
+        .iter()
+        .filter_map(|block| block.as_paragraph())
+        .map(paragraph_text)
+        .next()
+        .unwrap_or_default()
+}
 
 /// Concatenate the text of a paragraph's inline content, including the runs
 /// nested inside hyperlinks.
@@ -630,69 +1323,10 @@ fn temp_dir(tag: &str) -> std::path::PathBuf {
 
 /// Locate the LibreOffice command, or `None` when it is not installed.
 fn libreoffice_command() -> Option<std::process::Command> {
-    for name in ["soffice", "libreoffice"] {
-        if std::process::Command::new(name)
-            .arg("--version")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok()
-        {
-            return Some(std::process::Command::new(name));
-        }
-    }
-    None
+    crate::helpers::libreoffice_command()
 }
 
 /// Convert `input` to plain text with LibreOffice and return the bytes.
 fn libreoffice_convert_to_txt(input: &std::path::Path) -> Vec<u8> {
-    let mut command = libreoffice_command().expect("LibreOffice must be installed");
-    command.env_remove("LD_LIBRARY_PATH");
-    let profile = std::env::temp_dir().join(format!(
-        "roox-lo-profile-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    let _ = std::fs::remove_dir_all(&profile);
-    command
-        .arg(format!(
-            "-env:UserInstallation=file://{}",
-            profile.display()
-        ))
-        .arg("--headless")
-        .arg("--norestore")
-        .arg("--convert-to")
-        .arg("txt:Text (encoded):UTF8")
-        .arg("--outdir")
-        .arg(input.parent().expect("input has a parent"))
-        .arg(input);
-    let output = command
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .output()
-        .expect("run LibreOffice");
-    assert!(
-        output.status.success(),
-        "LibreOffice conversion of {} failed: {}",
-        input.display(),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let _ = std::fs::remove_dir_all(&profile);
-    let stem = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .expect("input has a name");
-    let produced = input
-        .parent()
-        .expect("input has a parent")
-        .join(format!("{stem}.txt"));
-    std::fs::read(&produced).unwrap_or_else(|e| {
-        panic!(
-            "LibreOffice produced no readable file at {}: {e}",
-            produced.display()
-        )
-    })
+    crate::helpers::libreoffice_convert(input, "txt:Text (encoded):UTF8", "", "txt")
 }
