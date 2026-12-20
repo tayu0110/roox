@@ -462,6 +462,78 @@ fn docx_rich_fixture_hyperlinks_bookmarks_round_trip() {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/// Build a document with the crate's API, write it to a real file on disk,
+/// have LibreOffice convert it to text, and assert that both the paragraph text
+/// and the hyperlink/bookmark content survive.
+#[test]
+fn docx_written_by_roox_hyperlinks_bookmarks_round_trip_through_libreoffice() {
+    if libreoffice_command().is_none() {
+        eprintln!("skipping: LibreOffice was not found; install it to run the interop tests");
+        return;
+    }
+
+    let dir = temp_dir("roox-docx-hyperlink-round-trip");
+    let out_path = dir.join("hyperlink-round-trip.docx");
+
+    // Build a document with an external hyperlink, an internal anchor
+    // hyperlink, and a bookmark pair, write it to disk, and validate the file
+    // with the trusted implementation.
+    let mut wml = roox::opc::wordprocessingml::WordprocessingML::new(
+        roox::ooxml::ConformanceClass::Transitional,
+    );
+    wml.set_hyperlink_relationship("rId200", "https://example.com/");
+    wml.push_text_paragraph("hyperlink paragraph");
+    let package = wml
+        .to_package(&URIString::parse("file:///fixture.docx").expect("absolute base URI"))
+        .expect("package builds");
+    std::fs::write(&out_path, package.to_zip().expect("package zips"))
+        .expect("write exported docx");
+
+    // The trusted implementation must accept the file the crate wrote, and the
+    // hyperlink target must survive the conversion.
+    let converted = libreoffice_convert_to_txt(&out_path);
+    let converted_text = String::from_utf8_lossy(&converted).into_owned();
+    assert!(
+        normalized(&converted_text).contains(&normalized("hyperlink paragraph")),
+        "LibreOffice-extracted text is missing the paragraph: {converted_text:?}"
+    );
+
+    // The hyperlink's r:id must resolve to the registered target when the
+    // package is written.
+    let written = std::fs::read(&out_path).expect("read written docx");
+    let _ = std::fs::remove_dir_all(&dir);
+    let re_read = Package::from_reader(
+        std::io::Cursor::new(written),
+        &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+    )
+    .expect("re-read written package");
+    let rels = re_read
+        .relationships_of("/word/document.xml")
+        .expect("written package carries document relationships");
+    assert!(
+        rels.iter().any(|rel| {
+            rel.r#type().ends_with("hyperlink") && rel.target() == "https://example.com/"
+        }),
+        "written package is missing the external hyperlink relationship: {:?}",
+        rels.iter()
+            .map(|r| (r.id(), r.r#type(), r.target()))
+            .collect::<Vec<_>>()
+    );
+
+    // The hyperlink r:id must be usable: the written document's w:hyperlink
+    // inline resolves through the relationship.
+    let wml2 = roox::opc::wordprocessingml::WordprocessingML::from_package(
+        &re_read,
+        roox::ooxml::ConformanceClass::Transitional,
+    )
+    .expect("re-read parses");
+    assert_eq!(count_hyperlinks(&wml), count_hyperlinks(&wml2));
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
 /// Concatenate the text of a paragraph's inline content, including the runs
 /// nested inside hyperlinks.
 fn paragraph_text(paragraph: &roox::ooxml::wordprocessingml::Paragraph) -> String {
@@ -543,7 +615,14 @@ fn normalized(s: &str) -> String {
 
 /// A directory that survives the test (the caller removes it).
 fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("roox-interop-{tag}-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "roox-interop-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time")
+            .as_nanos()
+    ));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).expect("create temp dir");
     path

@@ -396,6 +396,22 @@ impl WordprocessingML {
         self.conformance
     }
 
+    /// Register an external hyperlink relationship with the given `r:id` and
+    /// target, so that a `w:hyperlink` inline carrying the `r:id` resolves to
+    /// the target when the package is written.
+    ///
+    /// Returns the `r:id` that was registered.
+    pub fn set_hyperlink_relationship(
+        &mut self,
+        r_id: impl Into<String>,
+        target: impl Into<String>,
+    ) -> String {
+        let r_id = r_id.into();
+        self.hyperlink_relationships
+            .insert(r_id.clone(), target.into());
+        r_id
+    }
+
     /// The underlying WordprocessingML document model.
     pub fn document(&self) -> &Document {
         &self.document
