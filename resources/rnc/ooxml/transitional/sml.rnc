@@ -4431,6 +4431,10 @@ sml_ST_SheetState =
   string "visible" | string "hidden" | string "veryHidden"
 sml_CT_WorkbookPr =
   
+  ## Not defined by ISO/IEC 29500 transitional. Tolerated on read because
+  ## LibreOffice writes it when exporting xlsx with a non-1900 date system.
+  attribute dateCompatibility { xsd:boolean }?,
+  
   ## default value: false
   attribute date1904 { xsd:boolean }?,
   

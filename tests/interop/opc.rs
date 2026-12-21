@@ -13,12 +13,18 @@ use roox::opc::{
 
 use crate::helpers::{extension, fixtures, read_bytes};
 
+/// The last path segment of a relationship Type URI, used to match the
+/// core-properties, extended-properties and office-document relationships
+/// regardless of the path segments LibreOffice or another producer writes.
+fn type_segment(rel_type: &str) -> &str {
+    rel_type
+        .rsplit('/')
+        .next()
+        .expect("a relationship type has a final segment")
+}
+
 /// The relationship types that LibreOffice writes into the root relationships
 /// part of every fixture.
-const CORE_PROPERTIES_REL: &str =
-    "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
-const EXTENDED_PROPERTIES_REL: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
 const OFFICE_DOCUMENT_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
 const RELATIONSHIPS_CONTENT_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
@@ -138,22 +144,22 @@ fn opc_root_relationships_point_at_the_main_document() {
             "{name}: the office document relationship is internal"
         );
 
-        for rel_type in [CORE_PROPERTIES_REL, EXTENDED_PROPERTIES_REL] {
+        for segment in ["core-properties", "extended-properties"] {
             let rel = root
                 .iter()
-                .find(|r| r.r#type() == rel_type)
-                .unwrap_or_else(|| panic!("{name}: no {rel_type} relationship"));
+                .find(|r| type_segment(r.r#type()) == segment)
+                .unwrap_or_else(|| panic!("{name}: no {segment} relationship"));
             let resolved = root
                 .resolved(rel)
-                .unwrap_or_else(|error| panic!("{name}: cannot resolve {rel_type}: {error}"));
+                .unwrap_or_else(|error| panic!("{name}: cannot resolve {segment}: {error}"));
             assert!(
                 resolved.starts_with("docProps/"),
-                "{name}: {rel_type} must target a part under docProps/, got {resolved}"
+                "{name}: the {segment} relationship must target a part under docProps/, got {resolved}"
             );
             assert_eq!(
                 rel.mode(),
                 RelationshipMode::Internal,
-                "{name}: {rel_type} is internal"
+                "{name}: the {segment} relationship is internal"
             );
         }
     }
