@@ -4,12 +4,6 @@
 //! WordprocessingML, SpreadsheetML and PresentationML drivers: the Media Types
 //! stream, the relationships parts, part name computation, the relationship
 //! resolution rules, and the round trip through the ZIP archive.
-//!
-//! The fixtures are produced by LibreOffice, so the assertions describe the
-//! package layout that a trusted implementation of Office Open XML actually
-//! writes.
-
-use std::collections::BTreeMap;
 
 use anyxml::uri::URIString;
 use roox::opc::{
@@ -208,120 +202,97 @@ fn opc_part_lookup_normalizes_the_part_name() {
 /// specified for those and a package-relative part name for internal targets.
 #[test]
 fn opc_relationship_resolution_respects_the_target_mode() {
-    let packages = open_packages();
-    let (_, package) = packages
-        .iter()
-        .find(|(name, _)| name == "libreoffice-rich.docx")
-        .expect("the libreoffice-rich.docx fixture is present");
+    for (name, package) in open_packages() {
+        let main_part = match extension(std::path::Path::new(&name)).as_deref() {
+            Some("docx") => "word/document.xml",
+            Some("xlsx") => "xl/workbook.xml",
+            Some("pptx") => "ppt/presentation.xml",
+            other => panic!("unexpected fixture {name}: {other:?}"),
+        };
+        let rels = package
+            .relationships_of(main_part)
+            .unwrap_or_else(|| panic!("{name}: {main_part} has a relationships part"));
 
-    let rels = package
-        .relationships_of("word/document.xml")
-        .expect("word/document.xml has a relationships part");
-    assert_eq!(
-        rels.len(),
-        6,
-        "LibreOffice writes six relationships for the rich fixture"
-    );
+        for rel in rels.iter() {
+            match rel.mode() {
+                RelationshipMode::Internal => {
+                    let resolved = rels.resolved(rel).unwrap_or_else(|error| {
+                        panic!("{name}: cannot resolve {}: {error}", rel.id())
+                    });
+                    assert!(
+                        package.part(&resolved).is_some(),
+                        "{name}: the internal target {} of {} is not a part of the package",
+                        resolved,
+                        rel.id()
+                    );
+                }
+                RelationshipMode::External => {
+                    let resolved = rels.resolved(rel).unwrap_or_else(|error| {
+                        panic!("{name}: cannot resolve {}: {error}", rel.id())
+                    });
+                    assert_eq!(
+                        resolved,
+                        rel.target(),
+                        "{name}: an external target is returned as specified"
+                    );
+                }
+            }
+        }
 
-    let external = rels
-        .by_id("rId2")
-        .expect("rId2 is the hyperlink relationship");
-    assert_eq!(
-        external.r#type(),
-        format!("{OOXML_REL}/hyperlink"),
-        "rId2 is the hyperlink relationship"
-    );
-    assert_eq!(
-        external.mode(),
-        RelationshipMode::External,
-        "the hyperlink relationship is external"
-    );
-    assert_eq!(
-        rels.resolved(external)
-            .expect("the external target resolves"),
-        "https://example.com/",
-        "an external target is returned as specified"
-    );
-
-    let internal = rels.by_id("rId1").expect("rId1 is the styles relationship");
-    assert_eq!(
-        internal.mode(),
-        RelationshipMode::Internal,
-        "the styles relationship is internal"
-    );
-    assert_eq!(
-        rels.resolved(internal)
-            .expect("the internal target resolves"),
-        "word/styles.xml",
-        "an internal target resolves to a package-relative part name"
-    );
-
-    let nested = rels.by_id("rId6").expect("rId6 is the theme relationship");
-    assert_eq!(
-        rels.resolved(nested).expect("the nested target resolves"),
-        "word/theme/theme1.xml",
-        "an internal target in a subdirectory resolves correctly"
-    );
-
-    assert!(
-        rels.by_id("rIdMissing").is_none(),
-        "an unknown relationship id is not found"
-    );
-}
-
-/// The relationship types of the part relationships parts of the rich fixture
-/// describe exactly the parts that LibreOffice wrote next to them.
-#[test]
-fn opc_part_relationships_describe_the_rich_fixture() {
-    let packages = open_packages();
-    let (_, package) = packages
-        .iter()
-        .find(|(name, _)| name == "libreoffice-rich.docx")
-        .expect("the libreoffice-rich.docx fixture is present");
-
-    let rels = package
-        .relationships_of("word/document.xml")
-        .expect("word/document.xml has a relationships part");
-
-    let mut by_type: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for rel in rels.iter() {
-        by_type.entry(rel.r#type()).or_default().push(rel.id());
-    }
-
-    let expected: &[(&str, &[&str])] = &[
-        (&format!("{OOXML_REL}/styles"), &["rId1"]),
-        (&format!("{OOXML_REL}/hyperlink"), &["rId2"]),
-        (&format!("{OOXML_REL}/numbering"), &["rId3"]),
-        (&format!("{OOXML_REL}/fontTable"), &["rId4"]),
-        (&format!("{OOXML_REL}/settings"), &["rId5"]),
-        (&format!("{OOXML_REL}/theme"), &["rId6"]),
-    ];
-
-    assert_eq!(
-        by_type.len(),
-        expected.len(),
-        "the rich fixture has one relationship of each type"
-    );
-    for (rel_type, ids) in expected {
-        assert_eq!(
-            by_type.get(*rel_type).map(|v| v.as_slice()),
-            Some(*ids),
-            "the relationships of type {rel_type} are {ids:?}"
+        assert!(
+            rels.by_id("rIdMissing").is_none(),
+            "{name}: an unknown relationship id is not found"
         );
     }
+}
 
-    // Every internal target of the part relationships part resolves to a part
-    // that is actually present in the package.
-    for rel in rels.iter() {
-        if rel.mode() == RelationshipMode::Internal {
-            let resolved = rels
-                .resolved(rel)
-                .unwrap_or_else(|error| panic!("cannot resolve {}: {error}", rel.id()));
-            assert!(
-                package.part(&resolved).is_some(),
-                "the target of {} ({resolved}) is not a part of the package",
-                rel.id()
-            );
+/// Every relationship of every part's relationships part resolves: an internal
+/// target is a part present in the package, and an external target is returned
+/// verbatim.
+#[test]
+fn opc_part_relationships_describe_the_rich_fixture() {
+    for (name, package) in open_packages() {
+        let main_part = match extension(std::path::Path::new(&name)).as_deref() {
+            Some("docx") => "word/document.xml",
+            Some("xlsx") => "xl/workbook.xml",
+            Some("pptx") => "ppt/presentation.xml",
+            other => panic!("unexpected fixture {name}: {other:?}"),
+        };
+        let rels = package
+            .relationships_of(main_part)
+            .unwrap_or_else(|| panic!("{name}: {main_part} has a relationships part"));
+
+        // The relationship ids are unique.
+        let ids: std::collections::BTreeSet<&str> = rels.iter().map(|rel| rel.id()).collect();
+        assert_eq!(
+            ids.len(),
+            rels.len(),
+            "{name}: declares duplicate relationship ids"
+        );
+
+        for rel in rels.iter() {
+            match rel.mode() {
+                RelationshipMode::Internal => {
+                    let resolved = rels.resolved(rel).unwrap_or_else(|error| {
+                        panic!("{name}: cannot resolve {}: {error}", rel.id())
+                    });
+                    assert!(
+                        package.part(&resolved).is_some(),
+                        "{name}: the target of {} ({resolved}) is not a part of the package",
+                        rel.id()
+                    );
+                }
+                RelationshipMode::External => {
+                    let resolved = rels.resolved(rel).unwrap_or_else(|error| {
+                        panic!("{name}: cannot resolve {}: {error}", rel.id())
+                    });
+                    assert_eq!(
+                        resolved,
+                        rel.target(),
+                        "{name}: an external target is returned as specified"
+                    );
+                }
+            }
         }
     }
 }

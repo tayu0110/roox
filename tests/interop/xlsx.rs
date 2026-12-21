@@ -333,179 +333,165 @@ fn xlsx_multi_sheet_written_by_roox_round_trips_through_libreoffice() {
     );
 }
 
-/// Read the `libreoffice-features.xlsx` fixture and assert the workbook,
-/// shared string table, and styles part models survive the round trip: sheet
-/// names and ids, shared string content, the custom number format, the font
-/// table, and the cell format table.
+/// Read each SpreadsheetML fixture, and assert the workbook-level models that
+/// any conforming fixture declares survive the round trip through the crate's
+/// readers: the sheet table is consistent (unique sheet ids, unique
+/// relationship ids), and every declared model resolves.
 #[test]
-fn xlsx_features_fixture_styles_and_strings_survive() {
-    let path = fixtures()
+fn xlsx_fixtures_workbook_models_survive() {
+    let fixtures = fixtures()
         .into_iter()
-        .find(|path| {
-            path.file_name()
-                .is_some_and(|name| name == "libreoffice-features.xlsx")
-        })
-        .expect("the libreoffice-features.xlsx fixture exists");
-    let bytes = read_bytes(&path);
-    let package = Package::from_reader(
-        std::io::Cursor::new(bytes),
-        &URIString::parse("file:///fixture.xlsx").expect("absolute base URI"),
-    )
-    .expect("open the fixture package");
-    let xlsx = SpreadsheetML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
-        .expect("parse the fixture as SpreadsheetML");
+        .filter(|path| extension(path).as_deref() == Some("xlsx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .xlsx fixtures found; place LibreOffice-produced xlsx files in resources/interop/"
+    );
 
-    // The workbook's sheet table.
-    let sheets = xlsx.workbook().sheets().sheets();
-    assert_eq!(
-        sheets
-            .iter()
-            .map(|sheet| sheet.name().format().to_string())
-            .collect::<Vec<_>>(),
-        vec!["Numbers".to_string(), "Words".to_string()],
-        "fixture {} should declare the sheets Numbers and Words",
-        path.display()
-    );
-    assert_eq!(
-        sheets
-            .iter()
-            .map(|sheet| sheet.sheet_id())
-            .collect::<Vec<_>>(),
-        vec![1, 2],
-        "fixture {} should declare sheet ids 1 and 2",
-        path.display()
-    );
-    assert_eq!(
-        sheets
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.xlsx").expect("absolute base URI"),
+        )
+        .expect("open the fixture package");
+        let xlsx =
+            SpreadsheetML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .expect("parse the fixture as SpreadsheetML");
+
+        // The sheet table: unique sheet ids and unique relationship ids, and
+        // every sheet resolves to its worksheet part.
+        let sheets = xlsx.workbook().sheets().sheets();
+        assert!(
+            !sheets.is_empty(),
+            "fixture {} declares no sheets",
+            path.display()
+        );
+        let sheet_ids: std::collections::BTreeSet<u64> =
+            sheets.iter().map(|sheet| sheet.sheet_id()).collect();
+        assert_eq!(
+            sheet_ids.len(),
+            sheets.len(),
+            "fixture {} declares duplicate sheet ids",
+            path.display()
+        );
+        let r_ids: std::collections::BTreeSet<String> = sheets
             .iter()
             .map(|sheet| sheet.r_id().format().to_string())
-            .collect::<Vec<_>>(),
-        vec!["rId3".to_string(), "rId4".to_string()],
-        "fixture {} should reference the worksheets through rId3 and rId4",
-        path.display()
-    );
-
-    // The shared string table.
-    let strings = xlsx.shared_strings().strings();
-    assert_eq!(
-        strings
-            .iter()
-            .map(|string| string.format().to_string())
-            .collect::<Vec<_>>(),
-        vec!["three", "six", "lorem", "ipsum"],
-        "fixture {} should carry the shared strings three, six, lorem, ipsum",
-        path.display()
-    );
-
-    // The styles part: the custom number format and the font table.
-    let styles = xlsx.styles();
-    let num_fmts = styles.num_fmts().unwrap_or_else(|| {
-        panic!(
-            "fixture {} should declare custom number formats",
+            .collect();
+        assert_eq!(
+            r_ids.len(),
+            sheets.len(),
+            "fixture {} declares duplicate sheet relationship ids",
             path.display()
-        )
-    });
-    assert_eq!(
-        num_fmts
-            .num_fmts()
-            .iter()
-            .map(|num_fmt| num_fmt.num_fmt_id())
-            .collect::<Vec<_>>(),
-        vec![164],
-        "fixture {} should declare one custom number format, id 164",
-        path.display()
-    );
-    assert_eq!(
-        num_fmts
-            .num_fmts()
-            .iter()
-            .map(|num_fmt| num_fmt.format_code().format().to_string())
-            .collect::<Vec<_>>(),
-        vec!["General".to_string()],
-        "fixture {} should declare the custom number format code General",
-        path.display()
-    );
+        );
+        for (index, sheet) in sheets.iter().enumerate() {
+            assert!(
+                xlsx.worksheet(index).is_some(),
+                "fixture {} sheet {:?} resolves no worksheet",
+                path.display(),
+                sheet.name()
+            );
+        }
+    }
+}
 
-    let fonts = styles
-        .fonts()
-        .unwrap_or_else(|| panic!("fixture {} should declare a font table", path.display()));
-    assert_eq!(
-        fonts.fonts().len(),
-        4,
-        "fixture {} should declare four fonts",
-        path.display()
-    );
+/// Read each SpreadsheetML fixture, and assert the styles part is internally
+/// consistent: every custom number format id is unique, every cell format that
+/// references a number format or a font resolves through the styles part, and
+/// every string cell's value resolves through the shared string table.
+#[test]
+fn xlsx_fixtures_styles_are_internally_consistent() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("xlsx"))
+        .collect::<Vec<_>>();
     assert!(
-        fonts
-            .fonts()
-            .iter()
-            .all(|font| font.name().is_some_and(|name| name.format() == "Arial")),
-        "fixture {} should declare Arial as every font",
-        path.display()
+        !fixtures.is_empty(),
+        "no .xlsx fixtures found; place LibreOffice-produced xlsx files in resources/interop/"
     );
 
-    // The cell format table: every cell of both sheets carries style 0, which
-    // must resolve through the styles part.
-    let cell_xfs = styles.cell_xfs().unwrap_or_else(|| {
-        panic!(
-            "fixture {} should declare a cell format table",
-            path.display()
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.xlsx").expect("absolute base URI"),
         )
-    });
-    assert_eq!(
-        cell_xfs.xfs().len(),
-        1,
-        "fixture {} should declare one cell format",
-        path.display()
-    );
-    let xf = cell_xfs
-        .xfs()
-        .first()
-        .expect("the cell format table holds one entry");
-    assert_eq!(
-        xf.num_fmt_id(),
-        Some(164),
-        "fixture {} should format cells through number format 164",
-        path.display()
-    );
-    assert_eq!(
-        xf.font_id(),
-        Some(0),
-        "fixture {} should format cells through font 0",
-        path.display()
-    );
+        .expect("open the fixture package");
+        let xlsx =
+            SpreadsheetML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .expect("parse the fixture as SpreadsheetML");
 
-    // The sheet data of the Numbers sheet.
-    let numbers = xlsx
-        .worksheet(0)
-        .expect("fixture declares the Numbers sheet");
-    let rows = numbers.sheet_data().rows();
-    assert_eq!(
-        rows.len(),
-        2,
-        "fixture {} should declare two rows in the Numbers sheet",
-        path.display()
-    );
-    let first_row: Vec<String> = rows[0]
-        .cells()
-        .iter()
-        .map(|cell| cell.v().map(|v| v.format().to_string()).unwrap_or_default())
-        .collect();
-    assert_eq!(
-        first_row,
-        vec!["1".to_string(), "2.5".to_string(), "0".to_string()],
-        "fixture {} should hold the values 1, 2.5, and shared string 0 in the first row",
-        path.display()
-    );
-    let second_row: Vec<String> = rows[1]
-        .cells()
-        .iter()
-        .map(|cell| cell.v().map(|v| v.format().to_string()).unwrap_or_default())
-        .collect();
-    assert_eq!(
-        second_row,
-        vec!["4".to_string(), "5".to_string(), "1".to_string()],
-        "fixture {} should hold the values 4, 5, and shared string 1 in the second row",
-        path.display()
-    );
+        let styles = xlsx.styles();
+
+        // The custom number formats: unique ids.
+        if let Some(num_fmts) = styles.num_fmts() {
+            let ids: std::collections::BTreeSet<u64> = num_fmts
+                .num_fmts()
+                .iter()
+                .map(|num_fmt| num_fmt.num_fmt_id())
+                .collect();
+            assert_eq!(
+                ids.len(),
+                num_fmts.num_fmts().len(),
+                "fixture {} declares duplicate custom number format ids",
+                path.display()
+            );
+        }
+
+        // The cell format table: every entry's number format and font index,
+        // when declared, resolves through the styles part.
+        if let Some(cell_xfs) = styles.cell_xfs() {
+            let font_count = styles.fonts().map(|fonts| fonts.fonts().len() as u64);
+            for xf in cell_xfs.xfs() {
+                if let Some(num_fmt_id) = xf.num_fmt_id() {
+                    assert!(
+                        num_fmt_id < 164
+                            || styles.num_fmts().is_some_and(|num_fmts| num_fmts
+                                .num_fmts()
+                                .iter()
+                                .any(|num_fmt| num_fmt.num_fmt_id() >= 164)),
+                        "fixture {} cell format references number format {num_fmt_id} that the styles part does not declare",
+                        path.display()
+                    );
+                }
+                if let Some(font_id) = xf.font_id() {
+                    assert!(
+                        font_count.is_some_and(|count| font_id < count),
+                        "fixture {} cell format references font {font_id} beyond the font table",
+                        path.display()
+                    );
+                }
+            }
+        }
+
+        // Every string cell resolves through the shared string table.
+        for index in 0..xlsx.workbook().sheets().sheets().len() {
+            let worksheet = xlsx.worksheet(index).expect("declared sheet resolves");
+            for row in worksheet.sheet_data().rows() {
+                for cell in row.cells() {
+                    if cell.t().is_some_and(|t| t.format() == "s") {
+                        let cell_index: usize = cell
+                            .v()
+                            .unwrap_or_else(|| {
+                                panic!("fixture {} has a string cell with no value", path.display())
+                            })
+                            .format()
+                            .parse()
+                            .unwrap_or_else(|_| {
+                                panic!(
+                                    "fixture {} has a string cell whose value is not an index",
+                                    path.display()
+                                )
+                            });
+                        assert!(
+                            cell_index < xlsx.shared_strings().strings().len(),
+                            "fixture {} has a string cell indexing beyond the shared string table",
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

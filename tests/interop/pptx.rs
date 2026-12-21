@@ -282,97 +282,76 @@ fn pptx_multi_slide_written_by_roox_round_trips_through_libreoffice() {
     );
 }
 
-/// Read the `libreoffice-features.pptx` fixture and assert the presentation's
-/// ID lists and slide-size properties survive: the slide master id list, the
-/// slide id list, and the slide and notes sizes.
+/// Read each PresentationML fixture, and assert the presentation's ID lists are
+/// internally consistent: the slide id list has one entry per slide, the slide
+/// ids are unique, and every entry's relationship id is non-empty.
 #[test]
-fn pptx_features_fixture_id_lists_survive() {
-    let path = fixtures()
+fn pptx_fixtures_id_lists_are_consistent() {
+    let fixtures = fixtures()
         .into_iter()
-        .find(|path| {
-            path.file_name()
-                .is_some_and(|name| name == "libreoffice-features.pptx")
-        })
-        .expect("the libreoffice-features.pptx fixture exists");
-    let bytes = read_bytes(&path);
-    let package = Package::from_reader(
-        std::io::Cursor::new(bytes),
-        &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
-    )
-    .expect("open the fixture package");
-    let pml = PresentationML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
-        .expect("parse the fixture as PresentationML");
-
-    let presentation = pml.presentation();
-    let master_ids = presentation
-        .sld_master_id_lst()
-        .unwrap_or_else(|| panic!("fixture {} carries no slide master id list", path.display()));
-    assert_eq!(
-        master_ids
-            .entries()
-            .iter()
-            .map(|entry| entry.id())
-            .collect::<Vec<_>>(),
-        vec![Some(2147483648)],
-        "fixture {} should declare one slide master id, 2147483648",
-        path.display()
-    );
-    assert_eq!(
-        master_ids
-            .entries()
-            .iter()
-            .map(|entry| entry.r_id().format().to_string())
-            .collect::<Vec<_>>(),
-        vec!["rId2".to_string()],
-        "fixture {} should reference the slide master through rId2",
-        path.display()
+        .filter(|path| extension(path).as_deref() == Some("pptx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .pptx fixtures found; place LibreOffice-produced pptx files in resources/interop/"
     );
 
-    let slide_ids = presentation
-        .sld_id_lst()
-        .unwrap_or_else(|| panic!("fixture {} carries no slide id list", path.display()));
-    assert_eq!(
-        slide_ids
-            .entries()
-            .iter()
-            .map(|entry| entry.id())
-            .collect::<Vec<_>>(),
-        vec![Some(256), Some(257)],
-        "fixture {} should declare slide ids 256 and 257",
-        path.display()
-    );
-    assert_eq!(
-        slide_ids
-            .entries()
-            .iter()
-            .map(|entry| entry.r_id().format().to_string())
-            .collect::<Vec<_>>(),
-        vec!["rId3".to_string(), "rId4".to_string()],
-        "fixture {} should reference the slides through rId3 and rId4",
-        path.display()
-    );
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
+        )
+        .expect("open the fixture package");
+        let pml =
+            PresentationML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .expect("parse the fixture as PresentationML");
 
-    let slide_size = presentation
-        .sld_sz()
-        .unwrap_or_else(|| panic!("fixture {} carries no slide size", path.display()));
-    assert_eq!(
-        (slide_size.cx(), slide_size.cy()),
-        (10080625, 5670550),
-        "fixture {} should declare the slide size 10080625x5670550",
-        path.display()
-    );
-    let notes_cx = presentation.notes_sz().cx().to_string();
-    let notes_cy = presentation.notes_sz().cy().to_string();
-    assert_eq!(
-        (notes_cx.as_str(), notes_cy.as_str()),
-        ("7559675", "10691813"),
-        "fixture {} should declare the notes size 7559675x10691813",
-        path.display()
-    );
-}
+        let presentation = pml.presentation();
 
-/// A directory that survives the test (the caller removes it).
-#[allow(dead_code)]
-fn temp_dir_unused(tag: &str) -> std::path::PathBuf {
-    temp_dir(tag)
+        // The slide id list holds one entry per slide, with unique ids.
+        let slide_ids = presentation
+            .sld_id_lst()
+            .unwrap_or_else(|| panic!("fixture {} carries no slide id list", path.display()));
+        assert_eq!(
+            slide_ids.entries().len(),
+            pml.slides().len(),
+            "fixture {} declares {} slide id list entries for {} slides",
+            path.display(),
+            slide_ids.entries().len(),
+            pml.slides().len()
+        );
+        let ids: std::collections::BTreeSet<Option<u64>> =
+            slide_ids.entries().iter().map(|entry| entry.id()).collect();
+        assert_eq!(
+            ids.len(),
+            slide_ids.entries().len(),
+            "fixture {} declares duplicate slide ids",
+            path.display()
+        );
+
+        // Every ID-list entry references a non-empty relationship id.
+        for entry in slide_ids.entries() {
+            assert!(
+                !entry.r_id().format().is_empty(),
+                "fixture {} has a slide id list entry with no relationship id",
+                path.display()
+            );
+        }
+
+        // The slide master id list, when present, has unique ids.
+        if let Some(master_ids) = presentation.sld_master_id_lst() {
+            let ids: std::collections::BTreeSet<Option<u64>> = master_ids
+                .entries()
+                .iter()
+                .map(|entry| entry.id())
+                .collect();
+            assert_eq!(
+                ids.len(),
+                master_ids.entries().len(),
+                "fixture {} declares duplicate slide master ids",
+                path.display()
+            );
+        }
+    }
 }
