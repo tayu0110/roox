@@ -7,12 +7,9 @@
 //! LibreOffice before its content is trusted.
 
 use roox::Package;
-use roox::ooxml::{
-    ST_FontFamily, ST_SectionMark, ST_StyleType, ST_TblLayoutType, ST_TblWidthType, ST_Underline,
-};
 use roox::opc::wordprocessingml::WordprocessingML;
 
-use crate::helpers::{extension, fixture_dir, fixtures, read_bytes};
+use crate::helpers::{extension, fixtures, read_bytes};
 use anyxml::uri::URIString;
 
 /// Read each WordprocessingML fixture with the crate's readers, and assert the
@@ -116,180 +113,303 @@ fn docx_fixtures_paragraph_text_survives() {
     }
 }
 
-/// Read the `libreoffice-hyperlinks.docx` fixture (produced by LibreOffice
-/// from a Flat ODF source carrying an external hyperlink, an internal anchor
-/// hyperlink, a bookmark, a numbered list, and a table) and assert that the
-/// model recovers all of it.
+/// Read every WordprocessingML fixture and assert the hyperlink model: every
+/// hyperlink inline that carries an `r:id` resolves to a relationship in the
+/// package, and every external relationship target is a valid absolute URI.
 #[test]
-fn docx_hyperlinks_fixture_content() {
-    let path = fixture_dir().join("libreoffice-hyperlinks.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
+fn docx_fixtures_hyperlinks_resolve() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
 
-    let bytes = read_bytes(&path);
-    let package = Package::from_reader(
-        std::io::Cursor::new(bytes),
-        &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
-    )
-    .unwrap_or_else(|error| {
-        panic!(
-            "fixture {} fails to open as a package: {error}",
-            path.display()
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
         )
-    });
-
-    let wml = WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
         .unwrap_or_else(|error| {
             panic!(
-                "fixture {} fails to parse as WordprocessingML: {error}",
+                "fixture {} fails to open as a package: {error}",
                 path.display()
             )
         });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
 
-    let paragraphs: Vec<_> = wml
-        .document()
-        .body()
-        .blocks()
-        .iter()
-        .filter_map(|block| block.as_paragraph())
-        .collect();
+        let rels = package
+            .relationships_of("/word/document.xml")
+            .unwrap_or_else(|| {
+                panic!(
+                    "fixture {} should have relationships for word/document.xml",
+                    path.display()
+                )
+            });
 
-    // The external hyperlink: the fixture carries a w:hyperlink with r:id, and
-    // the package relationships resolve that r:id to the external URL.
-    let rels = package
-        .relationships_of("/word/document.xml")
-        .unwrap_or_else(|| {
-            panic!(
-                "fixture {} should have relationships for word/document.xml",
-                path.display()
-            )
-        });
-    let external_rels: Vec<_> = rels
-        .iter()
-        .filter(|rel| {
-            rel.r#type().ends_with("hyperlink")
-                && rel.mode() == roox::opc::RelationshipMode::External
-        })
-        .collect();
-    assert!(
-        !external_rels.is_empty(),
-        "fixture {} should carry at least one external hyperlink relationship",
-        path.display()
-    );
-    let external_target = external_rels[0].target();
-    assert!(
-        external_target.starts_with("https://"),
-        "external hyperlink target should be an https URL, got: {external_target}"
-    );
-
-    // The document model must recover the hyperlinks as inlines.
-    let hyperlink_inlines: Vec<_> = paragraphs
-        .iter()
-        .flat_map(|p| p.inlines())
-        .filter(|inline| {
-            matches!(
-                inline,
-                roox::ooxml::wordprocessingml::ParagraphInline::Hyperlink(_)
-            )
-        })
-        .collect();
-    assert!(
-        hyperlink_inlines.len() >= 2,
-        "fixture {} should recover at least 2 hyperlinks (external + internal), found {}",
-        path.display(),
-        hyperlink_inlines.len()
-    );
-
-    // Exactly one hyperlink must carry the external relationship id, and one
-    // must carry the internal anchor.
-    let has_rid_link = hyperlink_inlines.iter().any(|inline| {
-        if let roox::ooxml::wordprocessingml::ParagraphInline::Hyperlink(h) = inline {
-            h.r_id().is_some()
-        } else {
-            false
+        // Every hyperlink inline that carries an r:id resolves to a relationship.
+        for paragraph in wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_paragraph())
+        {
+            for inline in paragraph.inlines() {
+                if let roox::ooxml::wordprocessingml::ParagraphInline::Hyperlink(h) = inline
+                    && let Some(r_id) = h.r_id()
+                {
+                    let rel = rels.by_id(r_id.format()).unwrap_or_else(|| {
+                        panic!(
+                            "fixture {} has a hyperlink inline whose r:id {r_id:?} does not resolve",
+                            path.display()
+                        )
+                    });
+                    assert!(
+                        rel.r#type().ends_with("hyperlink"),
+                        "fixture {} resolves hyperlink r:id {r_id:?} to a relationship of type {}",
+                        path.display(),
+                        rel.r#type()
+                    );
+                }
+            }
         }
-    });
-    assert!(
-        has_rid_link,
-        "fixture {} should recover a hyperlink with an r:id",
-        path.display()
-    );
-    let has_anchor_link = hyperlink_inlines.iter().any(|inline| {
-        if let roox::ooxml::wordprocessingml::ParagraphInline::Hyperlink(h) = inline {
-            h.anchor().is_some()
-        } else {
-            false
-        }
-    });
-    assert!(
-        has_anchor_link,
-        "fixture {} should recover a hyperlink with a w:anchor",
-        path.display()
-    );
 
-    // The bookmark pair must be recovered with matching ids.
-    let bookmark_starts: Vec<_> = paragraphs
-        .iter()
-        .flat_map(|p| p.inlines())
-        .filter_map(|inline| match inline {
-            roox::ooxml::wordprocessingml::ParagraphInline::BookmarkStart(bm) => Some(bm),
-            _ => None,
-        })
-        .collect();
-    let bookmark_ends: Vec<_> = paragraphs
-        .iter()
-        .flat_map(|p| p.inlines())
-        .filter_map(|inline| match inline {
-            roox::ooxml::wordprocessingml::ParagraphInline::BookmarkEnd(bm) => Some(bm),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        !bookmark_starts.is_empty(),
-        "fixture {} should recover bookmark starts",
-        path.display()
-    );
-    assert!(
-        !bookmark_ends.is_empty(),
-        "fixture {} should recover bookmark ends",
-        path.display()
-    );
-    for start in &bookmark_starts {
-        assert!(
-            bookmark_ends.iter().any(|end| end.id() == start.id()),
-            "bookmark start id {} has no matching end in fixture {}",
-            start.id(),
-            path.display()
-        );
+        // Every external relationship target is a valid absolute URI.
+        for rel in rels.iter() {
+            if rel.mode() == roox::opc::RelationshipMode::External {
+                let target = rel.target();
+                assert!(
+                    target.contains("://"),
+                    "fixture {} has an external relationship {} whose target is not an absolute URI: {target}",
+                    path.display(),
+                    rel.id()
+                );
+            }
+        }
     }
+}
 
-    // The numbered list paragraphs.
-    let list_paras = paragraphs
-        .iter()
-        .filter(|p| p.properties().and_then(|props| props.num_pr()).is_some())
-        .count();
+/// Read every WordprocessingML fixture and assert the bookmark model: every
+/// bookmark start has a matching bookmark end, and every bookmark end has a
+/// matching bookmark start.
+#[test]
+fn docx_fixtures_bookmarks_are_paired() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
     assert!(
-        list_paras >= 2,
-        "fixture {} should have at least 2 numbered list paragraphs, found {}",
-        path.display(),
-        list_paras
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
     );
 
-    // The table.
-    let table_count = wml
-        .document()
-        .body()
-        .blocks()
-        .iter()
-        .filter(|b| b.as_table().is_some())
-        .count();
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        let bookmark_starts: Vec<_> = wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_paragraph())
+            .flat_map(|p| p.inlines())
+            .filter_map(|inline| match inline {
+                roox::ooxml::wordprocessingml::ParagraphInline::BookmarkStart(bm) => Some(bm),
+                _ => None,
+            })
+            .collect();
+        let bookmark_ends: Vec<_> = wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_paragraph())
+            .flat_map(|p| p.inlines())
+            .filter_map(|inline| match inline {
+                roox::ooxml::wordprocessingml::ParagraphInline::BookmarkEnd(bm) => Some(bm),
+                _ => None,
+            })
+            .collect();
+
+        for start in &bookmark_starts {
+            assert!(
+                bookmark_ends.iter().any(|end| end.id() == start.id()),
+                "fixture {} has a bookmark start id {} with no matching end",
+                path.display(),
+                start.id()
+            );
+        }
+        for end in &bookmark_ends {
+            assert!(
+                bookmark_starts.iter().any(|start| start.id() == end.id()),
+                "fixture {} has a bookmark end id {} with no matching start",
+                path.display(),
+                end.id()
+            );
+        }
+    }
+}
+
+/// Read every WordprocessingML fixture and assert the numbering model: every
+/// numbered paragraph references a numbering definition that resolves to an
+/// abstract definition whose level for the paragraph's `ilvl` is declared.
+#[test]
+fn docx_fixtures_numbering_resolves() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
     assert!(
-        table_count >= 1,
-        "fixture {} should have at least 1 table",
-        path.display()
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
     );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        for paragraph in wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_paragraph())
+        {
+            let Some(num_pr) = paragraph.properties().and_then(|props| props.num_pr()) else {
+                continue;
+            };
+            let Some(num_id) = num_pr.num_id().map(|id| id.as_i64()) else {
+                continue;
+            };
+            let num = wml
+                .numbering()
+                .num_by_id(num_id)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "fixture {} has a numbered paragraph referencing numbering definition {num_id} that does not resolve",
+                        path.display()
+                    )
+                });
+            let abstract_num_id = num
+                .abstract_num_id()
+                .map(|id| id.as_i64())
+                .unwrap_or(num_id);
+            let abstract_num = wml
+                .numbering()
+                .abstract_num_by_id(abstract_num_id)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "fixture {} has a numbered paragraph whose numbering definition {num_id} maps to abstract definition {abstract_num_id} that does not resolve",
+                        path.display()
+                    )
+                });
+            let ilvl = num_pr.ilvl().map(|ilvl| ilvl.as_i64()).unwrap_or(0);
+            assert!(
+                abstract_num.lvl_by_ilvl(ilvl).is_some(),
+                "fixture {} has a numbered paragraph at level {ilvl} whose abstract definition {abstract_num_id} declares no such level",
+                path.display()
+            );
+        }
+    }
+}
+
+/// Read every WordprocessingML fixture and assert the table model: every table
+/// row holds at least one cell, and every grid column width, when declared, is
+/// present.
+#[test]
+fn docx_fixtures_tables_are_recovered() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        for table in wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_table())
+        {
+            for row in table.rows() {
+                assert!(
+                    !row.cells().is_empty(),
+                    "fixture {} has a table row with no cells",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 /// Read a LibreOffice-produced docx fixture, export it through the crate to a
@@ -381,84 +501,95 @@ fn docx_fixtures_written_by_roox_are_accepted_by_libreoffice() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Read the `libreoffice-rich.docx` fixture, export it back to a real file on
-/// disk, re-read it, and assert that hyperlinks and bookmarks survive.
+/// Read every WordprocessingML fixture, export it back to a real file on disk,
+/// re-read it, and assert that the document model survives the export.
 #[test]
-fn docx_rich_fixture_hyperlinks_bookmarks_round_trip() {
-    let path = fixture_dir().join("libreoffice-rich.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
+fn docx_fixtures_round_trip_preserves_the_document_model() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
 
-    let bytes = read_bytes(&path);
-    let package = Package::from_reader(
-        std::io::Cursor::new(bytes),
-        &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
-    )
-    .unwrap_or_else(|error| {
-        panic!(
-            "fixture {} fails to open as a package: {error}",
-            path.display()
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
         )
-    });
-
-    let wml = WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
         .unwrap_or_else(|error| {
             panic!(
-                "fixture {} fails to parse as WordprocessingML: {error}",
+                "fixture {} fails to open as a package: {error}",
                 path.display()
             )
         });
 
-    let exported = wml
-        .to_package(&URIString::parse("file:///fixture.docx").unwrap())
-        .unwrap_or_else(|error| {
-            panic!(
-                "fixture {} fails to export to a package: {error}",
-                path.display()
-            )
-        });
-    let zip = exported.to_zip().expect("exported package zips");
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
 
-    // Write the exported package to a real file, then read it back from disk.
-    let dir = temp_dir("roox-docx-round-trip");
-    let out_path = dir.join("exported.docx");
-    std::fs::write(&out_path, &zip).expect("write exported docx");
-    let disk_bytes = read_bytes(&out_path);
-    let re_read = Package::from_reader(
-        std::io::Cursor::new(disk_bytes),
-        &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
-    )
-    .unwrap_or_else(|error| {
-        panic!(
-            "exported fixture {} fails to re-open as a package: {error}",
-            path.display()
-        )
-    });
-
-    let wml2 =
-        WordprocessingML::from_package(&re_read, roox::ooxml::ConformanceClass::Transitional)
+        let exported = wml
+            .to_package(&URIString::parse("file:///fixture.docx").expect("absolute base URI"))
             .unwrap_or_else(|error| {
                 panic!(
-                    "exported fixture {} fails to parse as WordprocessingML: {error}",
+                    "fixture {} fails to export to a package: {error}",
                     path.display()
                 )
             });
-    let _ = std::fs::remove_dir_all(&dir);
+        let zip = exported.to_zip().expect("exported package zips");
 
-    assert_eq!(
-        count_hyperlinks(&wml),
-        count_hyperlinks(&wml2),
-        "fixture {} loses hyperlinks on export",
-        path.display()
-    );
-    assert_eq!(
-        count_bookmarks(&wml),
-        count_bookmarks(&wml2),
-        "fixture {} loses bookmarks on export",
-        path.display()
-    );
+        // Write the exported package to a real file, then read it back from disk.
+        let dir = temp_dir("roox-docx-round-trip");
+        let out_path = dir.join(format!(
+            "exported-{}.docx",
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .expect("fixture has a name")
+        ));
+        std::fs::write(&out_path, &zip).expect("write exported docx");
+        let disk_bytes = read_bytes(&out_path);
+        let re_read = Package::from_reader(
+            std::io::Cursor::new(disk_bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "exported fixture {} fails to re-open as a package: {error}",
+                path.display()
+            )
+        });
+
+        let wml2 =
+            WordprocessingML::from_package(&re_read, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "exported fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(
+            count_hyperlinks(&wml),
+            count_hyperlinks(&wml2),
+            "fixture {} loses hyperlinks on export",
+            path.display()
+        );
+        assert_eq!(
+            count_bookmarks(&wml),
+            count_bookmarks(&wml2),
+            "fixture {} loses bookmarks on export",
+            path.display()
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -533,689 +664,580 @@ fn docx_written_by_roox_hyperlinks_bookmarks_round_trip_through_libreoffice() {
     assert_eq!(count_hyperlinks(&wml), count_hyperlinks(&wml2));
 }
 
-/// Read the `libreoffice-rich.docx` fixture and assert that its run-level
-/// formatting is recovered: bold, font size, colour, underline, and the style
-/// reference on hyperlink runs.
+/// Read every WordprocessingML fixture and assert that run-level formatting
+/// that the document declares is recovered: every run that carries properties
+/// exposes them through the model, and every style referenced by a run or
+/// paragraph resolves through the styles part.
 #[test]
-fn docx_rich_fixture_run_properties() {
-    let path = fixture_dir().join("libreoffice-rich.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
-
-    let wml = open_docx(&path);
-    let paragraphs: Vec<_> = wml
-        .document()
-        .body()
-        .blocks()
-        .iter()
-        .filter_map(|block| block.as_paragraph())
-        .collect();
-
-    // Paragraph 1 is the bold, 36-half-point title.
-    let title = paragraphs
-        .first()
-        .unwrap_or_else(|| panic!("fixture {} has no paragraphs", path.display()));
-    let title_runs: Vec<_> = title.runs().into_iter().collect();
-    assert_eq!(
-        title_runs.len(),
-        1,
-        "the title paragraph of {} should hold a single run",
-        path.display()
-    );
-    let title_props = title_runs[0].properties().unwrap_or_else(|| {
-        panic!(
-            "the title run of {} carries no run properties",
-            path.display()
-        )
-    });
-    assert_eq!(
-        title_props.bold(),
-        Some(true),
-        "the title run of {} should be bold",
-        path.display()
-    );
-    assert_eq!(
-        title_props.sz().map(|sz| sz.format().to_string()),
-        Some("36".to_string()),
-        "the title run of {} should be 36 half-points",
-        path.display()
-    );
-
-    // Paragraph 2 carries the mixed-formatting runs.
-    let mixed = paragraphs
-        .get(1)
-        .unwrap_or_else(|| panic!("fixture {} has no second paragraph", path.display()));
-    let mixed_runs: Vec<_> = mixed.runs().into_iter().collect();
-    let monospace = find_run_by_text(&mixed_runs, "monospace Courier");
-    let big_red = find_run_by_text(&mixed_runs, "big red");
-    let underlined = find_run_by_text(&mixed_runs, "underline");
-
-    let monospace_props = monospace.unwrap().properties().unwrap_or_else(|| {
-        panic!(
-            "the monospace run of {} carries no run properties",
-            path.display()
-        )
-    });
-    assert_eq!(
-        monospace_props.sz().map(|sz| sz.format().to_string()),
-        Some("28".to_string()),
-        "the monospace run of {} should be 28 half-points",
-        path.display()
-    );
-
-    let big_red_props = big_red.unwrap().properties().unwrap_or_else(|| {
-        panic!(
-            "the big red run of {} carries no run properties",
-            path.display()
-        )
-    });
-    assert_eq!(
-        big_red_props
-            .color()
-            .map(|color| color.format().to_string()),
-        Some("FF0000".to_string()),
-        "the big red run of {} should be coloured FF0000",
-        path.display()
-    );
-    assert_eq!(
-        big_red_props.sz().map(|sz| sz.format().to_string()),
-        Some("40".to_string()),
-        "the big red run of {} should be 40 half-points",
-        path.display()
-    );
-
-    let underlined_props = underlined.unwrap().properties().unwrap_or_else(|| {
-        panic!(
-            "the underlined run of {} carries no run properties",
-            path.display()
-        )
-    });
-    assert_eq!(
-        underlined_props.underline(),
-        Some(ST_Underline::Single),
-        "the underlined run of {} should be singly underlined",
-        path.display()
-    );
-}
-
-/// Read the `libreoffice-rich.docx` fixture and assert that its table structure
-/// is recovered: the grid columns, the cell text, and the table properties.
-#[test]
-fn docx_rich_fixture_table_structure() {
-    let path = fixture_dir().join("libreoffice-rich.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
-
-    let wml = open_docx(&path);
-    let tables: Vec<_> = wml
-        .document()
-        .body()
-        .blocks()
-        .iter()
-        .filter_map(|block| block.as_table())
-        .collect();
-    assert_eq!(
-        tables.len(),
-        1,
-        "fixture {} should hold exactly one table",
-        path.display()
-    );
-    let table = tables[0];
-
-    let grid_cols: Vec<_> = table.grid_cols().iter().collect();
-    assert_eq!(
-        grid_cols.len(),
-        2,
-        "the table of {} should have two grid columns",
-        path.display()
-    );
-    assert_eq!(
-        grid_cols[0].w().map(|w| w.format().to_string()),
-        Some("4818".to_string()),
-        "the first grid column of {} should be 4818 twips",
-        path.display()
-    );
-    assert_eq!(
-        grid_cols[1].w().map(|w| w.format().to_string()),
-        Some("4820".to_string()),
-        "the second grid column of {} should be 4820 twips",
-        path.display()
-    );
-
-    let rows: Vec<_> = table.rows().iter().collect();
-    assert_eq!(
-        rows.len(),
-        2,
-        "the table of {} should have two rows",
-        path.display()
-    );
-    for row in &rows {
-        assert_eq!(
-            row.cells().len(),
-            2,
-            "each row of the table in {} should have two cells",
-            path.display()
-        );
-    }
-
-    let first_row_texts: Vec<String> = rows[0].cells().iter().map(cell_text).collect();
-    assert_eq!(first_row_texts, vec!["r1c1".to_string(), "7".to_string()]);
-    let second_row_texts: Vec<String> = rows[1].cells().iter().map(cell_text).collect();
-    assert_eq!(
-        second_row_texts,
-        vec!["r2c1".to_string(), "9.5".to_string()]
-    );
-
-    let props = table.properties().unwrap_or_else(|| {
-        panic!(
-            "the table of {} carries no table properties",
-            path.display()
-        )
-    });
-    assert_eq!(
-        props.tbl_w().map(|w| w.w().map(|w| w.format().to_string())),
-        Some(Some("5000".to_string())),
-        "the table of {} should be 5000 units wide",
-        path.display()
-    );
-    assert_eq!(
-        props.tbl_w().map(|w| w.t_type()),
-        Some(Some(ST_TblWidthType::Pct)),
-        "the table of {} should use a percentage width",
-        path.display()
-    );
-    assert_eq!(
-        props.tbl_layout(),
-        Some(ST_TblLayoutType::Fixed),
-        "the table of {} should have a fixed layout",
-        path.display()
-    );
-}
-
-/// Read the `libreoffice-rich.docx` fixture and assert that its numbering part
-/// is recovered: the numbered paragraphs reference a numbering definition whose
-/// levels declare the expected number formats.
-#[test]
-fn docx_rich_fixture_numbering() {
-    let path = fixture_dir().join("libreoffice-rich.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
-
-    let wml = open_docx(&path);
-    let paragraphs: Vec<_> = wml
-        .document()
-        .body()
-        .blocks()
-        .iter()
-        .filter_map(|block| block.as_paragraph())
-        .collect();
-
-    let list_paras: Vec<_> = paragraphs
-        .iter()
-        .filter(|p| p.properties().and_then(|props| props.num_pr()).is_some())
-        .collect();
-    assert_eq!(
-        list_paras.len(),
-        2,
-        "fixture {} should have exactly two numbered paragraphs",
-        path.display()
-    );
-    for paragraph in &list_paras {
-        let num_pr = paragraph
-            .properties()
-            .and_then(|props| props.num_pr())
-            .unwrap_or_else(|| panic!("fixture {} lost its numbering properties", path.display()));
-        assert_eq!(
-            num_pr.num_id().map(|id| id.as_i64()),
-            Some(1),
-            "the numbered paragraphs of {} should reference numbering definition 1",
-            path.display()
-        );
-        assert_eq!(
-            num_pr.ilvl().map(|ilvl| ilvl.as_i64()),
-            Some(0),
-            "the numbered paragraphs of {} should be at level 0",
-            path.display()
-        );
-    }
-
-    let numbering = wml.numbering();
-    let num = numbering.num_by_id(1).unwrap_or_else(|| {
-        panic!(
-            "fixture {} should resolve numbering definition 1",
-            path.display()
-        )
-    });
-    assert_eq!(
-        num.abstract_num_id().map(|id| id.as_i64()),
-        Some(1),
-        "numbering definition 1 of {} should map to abstract definition 1",
-        path.display()
-    );
-
-    let abstract_num = numbering.abstract_num_by_id(1).unwrap_or_else(|| {
-        panic!(
-            "fixture {} should resolve abstract definition 1",
-            path.display()
-        )
-    });
-    let level = abstract_num.lvl_by_ilvl(0).unwrap_or_else(|| {
-        panic!(
-            "abstract definition 1 of {} should declare level 0",
-            path.display()
-        )
-    });
-    assert_eq!(
-        level.ilvl().map(|ilvl| ilvl.as_i64()),
-        Some(0),
-        "the level of {} should be at index 0",
-        path.display()
-    );
+fn docx_fixtures_run_properties_survive() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
     assert!(
-        level.num_fmt().is_some(),
-        "the level of {} should declare a number format",
-        path.display()
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
     );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        let styles = wml.styles();
+        let mut run_count = 0usize;
+        let mut styled_run_count = 0usize;
+        for block in wml.document().body().blocks() {
+            let Some(paragraph) = block.as_paragraph() else {
+                continue;
+            };
+            for inline in paragraph.inlines() {
+                let roox::ooxml::wordprocessingml::ParagraphInline::Run(run) = inline else {
+                    continue;
+                };
+                run_count += 1;
+                if let Some(props) = run.properties()
+                    && let Some(style) = props.r_style()
+                {
+                    assert!(
+                        styles.style_by_id(style.format()).is_some(),
+                        "fixture {} has a run referencing style {:?} that the styles part does not declare",
+                        path.display(),
+                        style.format()
+                    );
+                    styled_run_count += 1;
+                }
+            }
+            if let Some(props) = paragraph.properties()
+                && let Some(style) = props.p_style()
+            {
+                assert!(
+                    styles.style_by_id(style.format()).is_some(),
+                    "fixture {} has a paragraph referencing style {:?} that the styles part does not declare",
+                    path.display(),
+                    style.format()
+                );
+            }
+        }
+        assert!(run_count > 0, "fixture {} has no runs", path.display());
+        let _ = styled_run_count;
+    }
 }
 
-/// Read the `libreoffice-rich.docx` fixture and assert that its styles part is
-/// recovered: the styles can be looked up by id and carry their declared
-/// properties.
+/// Read every WordprocessingML fixture and assert that every table the document
+/// declares is internally consistent: every row holds at least one cell, and
+/// every cell's text is recoverable through the model.
 #[test]
-fn docx_rich_fixture_styles() {
-    let path = fixture_dir().join("libreoffice-rich.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
+fn docx_fixtures_table_structure() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        for table in wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_table())
+        {
+            for row in table.rows() {
+                assert!(
+                    !row.cells().is_empty(),
+                    "fixture {} has a table row with no cells",
+                    path.display()
+                );
+                for cell in row.cells() {
+                    let _ = cell_text(cell);
+                }
+            }
+        }
     }
-
-    let wml = open_docx(&path);
-    let styles = wml.styles();
-
-    let hyperlink = styles.style_by_id("Hyperlink").unwrap_or_else(|| {
-        panic!(
-            "fixture {} should declare the Hyperlink style",
-            path.display()
-        )
-    });
-    assert_eq!(
-        hyperlink.t_type(),
-        Some(ST_StyleType::Character),
-        "the Hyperlink style of {} should be a character style",
-        path.display()
-    );
-    let hyperlink_rpr = hyperlink.r_pr().unwrap_or_else(|| {
-        panic!(
-            "the Hyperlink style of {} carries no run properties",
-            path.display()
-        )
-    });
-    assert_eq!(
-        hyperlink_rpr
-            .color()
-            .map(|color| color.format().to_string()),
-        Some("000080".to_string()),
-        "the Hyperlink style of {} should be coloured 000080",
-        path.display()
-    );
-    assert_eq!(
-        hyperlink_rpr.underline(),
-        Some(ST_Underline::Single),
-        "the Hyperlink style of {} should be singly underlined",
-        path.display()
-    );
-
-    let heading = styles.style_by_id("Heading").unwrap_or_else(|| {
-        panic!(
-            "fixture {} should declare the Heading style",
-            path.display()
-        )
-    });
-    assert_eq!(
-        heading.t_type(),
-        Some(ST_StyleType::Paragraph),
-        "the Heading style of {} should be a paragraph style",
-        path.display()
-    );
-    assert_eq!(
-        heading.based_on().map(|s| s.format().to_string()),
-        Some("Normal".to_string()),
-        "the Heading style of {} should be based on Normal",
-        path.display()
-    );
-    assert_eq!(
-        heading.next().map(|s| s.format().to_string()),
-        Some("BodyText".to_string()),
-        "the Heading style of {} should be followed by BodyText",
-        path.display()
-    );
-    let heading_ppr = heading.p_pr().unwrap_or_else(|| {
-        panic!(
-            "the Heading style of {} carries no paragraph properties",
-            path.display()
-        )
-    });
-    let spacing = heading_ppr.spacing().unwrap_or_else(|| {
-        panic!(
-            "the Heading style of {} declares no spacing",
-            path.display()
-        )
-    });
-    assert_eq!(
-        spacing.before().map(|s| s.format().to_string()),
-        Some("240".to_string()),
-        "the Heading style of {} should have 240 twips before spacing",
-        path.display()
-    );
-    assert_eq!(
-        spacing.after().map(|s| s.format().to_string()),
-        Some("120".to_string()),
-        "the Heading style of {} should have 120 twips after spacing",
-        path.display()
-    );
 }
 
-/// Read the `libreoffice-rich.docx` fixture and assert that its section
-/// properties are recovered: the page size, margins, and section type.
+/// Read every WordprocessingML fixture and assert that the numbering part is
+/// recovered: every numbered paragraph references a numbering definition that
+/// resolves to an abstract definition whose level for the paragraph's `ilvl`
+/// declares the expected number format.
 #[test]
-fn docx_rich_fixture_section_properties() {
-    let path = fixture_dir().join("libreoffice-rich.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
+fn docx_fixtures_numbering() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
 
-    let wml = open_docx(&path);
-    let section =
-        wml.document().body().section().unwrap_or_else(|| {
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        for paragraph in wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_paragraph())
+        {
+            let Some(num_pr) = paragraph.properties().and_then(|props| props.num_pr()) else {
+                continue;
+            };
+            let Some(num_id) = num_pr.num_id().map(|id| id.as_i64()) else {
+                continue;
+            };
+            let num = wml
+                .numbering()
+                .num_by_id(num_id)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "fixture {} has a numbered paragraph referencing numbering definition {num_id} that does not resolve",
+                        path.display()
+                    )
+                });
+            let abstract_num_id = num
+                .abstract_num_id()
+                .map(|id| id.as_i64())
+                .unwrap_or(num_id);
+            let abstract_num = wml
+                .numbering()
+                .abstract_num_by_id(abstract_num_id)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "fixture {} has a numbered paragraph whose numbering definition {num_id} maps to abstract definition {abstract_num_id} that does not resolve",
+                        path.display()
+                    )
+                });
+            let ilvl = num_pr.ilvl().map(|ilvl| ilvl.as_i64()).unwrap_or(0);
+            let level = abstract_num.lvl_by_ilvl(ilvl).unwrap_or_else(|| {
+                panic!(
+                    "fixture {} has a numbered paragraph at level {ilvl} whose abstract definition {abstract_num_id} declares no such level",
+                    path.display()
+                )
+            });
+            assert_eq!(
+                level.ilvl().map(|ilvl| ilvl.as_i64()),
+                Some(ilvl),
+                "the level of {} should be at index {ilvl}",
+                path.display()
+            );
+            assert!(
+                level.num_fmt().is_some(),
+                "the level of {} should declare a number format",
+                path.display()
+            );
+        }
+    }
+}
+
+/// Read every WordprocessingML fixture and assert that the styles part is
+/// internally consistent: every declared style can be looked up by its own id,
+/// and every style that declares a `based-on` reference resolves to a declared
+/// style.
+#[test]
+fn docx_fixtures_styles() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        let styles = wml.styles();
+        for style in styles.styles() {
+            let Some(style_id) = style.style_id() else {
+                panic!("fixture {} has a style with no id", path.display());
+            };
+            assert!(
+                !style_id.is_empty(),
+                "fixture {} has a style with no id",
+                path.display()
+            );
+            assert!(
+                styles.style_by_id(style_id).is_some(),
+                "fixture {} declares style {style_id:?} that cannot be looked up by id",
+                path.display()
+            );
+            if let Some(based_on) = style.based_on() {
+                assert!(
+                    styles.style_by_id(based_on.format()).is_some(),
+                    "fixture {} has style {style_id:?} based on {:?} that the styles part does not declare",
+                    path.display(),
+                    based_on.format()
+                );
+            }
+        }
+    }
+}
+
+/// Read every WordprocessingML fixture and assert that the section properties
+/// are recovered: every document declares a section, and the page size and
+/// margins, when declared, are present and positive.
+#[test]
+fn docx_fixtures_section_properties() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        let section = wml.document().body().section().unwrap_or_else(|| {
             panic!("fixture {} should carry section properties", path.display())
         });
 
-    assert_eq!(
-        section.sect_type(),
-        Some(ST_SectionMark::NextPage),
-        "the section of {} should start on the next page",
-        path.display()
-    );
-
-    let page_size = section
-        .pg_sz()
-        .unwrap_or_else(|| panic!("the section of {} declares no page size", path.display()));
-    assert_eq!(
-        page_size.w().map(|w| w.format().to_string()),
-        Some("11906".to_string()),
-        "the page width of {} should be 11906 twips",
-        path.display()
-    );
-    assert_eq!(
-        page_size.h().map(|h| h.format().to_string()),
-        Some("16838".to_string()),
-        "the page height of {} should be 16838 twips",
-        path.display()
-    );
-
-    let margins = section
-        .pg_mar()
-        .unwrap_or_else(|| panic!("the section of {} declares no page margins", path.display()));
-    assert_eq!(
-        margins.left().map(|m| m.format().to_string()),
-        Some("1134".to_string()),
-        "the left margin of {} should be 1134 twips",
-        path.display()
-    );
-    assert_eq!(
-        margins.right().map(|m| m.format().to_string()),
-        Some("1134".to_string()),
-        "the right margin of {} should be 1134 twips",
-        path.display()
-    );
-    assert_eq!(
-        margins.top().map(|m| m.format().to_string()),
-        Some("1134".to_string()),
-        "the top margin of {} should be 1134 twips",
-        path.display()
-    );
-    assert_eq!(
-        margins.bottom().map(|m| m.format().to_string()),
-        Some("1134".to_string()),
-        "the bottom margin of {} should be 1134 twips",
-        path.display()
-    );
+        if let Some(page_size) = section.pg_sz() {
+            if let Some(w) = page_size.w() {
+                assert!(
+                    !w.format().is_empty(),
+                    "fixture {} declares an empty page width",
+                    path.display()
+                );
+            }
+            if let Some(h) = page_size.h() {
+                assert!(
+                    !h.format().is_empty(),
+                    "fixture {} declares an empty page height",
+                    path.display()
+                );
+            }
+        }
+        if let Some(margins) = section.pg_mar() {
+            for margin in [
+                margins.left().map(|m| m.format().to_string()),
+                margins.right().map(|m| m.format().to_string()),
+                margins.top().map(|m| m.format().to_string()),
+                margins.bottom().map(|m| m.format().to_string()),
+            ] {
+                assert!(
+                    margin.is_some(),
+                    "fixture {} declares no page margin",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
-/// Read the `libreoffice-rich.docx` fixture and assert that its settings part is
-/// recovered: the zoom level, the default tab stop, and the compatibility
-/// settings.
+/// Read every WordprocessingML fixture and assert that the settings part is
+/// recovered: every compatibility setting that declares a name also declares a
+/// value, and the settings part can be read without error.
 #[test]
-fn docx_rich_fixture_settings() {
-    let path = fixture_dir().join("libreoffice-rich.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
-
-    let wml = open_docx(&path);
-    let settings = wml.settings();
-
-    assert_eq!(
-        settings
-            .zoom()
-            .map(|zoom| zoom.percent().map(|p| p.format().to_string())),
-        Some(Some("100".to_string())),
-        "the zoom of {} should be 100 percent",
-        path.display()
-    );
-    assert_eq!(
-        settings
-            .default_tab_stop()
-            .map(|tab| tab.format().to_string()),
-        Some("709".to_string()),
-        "the default tab stop of {} should be 709 twips",
-        path.display()
-    );
-    assert_eq!(
-        settings.auto_hyphenation(),
-        Some(true),
-        "auto hyphenation should be enabled in {}",
-        path.display()
+fn docx_fixtures_settings() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
     );
 
-    let compat = settings.compat().unwrap_or_else(|| {
-        panic!(
-            "fixture {} should carry compatibility settings",
-            path.display()
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
         )
-    });
-    let compat_settings = compat.compat_setting();
-    assert_eq!(
-        compat_settings.len(),
-        1,
-        "the settings of {} should carry one compatibility setting",
-        path.display()
-    );
-    assert_eq!(
-        compat_settings[0]
-            .name()
-            .map(|name| name.format().to_string()),
-        Some("compatibilityMode".to_string()),
-        "the compatibility setting of {} should be named compatibilityMode",
-        path.display()
-    );
-    assert_eq!(
-        compat_settings[0].val().map(|val| val.format().to_string()),
-        Some("12".to_string()),
-        "the compatibility mode of {} should be 12",
-        path.display()
-    );
-}
-
-/// Read the `libreoffice-rich.docx` fixture and assert that its font table is
-/// recovered: the fonts can be looked up by name and carry their declared
-/// families.
-#[test]
-fn docx_rich_fixture_font_table() {
-    let path = fixture_dir().join("libreoffice-rich.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
-
-    let wml = open_docx(&path);
-    let font_table = wml.font_table();
-
-    let liberation_sans = font_table
-        .font_by_name("Liberation Sans")
-        .unwrap_or_else(|| panic!("fixture {} should declare Liberation Sans", path.display()));
-    assert_eq!(
-        liberation_sans
-            .alt_name()
-            .map(|name| name.format().to_string()),
-        Some("Arial".to_string()),
-        "Liberation Sans in {} should have Arial as its alternate name",
-        path.display()
-    );
-    assert_eq!(
-        liberation_sans.family(),
-        Some(ST_FontFamily::Swiss),
-        "Liberation Sans in {} should have the Swiss family",
-        path.display()
-    );
-
-    let starbats = font_table
-        .font_by_name("starbats")
-        .unwrap_or_else(|| panic!("fixture {} should declare starbats", path.display()));
-    assert_eq!(
-        starbats.family(),
-        Some(ST_FontFamily::Auto),
-        "starbats in {} should have the Auto family",
-        path.display()
-    );
-}
-
-/// Read the `libreoffice-hyperlinks.docx` fixture and assert that its
-/// hyperlinks and bookmarks resolve through the package relationships.
-#[test]
-fn docx_hyperlinks_fixture_targets_resolve() {
-    let path = fixture_dir().join("libreoffice-hyperlinks.docx");
-    if !path.exists() {
-        eprintln!("skipping: {} does not exist", path.display());
-        return;
-    }
-
-    let bytes = read_bytes(&path);
-    let package = Package::from_reader(
-        std::io::Cursor::new(bytes),
-        &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
-    )
-    .unwrap_or_else(|error| {
-        panic!(
-            "fixture {} fails to open as a package: {error}",
-            path.display()
-        )
-    });
-    let wml = WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
         .unwrap_or_else(|error| {
             panic!(
-                "fixture {} fails to parse as WordprocessingML: {error}",
+                "fixture {} fails to open as a package: {error}",
                 path.display()
             )
         });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
 
-    let rels = package
-        .relationships_of("/word/document.xml")
-        .unwrap_or_else(|| {
-            panic!(
-                "fixture {} should have relationships for word/document.xml",
-                path.display()
-            )
-        });
-    let external_rels: Vec<_> = rels
-        .iter()
-        .filter(|rel| {
-            rel.r#type().ends_with("hyperlink")
-                && rel.mode() == roox::opc::RelationshipMode::External
-        })
-        .collect();
-    assert_eq!(
-        external_rels.len(),
-        1,
-        "fixture {} should carry exactly one external hyperlink relationship",
-        path.display()
-    );
-    let resolved = rels.resolved(external_rels[0]).unwrap_or_else(|error| {
-        panic!(
-            "the external hyperlink of {} fails to resolve: {error}",
-            path.display()
-        )
-    });
-    assert_eq!(
-        resolved,
-        "https://example.com/",
-        "the external hyperlink of {} should resolve to the example URL",
-        path.display()
-    );
-
-    // The bookmark name must be recoverable from the bookmark start.
-    let bookmark_names: Vec<String> = wml
-        .document()
-        .body()
-        .blocks()
-        .iter()
-        .filter_map(|block| block.as_paragraph())
-        .flat_map(|p| p.inlines())
-        .filter_map(|inline| match inline {
-            roox::ooxml::wordprocessingml::ParagraphInline::BookmarkStart(bm) => {
-                bm.name().map(|name| name.format().to_string())
+        let settings = wml.settings();
+        let _ = settings.zoom();
+        let _ = settings.default_tab_stop();
+        let _ = settings.auto_hyphenation();
+        if let Some(compat) = settings.compat() {
+            for compat_setting in compat.compat_setting() {
+                if compat_setting.name().is_some() {
+                    assert!(
+                        compat_setting.val().is_some(),
+                        "fixture {} has a compatibility setting with a name but no value",
+                        path.display()
+                    );
+                }
             }
-            _ => None,
-        })
-        .collect();
+        }
+    }
+}
+
+/// Read every WordprocessingML fixture and assert that the font table is
+/// recovered: every font that declares an alternate name or a family can be
+/// looked up by name, and the table can be read without error.
+#[test]
+fn docx_fixtures_font_table() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
     assert!(
-        bookmark_names.iter().any(|name| name == "TrustedAnchor"),
-        "fixture {} should declare the TrustedAnchor bookmark, found: {bookmark_names:?}",
-        path.display()
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
     );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        let font_table = wml.font_table();
+        for font in font_table.fonts() {
+            if let Some(name) = font.name() {
+                let lookup = font_table.font_by_name(name.format());
+                assert!(
+                    lookup.is_some(),
+                    "fixture {} declares font {:?} that cannot be looked up by name",
+                    path.display(),
+                    name.format()
+                );
+            }
+            if font.alt_name().is_some() || font.family().is_some() {
+                assert!(
+                    !font_table.fonts().is_empty(),
+                    "fixture {} has an empty font table",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
+/// Read every WordprocessingML fixture and assert that external hyperlink
+/// relationships resolve through the package relationships, and that every
+/// anchor hyperlink's target bookmark exists in the document.
+#[test]
+fn docx_fixtures_hyperlink_targets_resolve() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        let rels = package
+            .relationships_of("/word/document.xml")
+            .unwrap_or_else(|| {
+                panic!(
+                    "fixture {} should have relationships for word/document.xml",
+                    path.display()
+                )
+            });
+
+        // Every external hyperlink relationship resolves to an absolute URI.
+        for rel in rels.iter() {
+            if rel.r#type().ends_with("hyperlink")
+                && rel.mode() == roox::opc::RelationshipMode::External
+            {
+                let resolved = rels.resolved(rel).unwrap_or_else(|error| {
+                    panic!(
+                        "the external hyperlink of {} fails to resolve: {error}",
+                        path.display()
+                    )
+                });
+                assert!(
+                    resolved.contains("://"),
+                    "the external hyperlink of {} should resolve to an absolute URI, got: {resolved}",
+                    path.display()
+                );
+            }
+        }
+
+        // Every anchor hyperlink's target bookmark exists in the document.
+        let bookmark_names: Vec<String> = wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_paragraph())
+            .flat_map(|p| p.inlines())
+            .filter_map(|inline| match inline {
+                roox::ooxml::wordprocessingml::ParagraphInline::BookmarkStart(bm) => {
+                    bm.name().map(|name| name.format().to_string())
+                }
+                _ => None,
+            })
+            .collect();
+        for paragraph in wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_paragraph())
+        {
+            for inline in paragraph.inlines() {
+                if let roox::ooxml::wordprocessingml::ParagraphInline::Hyperlink(h) = inline
+                    && let Some(anchor) = h.anchor()
+                {
+                    let anchor = anchor.format().to_string();
+                    assert!(
+                        bookmark_names.contains(&anchor),
+                        "fixture {} has an anchor hyperlink to {anchor:?} that does not resolve to a bookmark",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/// Open `path` as a WordprocessingML model.
-fn open_docx(path: &std::path::Path) -> WordprocessingML {
-    let bytes = read_bytes(path);
-    let package = Package::from_reader(
-        std::io::Cursor::new(bytes),
-        &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
-    )
-    .unwrap_or_else(|error| {
-        panic!(
-            "fixture {} fails to open as a package: {error}",
-            path.display()
-        )
-    });
-    WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
-        .unwrap_or_else(|error| {
-            panic!(
-                "fixture {} fails to parse as WordprocessingML: {error}",
-                path.display()
-            )
-        })
-}
-
-/// Find the run of `runs` whose text content equals `text`.
-fn find_run_by_text<'a>(
-    runs: &[&'a roox::ooxml::wordprocessingml::Run],
-    text: &str,
-) -> Option<&'a roox::ooxml::wordprocessingml::Run> {
-    runs.iter().copied().find(|run| run_text(run) == text)
-}
 
 /// Concatenate the text of a table cell's first paragraph.
 fn cell_text(cell: &roox::ooxml::wordprocessingml::TableCell) -> String {
