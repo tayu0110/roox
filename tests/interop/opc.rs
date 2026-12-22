@@ -618,11 +618,12 @@ fn opc_package_rejects_invalid_input() {
     }
 }
 
-/// The core properties of the LibreOffice fixtures cannot be read: the writer
-/// emits empty elements for the properties it does not set, and this crate's
-/// reader rejects empty simple text.
+/// The core properties of the LibreOffice fixtures can be read: the writer
+/// emits empty elements for the properties it does not set, and the specification
+/// allows core property elements to be empty (ISO/IEC 29500-2 8.3.4.1), so the
+/// reader accepts them as empty values.
 #[test]
-fn opc_core_properties_reject_empty_elements() {
+fn opc_core_properties_accept_empty_elements() {
     let xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/">
   <dc:creator/>
@@ -630,12 +631,12 @@ fn opc_core_properties_reject_empty_elements() {
   <cp:revision>0</cp:revision>
 </cp:coreProperties>"#;
 
-    let error = roox::opc::CoreProperties::from_reader(xml)
-        .expect_err("the empty dc:creator element is rejected");
-    assert!(
-        matches!(error, PackageError::XMLError(_)),
-        "the error is {error}"
-    );
+    let parsed = roox::opc::CoreProperties::from_reader(xml)
+        .expect("the empty dc:creator element is accepted");
+    assert_eq!(parsed.creator(), Some(""));
+    assert_eq!(parsed.language(), Some("en-US"));
+    assert_eq!(parsed.revision(), Some("0"));
+    assert_eq!(parsed.title(), None, "omitted elements stay unset");
 }
 
 /// A core properties part with populated values parses into the model, and

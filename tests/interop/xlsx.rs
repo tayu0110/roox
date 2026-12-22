@@ -333,6 +333,66 @@ fn xlsx_multi_sheet_written_by_roox_round_trips_through_libreoffice() {
     );
 }
 
+/// Read each SpreadsheetML fixture, and assert the cell comments are internally
+/// consistent: every comment's author index resolves through its part's author
+/// list, every comment's cell reference is well-formed, and a fixture that
+/// declares any comment also declares at least one author.
+#[test]
+fn xlsx_fixtures_comments_are_internally_consistent() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("xlsx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .xlsx fixtures found; place LibreOffice-produced xlsx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.xlsx").expect("absolute base URI"),
+        )
+        .expect("open the fixture package");
+        let xlsx =
+            SpreadsheetML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .expect("parse the fixture as SpreadsheetML");
+
+        for index in 0..xlsx.workbook().sheets().sheets().len() {
+            let Some(comments) = xlsx.comments(index) else {
+                continue;
+            };
+            let authors = comments.authors();
+            let part_comments = comments.comments();
+            if !part_comments.is_empty() {
+                assert!(
+                    !authors.is_empty(),
+                    "fixture {} declares comments but no authors",
+                    path.display()
+                );
+            }
+            for comment in part_comments {
+                assert!(
+                    comment.author_id() < authors.len() as u64,
+                    "fixture {} comment {} references author index {} beyond the author list",
+                    path.display(),
+                    comment.r#ref(),
+                    comment.author_id()
+                );
+                // The commented cell reference must name a column and a row.
+                let cell_ref = comment.r#ref();
+                assert!(
+                    cell_ref.chars().any(|c| c.is_ascii_alphabetic())
+                        && cell_ref.chars().any(|c| c.is_ascii_digit()),
+                    "fixture {} comment has a malformed cell reference {cell_ref:?}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
 /// Read each SpreadsheetML fixture, and assert the workbook-level models that
 /// any conforming fixture declares survive the round trip through the crate's
 /// readers: the sheet table is consistent (unique sheet ids, unique
