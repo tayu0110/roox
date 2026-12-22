@@ -207,11 +207,11 @@ impl CoreProperties {
     }
 
     fn simple_text(&self, el: &Element) -> Result<Box<str>, PackageError> {
-        let text = el.text_content();
-        if text.is_empty() {
-            return Err(PackageError::XMLError(XMLError::InternalError));
-        }
-        Ok(text.into_boxed_str())
+        // Core property elements may be empty (ISO/IEC 29500-2 8.3.4.1:
+        // "Core property elements are non-repeatable. They can be empty or
+        // omitted."), so an empty element yields an empty value rather than an
+        // error.
+        Ok(el.text_content().into_boxed_str())
     }
 
     fn parse_keywords(&self, el: &Element) -> Result<Vec<Box<str>>, PackageError> {
@@ -227,9 +227,6 @@ impl CoreProperties {
                 return Err(PackageError::XMLError(XMLError::InternalError));
             }
             let text = child.text_content();
-            if text.is_empty() {
-                return Err(PackageError::XMLError(XMLError::InternalError));
-            }
             out.push(text.into_boxed_str());
             cursor = child.next_element_sibling();
         }
@@ -580,7 +577,10 @@ mod tests {
         let bad = "<coreProperties xmlns=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\"><Bogus/></coreProperties>";
         assert!(CoreProperties::from_reader(bad).is_err());
 
-        let bad = "<coreProperties xmlns=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\"><category/></coreProperties>";
-        assert!(CoreProperties::from_reader(bad).is_err());
+        // Core property elements may be empty (ISO/IEC 29500-2 8.3.4.1), so an
+        // empty element is accepted as an empty value, not rejected.
+        let empty = "<coreProperties xmlns=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\"><category/></coreProperties>";
+        let parsed = CoreProperties::from_reader(empty).expect("the empty element is accepted");
+        assert_eq!(parsed.category(), Some(""));
     }
 }

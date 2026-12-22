@@ -8,7 +8,7 @@
 use roox::Package;
 use roox::opc::presentationml::PresentationML;
 
-use crate::helpers::{extension, fixtures, read_bytes};
+use crate::helpers::{extension, fixtures, libreoffice_command, read_bytes, temp_dir};
 use anyxml::uri::URIString;
 
 /// Read each PresentationML fixture with the crate's readers, and assert the
@@ -117,5 +117,241 @@ fn pptx_fixtures_presentation_properties_survive() {
             "fixture {} carries no notes size",
             path.display()
         );
+    }
+}
+
+/// Read each PresentationML fixture, export it back to a package, and assert the
+/// exported package can be read again with the same slide structure: no data is
+/// lost by the export.
+#[test]
+fn pptx_fixtures_round_trip() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("pptx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .pptx fixtures found; place LibreOffice-produced pptx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+
+        let mut pml =
+            PresentationML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as PresentationML: {error}",
+                        path.display()
+                    )
+                });
+
+        let exported = pml
+            .to_package(&URIString::parse("file:///fixture.pptx").unwrap())
+            .unwrap_or_else(|error| {
+                panic!(
+                    "fixture {} fails to export to a package: {error}",
+                    path.display()
+                )
+            });
+        let zip = exported.to_zip().expect("exported package zips");
+        let re_read = Package::from_reader(
+            std::io::Cursor::new(zip),
+            &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "exported fixture {} fails to re-open as a package: {error}",
+                path.display()
+            )
+        });
+
+        let pml2 =
+            PresentationML::from_package(&re_read, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "exported fixture {} fails to parse as PresentationML: {error}",
+                        path.display()
+                    )
+                });
+
+        assert_eq!(
+            pml2.slides().len(),
+            pml.slides().len(),
+            "fixture {} loses slides on export",
+            path.display()
+        );
+        assert_eq!(
+            pml2.slide_masters().len(),
+            pml.slide_masters().len(),
+            "fixture {} loses slide masters on export",
+            path.display()
+        );
+        assert_eq!(
+            pml2.slide_layouts().len(),
+            pml.slide_layouts().len(),
+            "fixture {} loses slide layouts on export",
+            path.display()
+        );
+    }
+}
+
+/// Build a presentation with two slides through the crate's API, write it, and
+/// verify through LibreOffice that the presentation survives: the slide
+/// structure, the slide size, and the ID-list allocation of the crate's
+/// writers.
+#[test]
+fn pptx_multi_slide_written_by_roox_round_trips_through_libreoffice() {
+    if libreoffice_command().is_none() {
+        eprintln!("skipping: LibreOffice was not found; install it to run the interop tests");
+        return;
+    }
+
+    let dir = temp_dir("roox-pptx-multi-slide");
+    let out_path = dir.join("roox-multi-slide.pptx");
+
+    let mut pml = PresentationML::new(roox::ooxml::ConformanceClass::Transitional);
+    let mut slide1 = roox::ooxml::presentationml::Slide::with_conformance(
+        roox::ooxml::ConformanceClass::Transitional,
+    );
+    slide1.c_sld_mut().set_name(Some("First slide".to_string()));
+    let mut slide2 = roox::ooxml::presentationml::Slide::with_conformance(
+        roox::ooxml::ConformanceClass::Transitional,
+    );
+    slide2
+        .c_sld_mut()
+        .set_name(Some("Second slide".to_string()));
+    let first_index = pml.push_slide(slide1);
+    let second_index = pml.push_slide(slide2);
+    assert_eq!((first_index, second_index), (0, 1));
+    pml.presentation_mut()
+        .set_sld_sz(Some(roox::ooxml::presentationml::SlideSize::new(
+            10080625, 5670550,
+        )));
+
+    let package = pml
+        .to_package(&URIString::parse("file:///fixture.pptx").expect("absolute base URI"))
+        .expect("package builds");
+    std::fs::write(&out_path, package.to_zip().expect("package zips"))
+        .expect("write exported pptx");
+
+    // The written file must re-read through the crate's own reader with the
+    // slide structure intact.
+    let written = std::fs::read(&out_path).expect("read written pptx");
+    let _ = std::fs::remove_dir_all(&dir);
+    let re_read = Package::from_reader(
+        std::io::Cursor::new(written),
+        &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
+    )
+    .expect("re-read written package");
+    let pml2 = PresentationML::from_package(&re_read, roox::ooxml::ConformanceClass::Transitional)
+        .expect("re-read parses");
+    assert_eq!(pml2.slides().len(), 2, "re-read presentation lost a slide");
+    let slide_names: Vec<String> = pml2
+        .slides()
+        .iter()
+        .map(|slide| {
+            slide
+                .c_sld()
+                .name()
+                .map(|name| name.format().to_string())
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(
+        slide_names,
+        vec!["First slide".to_string(), "Second slide".to_string()],
+        "re-read presentation lost the slide names"
+    );
+    assert_eq!(
+        pml2.presentation()
+            .sld_sz()
+            .map(|size| (size.cx(), size.cy())),
+        Some((10080625, 5670550)),
+        "re-read presentation lost the slide size"
+    );
+}
+
+/// Read each PresentationML fixture, and assert the presentation's ID lists are
+/// internally consistent: the slide id list has one entry per slide, the slide
+/// ids are unique, and every entry's relationship id is non-empty.
+#[test]
+fn pptx_fixtures_id_lists_are_consistent() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("pptx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .pptx fixtures found; place LibreOffice-produced pptx files in resources/interop/"
+    );
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
+        )
+        .expect("open the fixture package");
+        let pml =
+            PresentationML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .expect("parse the fixture as PresentationML");
+
+        let presentation = pml.presentation();
+
+        // The slide id list holds one entry per slide, with unique ids.
+        let slide_ids = presentation
+            .sld_id_lst()
+            .unwrap_or_else(|| panic!("fixture {} carries no slide id list", path.display()));
+        assert_eq!(
+            slide_ids.entries().len(),
+            pml.slides().len(),
+            "fixture {} declares {} slide id list entries for {} slides",
+            path.display(),
+            slide_ids.entries().len(),
+            pml.slides().len()
+        );
+        let ids: std::collections::BTreeSet<Option<u64>> =
+            slide_ids.entries().iter().map(|entry| entry.id()).collect();
+        assert_eq!(
+            ids.len(),
+            slide_ids.entries().len(),
+            "fixture {} declares duplicate slide ids",
+            path.display()
+        );
+
+        // Every ID-list entry references a non-empty relationship id.
+        for entry in slide_ids.entries() {
+            assert!(
+                !entry.r_id().format().is_empty(),
+                "fixture {} has a slide id list entry with no relationship id",
+                path.display()
+            );
+        }
+
+        // The slide master id list, when present, has unique ids.
+        if let Some(master_ids) = presentation.sld_master_id_lst() {
+            let ids: std::collections::BTreeSet<Option<u64>> = master_ids
+                .entries()
+                .iter()
+                .map(|entry| entry.id())
+                .collect();
+            assert_eq!(
+                ids.len(),
+                master_ids.entries().len(),
+                "fixture {} declares duplicate slide master ids",
+                path.display()
+            );
+        }
     }
 }

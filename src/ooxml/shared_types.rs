@@ -561,6 +561,14 @@ impl ST_MeasurementOrPercent {
         if ST_UniversalMeasure::parse(s).is_ok() {
             return Ok(Self(s.into()));
         }
+        // The transitional grammar defines `w_ST_DecimalNumberOrPercent` as
+        // `w_ST_UnqualifiedPercentage | s_ST_Percentage`, i.e. a bare integer
+        // is allowed; the strict grammar restricts it to a percentage. Accept
+        // the bare integer so that documents produced by implementations that
+        // emit it can be read.
+        if ST_UnsignedDecimalNumber::parse(s).is_ok() {
+            return Ok(Self(s.into()));
+        }
         err!(s)
     }
 }
@@ -4511,8 +4519,14 @@ mod tests {
             let m = ST_MeasurementOrPercent::parse(v).unwrap();
             assert_eq!(m.format(), v, "{v} round-trips");
         }
-        // Rejected: bare number without unit or percent, non-numeric, empty.
-        assert!(ST_MeasurementOrPercent::parse("123").is_err());
+        // A bare integer is accepted: the transitional grammar defines
+        // `w_ST_DecimalNumberOrPercent` as `xsd:integer | s_ST_Percentage`.
+        for v in ["123", "5000", "0"] {
+            let m = ST_MeasurementOrPercent::parse(v).unwrap();
+            assert_eq!(m.format(), v, "{v} round-trips");
+        }
+        // Rejected: negative bare number (not a percentage), non-numeric, empty.
+        assert!(ST_MeasurementOrPercent::parse("-1").is_err());
         assert!(ST_MeasurementOrPercent::parse("xyz").is_err());
         assert!(ST_MeasurementOrPercent::parse("").is_err());
         // Display.

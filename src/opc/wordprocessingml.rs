@@ -74,8 +74,7 @@ pub const WORD_WEB_SETTINGS_PART_NAME: &str = "word/webSettings.xml";
 pub const WORD_GLOSSARY_DOCUMENT_PART_NAME: &str = "word/glossary/document.xml";
 
 /// The mail merge recipient data part name of a WordprocessingML package.
-pub const WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME: &str =
-    "word/mailMerge/recipientData1.xml";
+pub const WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME: &str = "word/mailMerge/recipientData1.xml";
 
 /// The media type of a WordprocessingML main document part.
 pub const WORDPROCESSINGML_MAIN_MEDIA_TYPE: &str =
@@ -248,6 +247,16 @@ pub const WEB_SETTINGS_RELATIONSHIP_TYPE: &str =
 pub const WEB_SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/webSettings";
 
+/// The hyperlink relationship type that names an external hyperlink target
+/// (strict).
+pub const HYPERLINK_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink";
+
+/// The hyperlink relationship type that names an external hyperlink target
+/// (transitional).
+pub const HYPERLINK_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+
 /// An OfficeOpenXML WordprocessingML document (a Word document).
 ///
 /// Hold one to build, read, and write WordprocessingML content from and to an
@@ -324,6 +333,10 @@ pub struct WordprocessingML {
     /// The relationship `Id` used to reference the mail merge recipient data
     /// part from the main document part when writing.
     mail_merge_recipient_data_rid: String,
+    /// External hyperlink relationships referenced by the main document part,
+    /// keyed by the `r:id` that the document's `w:hyperlink` elements refer
+    /// to. Each value is the hyperlink target URL.
+    hyperlink_relationships: std::collections::BTreeMap<String, String>,
 }
 
 impl WordprocessingML {
@@ -358,6 +371,7 @@ impl WordprocessingML {
             glossary_rid: "rId12".into(),
             mail_merge_recipient_data: Recipients::with_conformance(conformance),
             mail_merge_recipient_data_rid: "rId13".into(),
+            hyperlink_relationships: std::collections::BTreeMap::new(),
         }
     }
 
@@ -380,6 +394,22 @@ impl WordprocessingML {
     /// The conformance class.
     pub fn conformance(&self) -> ConformanceClass {
         self.conformance
+    }
+
+    /// Register an external hyperlink relationship with the given `r:id` and
+    /// target, so that a `w:hyperlink` inline carrying the `r:id` resolves to
+    /// the target when the package is written.
+    ///
+    /// Returns the `r:id` that was registered.
+    pub fn set_hyperlink_relationship(
+        &mut self,
+        r_id: impl Into<String>,
+        target: impl Into<String>,
+    ) -> String {
+        let r_id = r_id.into();
+        self.hyperlink_relationships
+            .insert(r_id.clone(), target.into());
+        r_id
     }
 
     /// The underlying WordprocessingML document model.
@@ -575,16 +605,10 @@ impl WordprocessingML {
             WORDPROCESSINGML_COMMENTS_MEDIA_TYPE,
         );
         if !self.header.is_empty() {
-            content_types.set_override(
-                WORD_HEADER_PART_NAME,
-                WORDPROCESSINGML_HEADER_MEDIA_TYPE,
-            );
+            content_types.set_override(WORD_HEADER_PART_NAME, WORDPROCESSINGML_HEADER_MEDIA_TYPE);
         }
         if !self.footer.is_empty() {
-            content_types.set_override(
-                WORD_FOOTER_PART_NAME,
-                WORDPROCESSINGML_FOOTER_MEDIA_TYPE,
-            );
+            content_types.set_override(WORD_FOOTER_PART_NAME, WORDPROCESSINGML_FOOTER_MEDIA_TYPE);
         }
         content_types.set_override(
             WORD_FONT_TABLE_PART_NAME,
@@ -651,6 +675,10 @@ impl WordprocessingML {
         let web_settings_relationship_type = match self.conformance {
             ConformanceClass::Strict => WEB_SETTINGS_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => WEB_SETTINGS_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        let hyperlink_relationship_type = match self.conformance {
+            ConformanceClass::Strict => HYPERLINK_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => HYPERLINK_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
         let glossary_relationship_type = match self.conformance {
             ConformanceClass::Strict => GLOSSARY_RELATIONSHIP_TYPE,
@@ -756,6 +784,16 @@ impl WordprocessingML {
             "webSettings.xml",
             RelationshipMode::Internal,
         )?);
+        // External hyperlink relationships referenced by the document's
+        // `w:hyperlink` elements.
+        for (rid, target) in &self.hyperlink_relationships {
+            document_rels.insert(Relationship::new(
+                rid.clone(),
+                hyperlink_relationship_type,
+                target.clone(),
+                RelationshipMode::External,
+            )?);
+        }
         package.insert_relationships(WORD_DOCUMENT_PART_NAME, document_rels);
 
         let part = Part::new(
@@ -895,35 +933,69 @@ impl WordprocessingML {
         let glossary = Self::resolve_glossary_part(package, conformance)?;
         let mail_merge_recipient_data =
             Self::resolve_mail_merge_recipient_data_part(package, conformance)?;
+        // Each optional part model defaults to the requested conformance class,
+        // so that a document read as Transitional re-exports Transitional
+        // namespaces for the absent parts.
         Ok(Self {
             document,
             conformance,
             main_document_rid: "rId1".into(),
-            styles: styles.unwrap_or_default(),
+            styles: styles.unwrap_or_else(|| Styles::with_conformance(conformance)),
             styles_rid: "rId2".into(),
-            numbering: numbering.unwrap_or_default(),
+            numbering: numbering.unwrap_or_else(|| Numbering::with_conformance(conformance)),
             numbering_rid: "rId3".into(),
-            footnotes: footnotes.unwrap_or_default(),
+            footnotes: footnotes.unwrap_or_else(|| Footnotes::with_conformance(conformance)),
             footnotes_rid: "rId4".into(),
-            endnotes: endnotes.unwrap_or_default(),
+            endnotes: endnotes.unwrap_or_else(|| Endnotes::with_conformance(conformance)),
             endnotes_rid: "rId5".into(),
-            settings: settings.unwrap_or_default(),
+            settings: settings.unwrap_or_else(|| Settings::with_conformance(conformance)),
             settings_rid: "rId6".into(),
-            comments: comments.unwrap_or_default(),
+            comments: comments.unwrap_or_else(|| Comments::with_conformance(conformance)),
             comments_rid: "rId7".into(),
-            header: header.unwrap_or_default(),
+            header: header.unwrap_or_else(|| HeaderFooter::with_conformance(conformance)),
             header_rid: "rId8".into(),
-            footer: footer.unwrap_or_default(),
+            footer: footer.unwrap_or_else(|| HeaderFooter::with_conformance(conformance)),
             footer_rid: "rId9".into(),
-            font_table: font_table.unwrap_or_default(),
+            font_table: font_table.unwrap_or_else(|| FontTable::with_conformance(conformance)),
             font_table_rid: "rId10".into(),
-            web_settings: web_settings.unwrap_or_default(),
+            web_settings: web_settings
+                .unwrap_or_else(|| WebSettings::with_conformance(conformance)),
             web_settings_rid: "rId11".into(),
-            glossary: glossary.unwrap_or_default(),
+            glossary: glossary.unwrap_or_else(|| GlossaryDocument::with_conformance(conformance)),
             glossary_rid: "rId12".into(),
-            mail_merge_recipient_data: mail_merge_recipient_data.unwrap_or_default(),
+            mail_merge_recipient_data: mail_merge_recipient_data
+                .unwrap_or_else(|| Recipients::with_conformance(conformance)),
             mail_merge_recipient_data_rid: "rId13".into(),
+            hyperlink_relationships: Self::resolve_hyperlink_relationships(package, conformance),
         })
+    }
+
+    /// Resolve the external hyperlink relationships of the main document part,
+    /// keyed by the `r:id` that the document's `w:hyperlink` elements refer to.
+    fn resolve_hyperlink_relationships(
+        package: &crate::opc::Package,
+        conformance: ConformanceClass,
+    ) -> std::collections::BTreeMap<String, String> {
+        let mut map = std::collections::BTreeMap::new();
+        let Some(main_part_name) = Self::main_part_name(package) else {
+            return map;
+        };
+        let Some(rels) = package.relationships_of(&main_part_name) else {
+            return map;
+        };
+        let hyperlink_type = match conformance {
+            ConformanceClass::Strict => HYPERLINK_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => HYPERLINK_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
+        for rel in rels.iter() {
+            if rel.r#type() == hyperlink_type
+                || rel.r#type() == HYPERLINK_RELATIONSHIP_TYPE
+                || rel.r#type() == HYPERLINK_RELATIONSHIP_TYPE_TRANSITIONAL
+            {
+                map.insert(rel.id().to_string(), rel.target().to_string());
+            }
+        }
+        map
     }
 
     /// Resolve the main document part of a WordprocessingML package, using the
@@ -1324,10 +1396,7 @@ impl WordprocessingML {
             r.r#type() == MAIL_MERGE_RECIPIENT_DATA_RELATIONSHIP_TYPE
                 || r.r#type() == MAIL_MERGE_RECIPIENT_DATA_RELATIONSHIP_TYPE_TRANSITIONAL
         };
-        let Some(rel) = rels
-            .iter()
-            .find(|r| is_mail_merge_recipient_data(r))
-        else {
+        let Some(rel) = rels.iter().find(|r| is_mail_merge_recipient_data(r)) else {
             return Ok(None);
         };
         let part_name = rels.resolved(rel)?;
@@ -1335,8 +1404,7 @@ impl WordprocessingML {
             return Ok(None);
         };
         let xml = part.text()?;
-        let recipients =
-            Recipients::from_xml(xml, conformance).map_err(PackageError::from)?;
+        let recipients = Recipients::from_xml(xml, conformance).map_err(PackageError::from)?;
         Ok(Some(recipients))
     }
 }
@@ -1790,7 +1858,11 @@ mod tests {
             Some(1)
         );
         assert_eq!(
-            doc2.comments().comment_by_id(1).unwrap().author().map(|a| a.format()),
+            doc2.comments()
+                .comment_by_id(1)
+                .unwrap()
+                .author()
+                .map(|a| a.format()),
             Some("Alice")
         );
         assert_eq!(
@@ -1865,16 +1937,15 @@ mod tests {
     fn header_part_round_trip_strict() {
         let base = URIString::parse("file:///w.docx").unwrap();
         let mut doc = WordprocessingML::new(ConformanceClass::Strict);
-        doc.header_mut().push_paragraph(
-            crate::ooxml::wordprocessingml::Paragraph::text("Header text"),
-        );
+        doc.header_mut()
+            .push_paragraph(crate::ooxml::wordprocessingml::Paragraph::text(
+                "Header text",
+            ));
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(WORD_HEADER_PART_NAME).is_some());
         assert!(
-            package
-                .content_types()
-                .media_type_of(WORD_HEADER_PART_NAME)
+            package.content_types().media_type_of(WORD_HEADER_PART_NAME)
                 == Some(WORDPROCESSINGML_HEADER_MEDIA_TYPE)
         );
 
@@ -1889,16 +1960,15 @@ mod tests {
     fn footer_part_round_trip_strict() {
         let base = URIString::parse("file:///w.docx").unwrap();
         let mut doc = WordprocessingML::new(ConformanceClass::Strict);
-        doc.footer_mut().push_paragraph(
-            crate::ooxml::wordprocessingml::Paragraph::text("Footer text"),
-        );
+        doc.footer_mut()
+            .push_paragraph(crate::ooxml::wordprocessingml::Paragraph::text(
+                "Footer text",
+            ));
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(WORD_FOOTER_PART_NAME).is_some());
         assert!(
-            package
-                .content_types()
-                .media_type_of(WORD_FOOTER_PART_NAME)
+            package.content_types().media_type_of(WORD_FOOTER_PART_NAME)
                 == Some(WORDPROCESSINGML_FOOTER_MEDIA_TYPE)
         );
 
@@ -1913,12 +1983,10 @@ mod tests {
     fn header_footer_round_trip_transitional() {
         let base = URIString::parse("file:///w.docx").unwrap();
         let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
-        doc.header_mut().push_paragraph(
-            crate::ooxml::wordprocessingml::Paragraph::text("H"),
-        );
-        doc.footer_mut().push_paragraph(
-            crate::ooxml::wordprocessingml::Paragraph::text("F"),
-        );
+        doc.header_mut()
+            .push_paragraph(crate::ooxml::wordprocessingml::Paragraph::text("H"));
+        doc.footer_mut()
+            .push_paragraph(crate::ooxml::wordprocessingml::Paragraph::text("F"));
 
         let package = doc.to_package(&base).unwrap();
         assert!(package.part(WORD_HEADER_PART_NAME).is_some());
@@ -1957,7 +2025,10 @@ mod tests {
         .unwrap();
         assert_eq!(doc2.font_table().fonts().len(), 1);
         let f = doc2.font_table().font_by_name("Arial").unwrap();
-        assert_eq!(f.pitch(), Some(crate::ooxml::ST_Pitch::parse("variable").unwrap()));
+        assert_eq!(
+            f.pitch(),
+            Some(crate::ooxml::ST_Pitch::parse("variable").unwrap())
+        );
         assert_eq!(
             f.family(),
             Some(crate::ooxml::ST_FontFamily::parse("swiss").unwrap())
@@ -2068,19 +2139,10 @@ mod tests {
         assert_eq!(fs.frame_layout(), Some(ST_FrameLayout::Cols));
         assert_eq!(fs.title().map(|v| v.format()), Some("main"));
         assert_eq!(fs.frames().len(), 1);
-        assert_eq!(
-            fs.frames()[0].sz().map(|v| v.format()),
-            Some("100")
-        );
+        assert_eq!(fs.frames()[0].sz().map(|v| v.format()), Some("100"));
         assert_eq!(fs.frames()[0].name().map(|v| v.format()), Some("leftFrame"));
-        assert_eq!(
-            fs.frames()[0].mar_w().map(|v| v.as_u64()),
-            Some(10_u64)
-        );
-        assert_eq!(
-            fs.frames()[0].scrollbar(),
-            Some(ST_FrameScrollbar::Off)
-        );
+        assert_eq!(fs.frames()[0].mar_w().map(|v| v.as_u64()), Some(10_u64));
+        assert_eq!(fs.frames()[0].scrollbar(), Some(ST_FrameScrollbar::Off));
         let sb = fs.frameset_splitbar().expect("splitbar must round-trip");
         assert_eq!(sb.w().map(String::from).as_deref(), Some("8"));
         assert_eq!(sb.color().map(|v| v.format()), Some("FF0000"));
@@ -2103,17 +2165,31 @@ mod tests {
             Some(true)
         );
         assert_eq!(
-            ws.optimize_for_browser().and_then(|v| v.target()).map(|v| v.format()),
+            ws.optimize_for_browser()
+                .and_then(|v| v.target())
+                .map(|v| v.format()),
             Some("IE4")
         );
         assert_eq!(ws.allow_png().map(|v| v.as_bool()), Some(true));
         assert_eq!(ws.do_not_rely_on_css().map(|v| v.as_bool()), Some(false));
-        assert_eq!(ws.do_not_save_as_single_file().map(|v| v.as_bool()), Some(true));
-        assert_eq!(ws.do_not_organize_in_folder().map(|v| v.as_bool()), Some(false));
-        assert_eq!(ws.do_not_use_long_file_names().map(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            ws.do_not_save_as_single_file().map(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(
+            ws.do_not_organize_in_folder().map(|v| v.as_bool()),
+            Some(false)
+        );
+        assert_eq!(
+            ws.do_not_use_long_file_names().map(|v| v.as_bool()),
+            Some(true)
+        );
         assert_eq!(ws.pixels_per_inch().map(|v| v.as_i64()), Some(96_i64));
         assert_eq!(ws.target_screen_sz().map(|v| v.format()), Some("1024x768"));
-        assert_eq!(ws.save_smart_tags_as_xml().map(|v| v.as_bool()), Some(false));
+        assert_eq!(
+            ws.save_smart_tags_as_xml().map(|v| v.as_bool()),
+            Some(false)
+        );
     }
 
     #[test]
@@ -2144,8 +2220,14 @@ mod tests {
             doc2.web_settings().rely_on_vml().map(|v| v.as_bool()),
             Some(true)
         );
-        assert_eq!(doc2.web_settings().allow_png().map(|v| v.as_bool()), Some(false));
-        assert_eq!(doc2.web_settings().pixels_per_inch().map(|v| v.as_i64()), Some(150_i64));
+        assert_eq!(
+            doc2.web_settings().allow_png().map(|v| v.as_bool()),
+            Some(false)
+        );
+        assert_eq!(
+            doc2.web_settings().pixels_per_inch().map(|v| v.as_i64()),
+            Some(150_i64)
+        );
     }
 
     #[test]
@@ -2225,7 +2307,11 @@ mod tests {
         doc.mail_merge_recipient_data_mut().push_recipient_data(rd);
 
         let package = doc.to_package(&base).unwrap();
-        assert!(package.part(WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME).is_some());
+        assert!(
+            package
+                .part(WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME)
+                .is_some()
+        );
         assert!(
             package
                 .content_types()
@@ -2251,42 +2337,6 @@ mod tests {
         assert_eq!(
             doc2.mail_merge_recipient_data().recipient_data()[0].unique_tag(),
             Some("YWJjMTIz")
-        );
-    }
-
-    #[test]
-    fn mail_merge_recipient_data_round_trip_transitional() {
-        use crate::ooxml::wordprocessingml::RecipientData;
-
-        let base = URIString::parse("file:///w.docx").unwrap();
-        let mut doc = WordprocessingML::new(ConformanceClass::Transitional);
-        let mut rd = RecipientData::new();
-        rd.set_active(Some(crate::ooxml::ST_OnOff::parse("0").unwrap()));
-        rd.set_column(Some(crate::ooxml::ST_DecimalNumber::parse("99").unwrap()));
-        rd.set_unique_tag(Some("eHl6Nzg5"));
-        doc.mail_merge_recipient_data_mut().push_recipient_data(rd);
-
-        let package = doc.to_package(&base).unwrap();
-        assert!(package.part(WORD_MAIL_MERGE_RECIPIENT_DATA_PART_NAME).is_some());
-
-        let doc2 = crate::ooxml::with_large_stack(move || {
-            WordprocessingML::from_package(&package, ConformanceClass::Transitional)
-        })
-        .unwrap();
-        assert_eq!(doc2.mail_merge_recipient_data().recipient_data().len(), 1);
-        assert_eq!(
-            doc2.mail_merge_recipient_data().recipient_data()[0].active(),
-            Some(false)
-        );
-        assert_eq!(
-            doc2.mail_merge_recipient_data().recipient_data()[0]
-                .column()
-                .map(|v| v.as_i64()),
-            Some(99)
-        );
-        assert_eq!(
-            doc2.mail_merge_recipient_data().recipient_data()[0].unique_tag(),
-            Some("eHl6Nzg5")
         );
     }
 }

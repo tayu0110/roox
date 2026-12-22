@@ -86,9 +86,11 @@ fn parse_bool(el: &XmlElement, name: &str) -> Result<Option<bool>, OOXMLPartErro
 fn attr_unsigned_int(el: &XmlElement, name: &str) -> Result<Option<u64>, OOXMLPartError> {
     match attr(el, name) {
         None => Ok(None),
-        Some(v) => v.trim().parse::<u64>().map(Some).map_err(|_| {
-            OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))
-        }),
+        Some(v) => v
+            .trim()
+            .parse::<u64>()
+            .map(Some)
+            .map_err(|_| OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))),
     }
 }
 
@@ -96,9 +98,11 @@ fn attr_unsigned_int(el: &XmlElement, name: &str) -> Result<Option<u64>, OOXMLPa
 fn attr_int(el: &XmlElement, name: &str) -> Result<Option<i64>, OOXMLPartError> {
     match attr(el, name) {
         None => Ok(None),
-        Some(v) => v.trim().parse::<i64>().map(Some).map_err(|_| {
-            OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))
-        }),
+        Some(v) => v
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))),
     }
 }
 
@@ -106,9 +110,11 @@ fn attr_int(el: &XmlElement, name: &str) -> Result<Option<i64>, OOXMLPartError> 
 fn attr_double(el: &XmlElement, name: &str) -> Result<Option<f64>, OOXMLPartError> {
     match attr(el, name) {
         None => Ok(None),
-        Some(v) => v.trim().parse::<f64>().map(Some).map_err(|_| {
-            OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))
-        }),
+        Some(v) => v
+            .trim()
+            .parse::<f64>()
+            .map(Some)
+            .map_err(|_| OOXMLPartError::SimpleType(format!("invalid {name}: {v}"))),
     }
 }
 
@@ -139,7 +145,8 @@ fn set_int_attr(el: &mut XmlElement, name: &str, v: Option<i64>) {
 /// Set an optional string attribute.
 fn set_str_attr(el: &mut XmlElement, name: &str, v: Option<&str>) {
     if let Some(v) = v {
-        el.set_attribute(name, None, Some(v)).expect("set string attribute");
+        el.set_attribute(name, None, Some(v))
+            .expect("set string attribute");
     }
 }
 
@@ -620,7 +627,11 @@ impl WorkbookProperties {
         set_bool_attr(&mut e, "promptedSolutions", self.prompted_solutions);
         set_bool_attr(&mut e, "showInkAnnotation", self.show_ink_annotation);
         set_bool_attr(&mut e, "backupFile", self.backup_file);
-        set_bool_attr(&mut e, "saveExternalLinkValues", self.save_external_link_values);
+        set_bool_attr(
+            &mut e,
+            "saveExternalLinkValues",
+            self.save_external_link_values,
+        );
         set_literal_attr(&mut e, "updateLinks", self.update_links.as_ref());
         set_literal_attr(&mut e, "codeName", self.code_name.as_ref());
         set_bool_attr(&mut e, "hidePivotFieldList", self.hide_pivot_field_list);
@@ -629,7 +640,11 @@ impl WorkbookProperties {
         set_bool_attr(&mut e, "publishItems", self.publish_items);
         set_bool_attr(&mut e, "checkCompatibility", self.check_compatibility);
         set_bool_attr(&mut e, "autoCompressPictures", self.auto_compress_pictures);
-        set_bool_attr(&mut e, "refreshAllConnections", self.refresh_all_connections);
+        set_bool_attr(
+            &mut e,
+            "refreshAllConnections",
+            self.refresh_all_connections,
+        );
         set_unsigned_attr(&mut e, "defaultThemeVersion", self.default_theme_version);
         el.append_child(e).expect("append sml:workbookPr");
     }
@@ -790,13 +805,37 @@ impl WorkbookProtection {
         set_bool_attr(&mut e, "lockStructure", self.lock_structure);
         set_bool_attr(&mut e, "lockWindows", self.lock_windows);
         set_bool_attr(&mut e, "lockRevision", self.lock_revision);
-        set_literal_attr(&mut e, "revisionsAlgorithmName", self.revisions_algorithm_name.as_ref());
-        set_literal_attr(&mut e, "revisionsHashValue", self.revisions_hash_value.as_ref());
-        set_literal_attr(&mut e, "revisionsSaltValue", self.revisions_salt_value.as_ref());
+        set_literal_attr(
+            &mut e,
+            "revisionsAlgorithmName",
+            self.revisions_algorithm_name.as_ref(),
+        );
+        set_literal_attr(
+            &mut e,
+            "revisionsHashValue",
+            self.revisions_hash_value.as_ref(),
+        );
+        set_literal_attr(
+            &mut e,
+            "revisionsSaltValue",
+            self.revisions_salt_value.as_ref(),
+        );
         set_unsigned_attr(&mut e, "revisionsSpinCount", self.revisions_spin_count);
-        set_literal_attr(&mut e, "workbookAlgorithmName", self.workbook_algorithm_name.as_ref());
-        set_literal_attr(&mut e, "workbookHashValue", self.workbook_hash_value.as_ref());
-        set_literal_attr(&mut e, "workbookSaltValue", self.workbook_salt_value.as_ref());
+        set_literal_attr(
+            &mut e,
+            "workbookAlgorithmName",
+            self.workbook_algorithm_name.as_ref(),
+        );
+        set_literal_attr(
+            &mut e,
+            "workbookHashValue",
+            self.workbook_hash_value.as_ref(),
+        );
+        set_literal_attr(
+            &mut e,
+            "workbookSaltValue",
+            self.workbook_salt_value.as_ref(),
+        );
         set_unsigned_attr(&mut e, "workbookSpinCount", self.workbook_spin_count);
         el.append_child(e).expect("append sml:workbookProtection");
     }
@@ -1053,7 +1092,11 @@ pub struct Sheet {
 
 impl Sheet {
     /// Create a sheet entry.
-    pub fn new(name: impl Into<ST_Xstring>, sheet_id: u64, r_id: impl Into<ST_RelationshipId>) -> Self {
+    pub fn new(
+        name: impl Into<ST_Xstring>,
+        sheet_id: u64,
+        r_id: impl Into<ST_RelationshipId>,
+    ) -> Self {
         Self {
             name: name.into(),
             sheet_id,
@@ -1676,7 +1719,11 @@ impl CalculationProperties {
         set_bool_attr(&mut e, "calcCompleted", self.calc_completed);
         set_bool_attr(&mut e, "calcOnSave", self.calc_on_save);
         set_bool_attr(&mut e, "concurrentCalc", self.concurrent_calc);
-        set_unsigned_attr(&mut e, "concurrentManualCount", self.concurrent_manual_count);
+        set_unsigned_attr(
+            &mut e,
+            "concurrentManualCount",
+            self.concurrent_manual_count,
+        );
         set_bool_attr(&mut e, "forceFullCalc", self.force_full_calc);
         el.append_child(e).expect("append sml:calcPr");
     }
@@ -2448,32 +2495,27 @@ impl SheetData {
                 .expect("sml:row");
             row.append(&mut row_el, ns);
             for cell in &row.cells {
-                let mut cell_el = doc
-                    .create_element("sml:c", Some(ns.into()))
-                    .expect("sml:c");
+                let mut cell_el = doc.create_element("sml:c", Some(ns.into())).expect("sml:c");
                 cell.append(&mut cell_el, ns);
                 if let Some(f) = cell.f() {
-                    let mut f_el = doc
-                        .create_element("sml:f", Some(ns.into()))
-                        .expect("sml:f");
-                    f_el.append_child(doc.create_text(f).expect("text")).expect("append text");
+                    let mut f_el = doc.create_element("sml:f", Some(ns.into())).expect("sml:f");
+                    f_el.append_child(doc.create_text(f).expect("text"))
+                        .expect("append text");
                     cell_el.append_child(f_el).expect("append sml:f");
                 }
                 if let Some(v) = cell.v() {
-                    let mut v_el = doc
-                        .create_element("sml:v", Some(ns.into()))
-                        .expect("sml:v");
-                    v_el.append_child(doc.create_text(v.format()).expect("text")).expect("append text");
+                    let mut v_el = doc.create_element("sml:v", Some(ns.into())).expect("sml:v");
+                    v_el.append_child(doc.create_text(v.format()).expect("text"))
+                        .expect("append text");
                     cell_el.append_child(v_el).expect("append sml:v");
                 }
                 if let Some(is) = cell.is() {
                     let mut is_el = doc
                         .create_element("sml:is", Some(ns.into()))
                         .expect("sml:is");
-                    let mut t_el = doc
-                        .create_element("sml:t", Some(ns.into()))
-                        .expect("sml:t");
-                    t_el.append_child(doc.create_text(is.format()).expect("text")).expect("append text");
+                    let mut t_el = doc.create_element("sml:t", Some(ns.into())).expect("sml:t");
+                    t_el.append_child(doc.create_text(is.format()).expect("text"))
+                        .expect("append text");
                     is_el.append_child(t_el).expect("append sml:t");
                     cell_el.append_child(is_el).expect("append sml:is");
                 }
@@ -2598,7 +2640,9 @@ impl Worksheet {
             }
         }
         let Some(sheet_data) = sheet_data else {
-            return Err(unsupported("missing required <sheetData> element in worksheet"));
+            return Err(unsupported(
+                "missing required <sheetData> element in worksheet",
+            ));
         };
         Ok(Self {
             conformance,
@@ -2620,7 +2664,8 @@ impl Worksheet {
             .create_element("sml:sheetData", Some(ns.into()))
             .expect("sml:sheetData");
         self.sheet_data.append(&mut sheet_data_el, ns, &doc);
-        root.append_child(sheet_data_el).expect("append sml:sheetData");
+        root.append_child(sheet_data_el)
+            .expect("append sml:sheetData");
         doc.append_child(root).expect("append sml:worksheet");
         doc.to_string()
     }
@@ -2812,10 +2857,9 @@ impl SharedStringTable {
             let mut si_el = doc
                 .create_element("sml:si", Some(ns.into()))
                 .expect("sml:si");
-            let mut t_el = doc
-                .create_element("sml:t", Some(ns.into()))
-                .expect("sml:t");
-            t_el.append_child(doc.create_text(s.format()).expect("text")).expect("append text");
+            let mut t_el = doc.create_element("sml:t", Some(ns.into())).expect("sml:t");
+            t_el.append_child(doc.create_text(s.format()).expect("text"))
+                .expect("append text");
             si_el.append_child(t_el).expect("append sml:t");
             root.append_child(si_el).expect("append sml:si");
         }
@@ -5241,9 +5285,8 @@ impl TableStyle {
                 el.namespace_name().as_deref()
             )));
         }
-        let name = attr(el, "name").ok_or_else(|| {
-            unsupported("missing name attribute on sml:tableStyle")
-        })?;
+        let name = attr(el, "name")
+            .ok_or_else(|| unsupported("missing name attribute on sml:tableStyle"))?;
         let pivot = parse_bool(el, "pivot")?;
         let table = parse_bool(el, "table")?;
         let count = attr_unsigned_int(el, "count")?;
@@ -5277,7 +5320,8 @@ impl TableStyle {
                 .create_element("sml:tableStyleElement", Some(ns.into()))
                 .expect("sml:tableStyleElement");
             v.append(&mut tse_el);
-            el.append_child(tse_el).expect("append sml:tableStyleElement");
+            el.append_child(tse_el)
+                .expect("append sml:tableStyleElement");
         }
     }
 }
@@ -5661,10 +5705,14 @@ impl AnchorMarker {
             }
         }
         let Some(col) = col else {
-            return Err(unsupported("missing required <col> element in anchor marker"));
+            return Err(unsupported(
+                "missing required <col> element in anchor marker",
+            ));
         };
         let Some(row) = row else {
-            return Err(unsupported("missing required <row> element in anchor marker"));
+            return Err(unsupported(
+                "missing required <row> element in anchor marker",
+            ));
         };
         Ok(Self {
             col,
@@ -5797,10 +5845,14 @@ impl CommentAnchor {
             }
         }
         let Some(from) = from else {
-            return Err(unsupported("missing required <from> element in comment anchor"));
+            return Err(unsupported(
+                "missing required <from> element in comment anchor",
+            ));
         };
         let Some(to) = to else {
-            return Err(unsupported("missing required <to> element in comment anchor"));
+            return Err(unsupported(
+                "missing required <to> element in comment anchor",
+            ));
         };
         Ok(Self {
             move_with_cells,
@@ -6018,7 +6070,9 @@ impl CommentPr {
             }
         }
         let Some(anchor) = anchor else {
-            return Err(unsupported("missing required <anchor> element in commentPr"));
+            return Err(unsupported(
+                "missing required <anchor> element in commentPr",
+            ));
         };
         Ok(Self {
             locked,
@@ -6222,12 +6276,10 @@ impl Comment {
     }
 
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
-        let r#ref = attr(el, "ref").ok_or_else(|| {
-            unsupported("missing required ref attribute on comment")
-        })?;
-        let author_id = attr_unsigned_int(el, "authorId")?.ok_or_else(|| {
-            unsupported("missing required authorId attribute on comment")
-        })?;
+        let r#ref = attr(el, "ref")
+            .ok_or_else(|| unsupported("missing required ref attribute on comment"))?;
+        let author_id = attr_unsigned_int(el, "authorId")?
+            .ok_or_else(|| unsupported("missing required authorId attribute on comment"))?;
         let guid = match attr(el, "guid") {
             Some(v) => Some(ST_Guid::parse(&v)?),
             None => None,
@@ -6243,9 +6295,7 @@ impl Comment {
             }
             match child.local_name().as_ref() {
                 "text" if text.is_none() => text = Some(CommentText::build(&child)?),
-                "commentPr" if comment_pr.is_none() => {
-                    comment_pr = Some(CommentPr::build(&child)?)
-                }
+                "commentPr" if comment_pr.is_none() => comment_pr = Some(CommentPr::build(&child)?),
                 _ => {}
             }
         }
@@ -6444,7 +6494,8 @@ impl Comments {
             .create_element("sml:comments", Some(ns.into()))
             .expect("sml:comments");
         root.declare_namespace(Some("sml"), ns).expect("xmlns:sml");
-        root.declare_namespace(Some("xdr"), xdr_ns_for(ns)).expect("xmlns:xdr");
+        root.declare_namespace(Some("xdr"), xdr_ns_for(ns))
+            .expect("xmlns:xdr");
         let mut authors_el = doc
             .create_element("sml:authors", Some(ns.into()))
             .expect("sml:authors");
@@ -6455,7 +6506,9 @@ impl Comments {
             author_el
                 .append_child(doc.create_text(author.format()).expect("text"))
                 .expect("append text");
-            authors_el.append_child(author_el).expect("append sml:author");
+            authors_el
+                .append_child(author_el)
+                .expect("append sml:author");
         }
         root.append_child(authors_el).expect("append sml:authors");
         let mut comment_list_el = doc
@@ -6465,9 +6518,11 @@ impl Comments {
             let mut comment_el = doc
                 .create_element("sml:comment", Some(ns.into()))
                 .expect("sml:comment");
-            comment_el.set_attribute("ref", None, Some(comment.r#ref()))
+            comment_el
+                .set_attribute("ref", None, Some(comment.r#ref()))
                 .expect("set ref attribute");
-            comment_el.set_attribute("authorId", None, Some(&comment.author_id().to_string()))
+            comment_el
+                .set_attribute("authorId", None, Some(&comment.author_id().to_string()))
                 .expect("set authorId attribute");
             if let Some(guid) = comment.guid() {
                 comment_el
@@ -6494,13 +6549,16 @@ impl Comments {
                     .create_element("sml:commentPr", Some(ns.into()))
                     .expect("sml:commentPr");
                 pr.append(&mut pr_el, xdr_ns_for(ns), crate::ooxml::A_NS);
-                comment_el.append_child(pr_el).expect("append sml:commentPr");
+                comment_el
+                    .append_child(pr_el)
+                    .expect("append sml:commentPr");
             }
             comment_list_el
                 .append_child(comment_el)
                 .expect("append sml:comment");
         }
-        root.append_child(comment_list_el).expect("append sml:commentList");
+        root.append_child(comment_list_el)
+            .expect("append sml:commentList");
         doc.append_child(root).expect("append sml:comments");
         doc.to_string()
     }
@@ -6595,8 +6653,7 @@ mod tests {
             2,
             ST_RelationshipId::new("rId2"),
         ));
-        wb.sheets_mut().sheets_mut()[1]
-            .set_state(Some(ST_Xstring::new("hidden")));
+        wb.sheets_mut().sheets_mut()[1].set_state(Some(ST_Xstring::new("hidden")));
         let mut calc = CalculationProperties::new();
         calc.set_calc_mode(Some(ST_Xstring::new("manual")));
         wb.set_calc_pr(Some(calc));
@@ -6604,11 +6661,25 @@ mod tests {
         let xml = wb.to_xml();
         let reparsed = Workbook::from_xml(&xml, ConformanceClass::Strict)
             .expect("round-tripped workbook must validate and parse");
-        assert_eq!(reparsed.file_version().unwrap().app_name().unwrap().format(), "Microsoft Excel");
+        assert_eq!(
+            reparsed
+                .file_version()
+                .unwrap()
+                .app_name()
+                .unwrap()
+                .format(),
+            "Microsoft Excel"
+        );
         assert_eq!(reparsed.workbook_pr().unwrap().date_1904(), Some(true));
         assert_eq!(reparsed.sheets().sheets().len(), 2);
-        assert_eq!(reparsed.sheets().sheets()[1].state().unwrap().format(), "hidden");
-        assert_eq!(reparsed.calc_pr().unwrap().calc_mode().unwrap().format(), "manual");
+        assert_eq!(
+            reparsed.sheets().sheets()[1].state().unwrap().format(),
+            "hidden"
+        );
+        assert_eq!(
+            reparsed.calc_pr().unwrap().calc_mode().unwrap().format(),
+            "manual"
+        );
     }
 
     #[test]
@@ -6654,8 +6725,7 @@ mod tests {
             "</sml:sheetData>",
             "</sml:worksheet>",
         );
-        let ws = Worksheet::from_xml(xml, ConformanceClass::Strict)
-            .expect("worksheet must parse");
+        let ws = Worksheet::from_xml(xml, ConformanceClass::Strict).expect("worksheet must parse");
         let row = &ws.sheet_data().rows()[0];
         assert_eq!(row.ht(), Some(15.5));
         assert_eq!(row.custom_height(), Some(true));
@@ -6687,7 +6757,10 @@ mod tests {
         assert_eq!(reparsed.sheet_data().rows().len(), 1);
         assert_eq!(reparsed.sheet_data().rows()[0].cells().len(), 1);
         assert_eq!(
-            reparsed.sheet_data().rows()[0].cells()[0].v().unwrap().format(),
+            reparsed.sheet_data().rows()[0].cells()[0]
+                .v()
+                .unwrap()
+                .format(),
             "42"
         );
     }
@@ -6770,8 +6843,8 @@ mod tests {
             "<sml:si><sml:t>c</sml:t></sml:si>",
             "</sml:sst>",
         );
-        let sst = SharedStringTable::from_xml(xml, ConformanceClass::Strict)
-            .expect("sst must parse");
+        let sst =
+            SharedStringTable::from_xml(xml, ConformanceClass::Strict).expect("sst must parse");
         assert_eq!(sst.count(), Some(3));
         assert_eq!(sst.unique_count(), Some(3));
     }
@@ -6783,8 +6856,8 @@ mod tests {
             "<sml:si><sml:t>plain</sml:t><sml:r><sml:rPr><sml:b/></sml:rPr><sml:t>bold</sml:t></sml:r></sml:si>",
             "</sml:sst>",
         );
-        let sst = SharedStringTable::from_xml(xml, ConformanceClass::Strict)
-            .expect("sst must parse");
+        let sst =
+            SharedStringTable::from_xml(xml, ConformanceClass::Strict).expect("sst must parse");
         assert_eq!(sst.strings().len(), 1);
         assert_eq!(sst.strings()[0].format(), "plain");
     }
@@ -6834,8 +6907,8 @@ mod tests {
             "</sml:cellXfs>",
             "</sml:styleSheet>",
         );
-        let styles = Styles::from_xml(xml, ConformanceClass::Strict)
-            .expect("strict styles must parse");
+        let styles =
+            Styles::from_xml(xml, ConformanceClass::Strict).expect("strict styles must parse");
         assert_eq!(styles.conformance(), ConformanceClass::Strict);
         let cell_xfs = styles.cell_xfs().expect("cellXfs must be present");
         assert_eq!(cell_xfs.count(), Some(1));
@@ -6917,20 +6990,34 @@ mod tests {
             .expect("round-tripped styles must validate and parse");
         assert_eq!(reparsed.conformance(), ConformanceClass::Strict);
         assert_eq!(
-            reparsed.num_fmts().expect("numFmts").num_fmts()[0].format_code().format(),
+            reparsed.num_fmts().expect("numFmts").num_fmts()[0]
+                .format_code()
+                .format(),
             "0.00%"
         );
         assert_eq!(
-            reparsed.fonts().expect("fonts").fonts()[0].name().expect("name").format(),
+            reparsed.fonts().expect("fonts").fonts()[0]
+                .name()
+                .expect("name")
+                .format(),
             "Calibri"
         );
-        assert_eq!(reparsed.fonts().expect("fonts").fonts()[0].bold(), Some(true));
-        assert_eq!(reparsed.fonts().expect("fonts").fonts()[0].size(), Some(12.0));
+        assert_eq!(
+            reparsed.fonts().expect("fonts").fonts()[0].bold(),
+            Some(true)
+        );
+        assert_eq!(
+            reparsed.fonts().expect("fonts").fonts()[0].size(),
+            Some(12.0)
+        );
         let reparsed_xfs = reparsed.cell_xfs().expect("cellXfs");
         assert_eq!(reparsed_xfs.xfs().len(), 1);
         assert_eq!(reparsed_xfs.xfs()[0].apply_font(), Some(true));
         assert_eq!(
-            reparsed_xfs.xfs()[0].alignment().expect("alignment").wrap_text(),
+            reparsed_xfs.xfs()[0]
+                .alignment()
+                .expect("alignment")
+                .wrap_text(),
             Some(true)
         );
     }
@@ -6958,7 +7045,10 @@ mod tests {
             .expect("round-tripped transitional styles must validate and parse");
         assert_eq!(reparsed.conformance(), ConformanceClass::Transitional);
         assert_eq!(
-            reparsed.fonts().expect("fonts").fonts()[0].name().expect("name").format(),
+            reparsed.fonts().expect("fonts").fonts()[0]
+                .name()
+                .expect("name")
+                .format(),
             "Arial"
         );
         assert_eq!(reparsed.dxfs().expect("dxfs").dxfs().len(), 1);
@@ -7011,7 +7101,9 @@ mod tests {
         let mut comments = Comments::with_conformance(ConformanceClass::Transitional);
         comments.push_author(ST_Xstring::new("Author One"));
         let mut comment = sample_comment(SML_NS_TRANSITIONAL);
-        comment.set_guid(Some(ST_Guid::parse("{11111111-2222-3333-4444-555555555555}").expect("guid")));
+        comment.set_guid(Some(
+            ST_Guid::parse("{11111111-2222-3333-4444-555555555555}").expect("guid"),
+        ));
         comment.set_shape_id(Some(1025));
         comments.push_comment(comment);
 
