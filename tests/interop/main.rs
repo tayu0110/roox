@@ -8,5 +8,6 @@
 
 mod docx;
 mod helpers;
+mod opc;
 mod pptx;
 mod xlsx;

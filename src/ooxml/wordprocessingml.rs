@@ -83,14 +83,14 @@ use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::part_name::{ConformanceClass, PartName};
 use crate::ooxml::shared_types::{
     ST_Border, ST_CaptionPos, ST_ChapterSep, ST_CharacterSpacing, ST_CombineBrackets,
-    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_DropCap, ST_Em, ST_FrameLayout,
-    ST_FrameScrollbar, ST_FtnEdn, ST_FontFamily, ST_Guid, ST_HAnchor, ST_HdrFtr, ST_HeightRule,
-    ST_HexColor, ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix,
+    ST_DecimalNumber, ST_DocGrid, ST_DocProtect, ST_DropCap, ST_Em, ST_FontFamily, ST_FrameLayout,
+    ST_FrameScrollbar, ST_FtnEdn, ST_Guid, ST_HAnchor, ST_HdrFtr, ST_HeightRule, ST_HexColor,
+    ST_Highlight, ST_Hint, ST_HpsMeasure, ST_Jc, ST_JcTable, ST_Lang, ST_LevelSuffix,
     ST_LineNumberRestart, ST_LineSpacingRule, ST_LongHexNumber, ST_MailMergeDataType,
     ST_MailMergeDest, ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
     ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
-    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation,
-    ST_Panose, ST_Pitch, ST_PixelsMeasure, ST_Proof, ST_RelationshipId, ST_SectionMark, ST_Shd,
+    ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation, ST_Panose,
+    ST_Pitch, ST_PixelsMeasure, ST_Proof, ST_RelationshipId, ST_SectionMark, ST_Shd,
     ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleSort,
     ST_StyleType, ST_TabJc, ST_TabTlc, ST_TargetScreenSz, ST_TblLayoutType,
     ST_TblStyleOverrideType, ST_TblWidthType, ST_TextAlignment, ST_TextDirection, ST_TextEffect,
@@ -3447,6 +3447,9 @@ impl ParagraphProperties {
         doc: &anyxml::tree::Document,
         ns: &str,
     ) {
+        // Emit the children in the declaration order of `w_CT_PPrBase`, so
+        // that the serialized element is schema-valid regardless of the order
+        // the fields were set.
         if let Some(v) = &p.p_style {
             let mut e = doc
                 .create_element("w:pStyle", Some(ns.into()))
@@ -3464,17 +3467,74 @@ impl ParagraphProperties {
         if let Some(v) = &p.page_break_before {
             append_onoff_el(doc, "w:pageBreakBefore", v, el, ns);
         }
+        if let Some(v) = &p.frame_pr {
+            let mut e = doc
+                .create_element("w:framePr", Some(ns.into()))
+                .expect("w:framePr");
+            FrameProperties::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:framePr");
+        }
         if let Some(v) = &p.widow_control {
             append_onoff_el(doc, "w:widowControl", v, el, ns);
+        }
+        if let Some(v) = &p.num_pr {
+            let mut e = doc
+                .create_element("w:numPr", Some(ns.into()))
+                .expect("w:numPr");
+            NumPr::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:numPr");
         }
         if let Some(v) = &p.suppress_line_numbers {
             append_onoff_el(doc, "w:suppressLineNumbers", v, el, ns);
         }
+        if let Some(v) = &p.p_bdr {
+            let mut e = doc
+                .create_element("w:pBdr", Some(ns.into()))
+                .expect("w:pBdr");
+            ParagraphBorders::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:pBdr");
+        }
+        if let Some(v) = &p.shd {
+            let mut e = doc.create_element("w:shd", Some(ns.into())).expect("w:shd");
+            Shading::append(v, &mut e, ns);
+            el.append_child(e).expect("append w:shd");
+        }
+        if let Some(v) = &p.tabs {
+            let mut e = doc
+                .create_element("w:tabs", Some(ns.into()))
+                .expect("w:tabs");
+            Tabs::append(v, &mut e, doc, ns);
+            el.append_child(e).expect("append w:tabs");
+        }
+        if let Some(v) = &p.suppress_auto_hyphens {
+            append_onoff_el(doc, "w:suppressAutoHyphens", v, el, ns);
+        }
+        if let Some(v) = &p.kinsoku {
+            append_onoff_el(doc, "w:kinsoku", v, el, ns);
+        }
         if let Some(v) = &p.word_wrap {
             append_onoff_el(doc, "w:wordWrap", v, el, ns);
         }
+        if let Some(v) = &p.overflow_punct {
+            append_onoff_el(doc, "w:overflowPunct", v, el, ns);
+        }
+        if let Some(v) = &p.top_line_punct {
+            append_onoff_el(doc, "w:topLinePunct", v, el, ns);
+        }
+        if let Some(v) = &p.auto_space_de {
+            append_onoff_el(doc, "w:autoSpaceDE", v, el, ns);
+        }
+        if let Some(v) = &p.auto_space_dn {
+            append_onoff_el(doc, "w:autoSpaceDN", v, el, ns);
+        }
         if let Some(v) = &p.bidi {
             append_onoff_el(doc, "w:bidi", v, el, ns);
+        }
+        if let Some(v) = &p.adjust_right_ind {
+            append_onoff_el(doc, "w:adjustRightInd", v, el, ns);
+        }
+        if let Some(v) = &p.snap_to_grid {
+            append_onoff_el(doc, "w:snapToGrid", v, el, ns);
         }
         if let Some(v) = &p.spacing {
             let mut e = doc
@@ -3491,75 +3551,17 @@ impl ParagraphProperties {
         if let Some(v) = &p.contextual_spacing {
             append_onoff_el(doc, "w:contextualSpacing", v, el, ns);
         }
-        if let Some(v) = &p.jc {
-            let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
-            e.set_attribute("w:val", Some(ns), Some(v.format()))
-                .expect("w:jc val");
-            el.append_child(e).expect("append w:jc");
-        }
-        if let Some(v) = &p.outline_lvl {
-            let mut e = doc
-                .create_element("w:outlineLvl", Some(ns.into()))
-                .expect("w:outlineLvl");
-            let val = v.to_string();
-            e.set_attribute("w:val", Some(ns), Some(&val))
-                .expect("w:outlineLvl val");
-            el.append_child(e).expect("append w:outlineLvl");
-        }
-        if let Some(v) = &p.frame_pr {
-            let mut e = doc.create_element("w:framePr", Some(ns.into())).expect("w:framePr");
-            FrameProperties::append(v, &mut e, ns);
-            el.append_child(e).expect("append w:framePr");
-        }
-        if let Some(v) = &p.num_pr {
-            let mut e = doc.create_element("w:numPr", Some(ns.into())).expect("w:numPr");
-            NumPr::append(v, &mut e, doc, ns);
-            el.append_child(e).expect("append w:numPr");
-        }
-        if let Some(v) = &p.p_bdr {
-            let mut e = doc.create_element("w:pBdr", Some(ns.into())).expect("w:pBdr");
-            ParagraphBorders::append(v, &mut e, doc, ns);
-            el.append_child(e).expect("append w:pBdr");
-        }
-        if let Some(v) = &p.shd {
-            let mut e = doc.create_element("w:shd", Some(ns.into())).expect("w:shd");
-            Shading::append(v, &mut e, ns);
-            el.append_child(e).expect("append w:shd");
-        }
-        if let Some(v) = &p.tabs {
-            let mut e = doc.create_element("w:tabs", Some(ns.into())).expect("w:tabs");
-            Tabs::append(v, &mut e, doc, ns);
-            el.append_child(e).expect("append w:tabs");
-        }
-        if let Some(v) = &p.suppress_auto_hyphens {
-            append_onoff_el(doc, "w:suppressAutoHyphens", v, el, ns);
-        }
-        if let Some(v) = &p.kinsoku {
-            append_onoff_el(doc, "w:kinsoku", v, el, ns);
-        }
-        if let Some(v) = &p.overflow_punct {
-            append_onoff_el(doc, "w:overflowPunct", v, el, ns);
-        }
-        if let Some(v) = &p.top_line_punct {
-            append_onoff_el(doc, "w:topLinePunct", v, el, ns);
-        }
-        if let Some(v) = &p.auto_space_de {
-            append_onoff_el(doc, "w:autoSpaceDE", v, el, ns);
-        }
-        if let Some(v) = &p.auto_space_dn {
-            append_onoff_el(doc, "w:autoSpaceDN", v, el, ns);
-        }
-        if let Some(v) = &p.adjust_right_ind {
-            append_onoff_el(doc, "w:adjustRightInd", v, el, ns);
-        }
-        if let Some(v) = &p.snap_to_grid {
-            append_onoff_el(doc, "w:snapToGrid", v, el, ns);
-        }
         if let Some(v) = &p.mirror_indents {
             append_onoff_el(doc, "w:mirrorIndents", v, el, ns);
         }
         if let Some(v) = &p.suppress_overlap {
             append_onoff_el(doc, "w:suppressOverlap", v, el, ns);
+        }
+        if let Some(v) = &p.jc {
+            let mut e = doc.create_element("w:jc", Some(ns.into())).expect("w:jc");
+            e.set_attribute("w:val", Some(ns), Some(v.format()))
+                .expect("w:jc val");
+            el.append_child(e).expect("append w:jc");
         }
         if let Some(v) = &p.text_direction {
             let mut e = doc
@@ -3585,15 +3587,28 @@ impl ParagraphProperties {
                 .expect("w:textboxTightWrap val");
             el.append_child(e).expect("append w:textboxTightWrap");
         }
+        if let Some(v) = &p.outline_lvl {
+            let mut e = doc
+                .create_element("w:outlineLvl", Some(ns.into()))
+                .expect("w:outlineLvl");
+            let val = v.to_string();
+            e.set_attribute("w:val", Some(ns), Some(&val))
+                .expect("w:outlineLvl val");
+            el.append_child(e).expect("append w:outlineLvl");
+        }
         if let Some(v) = &p.div_id {
-            let mut e = doc.create_element("w:divId", Some(ns.into())).expect("w:divId");
+            let mut e = doc
+                .create_element("w:divId", Some(ns.into()))
+                .expect("w:divId");
             let val = v.to_string();
             e.set_attribute("w:val", Some(ns), Some(&val))
                 .expect("w:divId val");
             el.append_child(e).expect("append w:divId");
         }
         if let Some(v) = &p.cnf_style {
-            let mut e = doc.create_element("w:cnfStyle", Some(ns.into())).expect("w:cnfStyle");
+            let mut e = doc
+                .create_element("w:cnfStyle", Some(ns.into()))
+                .expect("w:cnfStyle");
             CnfStyle::append(v, &mut e, ns);
             el.append_child(e).expect("append w:cnfStyle");
         }
@@ -3603,7 +3618,9 @@ impl ParagraphProperties {
             el.append_child(e).expect("append w:rPr");
         }
         if let Some(v) = &p.ppr_change {
-            let mut e = doc.create_element("w:pPrChange", Some(ns.into())).expect("w:pPrChange");
+            let mut e = doc
+                .create_element("w:pPrChange", Some(ns.into()))
+                .expect("w:pPrChange");
             v.append(&mut e, doc, ns);
             el.append_child(e).expect("append w:pPrChange");
         }
@@ -3798,11 +3815,158 @@ impl Run {
     }
 }
 
+/// An inline-level child of a paragraph (`w:p`): a run, a hyperlink, or a
+/// bookmark start/end marker.
+///
+/// The order of these children is preserved, so that a document that is read
+/// and written back keeps the same document order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParagraphInline {
+    /// A run (`w:r`).
+    Run(Box<Run>),
+    /// A hyperlink (`w:hyperlink`).
+    Hyperlink(Box<Hyperlink>),
+    /// A bookmark start (`w:bookmarkStart`).
+    BookmarkStart(BasicBookmark),
+    /// A bookmark end (`w:bookmarkEnd`).
+    BookmarkEnd(BasicBookmark),
+}
+
+/// A paragraph hyperlink (`w:hyperlink` element; ECMA-376 `w_CT_Hyperlink`).
+///
+/// A hyperlink either targets an external resource through a relationship
+/// (`r:id`) or an internal bookmark (`w:anchor`). Its content is a sequence of
+/// runs (`w_EG_PContent*`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hyperlink {
+    r_id: Option<ST_RelationshipId>,
+    anchor: Option<ST_String>,
+    tgt_frame: Option<ST_String>,
+    tooltip: Option<ST_String>,
+    doc_location: Option<ST_String>,
+    history: Option<ST_OnOff>,
+    runs: Vec<Run>,
+}
+
+impl Hyperlink {
+    /// Create an empty hyperlink.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `r:id` relationship target, if any.
+    pub fn r_id(&self) -> Option<&ST_RelationshipId> {
+        self.r_id.as_ref()
+    }
+
+    /// Set the `r:id` relationship target, or `None` to remove.
+    pub fn set_r_id(&mut self, v: Option<impl Into<ST_RelationshipId>>) {
+        self.r_id = v.map(Into::into);
+    }
+
+    /// The `w:anchor` bookmark target, if any.
+    pub fn anchor(&self) -> Option<&ST_String> {
+        self.anchor.as_ref()
+    }
+
+    /// Set the `w:anchor` bookmark target, or `None` to remove.
+    pub fn set_anchor(&mut self, v: Option<ST_String>) {
+        self.anchor = v;
+    }
+
+    /// The `w:tgtFrame` target frame, if any.
+    pub fn tgt_frame(&self) -> Option<&ST_String> {
+        self.tgt_frame.as_ref()
+    }
+
+    /// Set the `w:tgtFrame` target frame, or `None` to remove.
+    pub fn set_tgt_frame(&mut self, v: Option<ST_String>) {
+        self.tgt_frame = v;
+    }
+
+    /// The `w:tooltip` text, if any.
+    pub fn tooltip(&self) -> Option<&ST_String> {
+        self.tooltip.as_ref()
+    }
+
+    /// Set the `w:tooltip` text, or `None` to remove.
+    pub fn set_tooltip(&mut self, v: Option<ST_String>) {
+        self.tooltip = v;
+    }
+
+    /// The `w:docLocation` document location, if any.
+    pub fn doc_location(&self) -> Option<&ST_String> {
+        self.doc_location.as_ref()
+    }
+
+    /// Set the `w:docLocation` document location, or `None` to remove.
+    pub fn set_doc_location(&mut self, v: Option<ST_String>) {
+        self.doc_location = v;
+    }
+
+    /// The `w:history` flag, if any.
+    pub fn history(&self) -> Option<bool> {
+        self.history.map(|v| v.as_bool())
+    }
+
+    /// Set the `w:history` flag, or `None` to remove.
+    pub fn set_history(&mut self, v: Option<impl Into<ST_OnOff>>) {
+        self.history = v.map(Into::into);
+    }
+
+    /// The runs of the hyperlink.
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
+    /// The runs of the hyperlink, as a mutable slice.
+    pub fn runs_mut(&mut self) -> &mut Vec<Run> {
+        &mut self.runs
+    }
+
+    /// Append a run to the hyperlink.
+    pub fn push_run(&mut self, r: Run) {
+        self.runs.push(r);
+    }
+}
+
+/// A bookmark reference (`w:bookmarkStart` / `w:bookmarkEnd`): the `w:id`
+/// that ties the two together, and the `w:name` of the bookmark (present on
+/// `w:bookmarkStart` only).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BasicBookmark {
+    id: u64,
+    name: Option<ST_String>,
+}
+
+impl BasicBookmark {
+    /// Create a bookmark reference with the given `w:id` and (optionally)
+    /// `w:name`.
+    pub fn new(id: u64, name: Option<ST_String>) -> Self {
+        Self { id, name }
+    }
+
+    /// The `w:id` of the bookmark.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// The `w:name` of the bookmark, if any.
+    pub fn name(&self) -> Option<&ST_String> {
+        self.name.as_ref()
+    }
+
+    /// Set the `w:name` of the bookmark.
+    pub fn set_name(&mut self, name: Option<ST_String>) {
+        self.name = name;
+    }
+}
+
 /// A paragraph (`w:p` element).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Paragraph {
     properties: Option<ParagraphProperties>,
-    runs: Vec<Run>,
+    inlines: Vec<ParagraphInline>,
     tracked_changes: Vec<TrackedChange>,
 }
 
@@ -3816,7 +3980,7 @@ impl Paragraph {
     pub fn text(s: impl Into<String>) -> Self {
         Self {
             properties: None,
-            runs: vec![Run::text(s)],
+            inlines: vec![ParagraphInline::Run(Box::new(Run::text(s)))],
             tracked_changes: Vec::new(),
         }
     }
@@ -3825,7 +3989,7 @@ impl Paragraph {
     pub fn text_with_properties(s: impl Into<String>, properties: ParagraphProperties) -> Self {
         Self {
             properties: Some(properties),
-            runs: vec![Run::text(s)],
+            inlines: vec![ParagraphInline::Run(Box::new(Run::text(s)))],
             tracked_changes: Vec::new(),
         }
     }
@@ -3841,18 +4005,32 @@ impl Paragraph {
     }
 
     /// The runs in the paragraph.
-    pub fn runs(&self) -> &[Run] {
-        &self.runs
+    pub fn runs(&self) -> Vec<&Run> {
+        self.inlines
+            .iter()
+            .filter_map(|inline| match inline {
+                ParagraphInline::Run(r) => Some(r.as_ref()),
+                ParagraphInline::Hyperlink(_)
+                | ParagraphInline::BookmarkStart(_)
+                | ParagraphInline::BookmarkEnd(_) => None,
+            })
+            .collect()
     }
 
-    /// The runs, as a mutable slice.
-    pub fn runs_mut(&mut self) -> &mut Vec<Run> {
-        &mut self.runs
+    /// The inline-level content of the paragraph (runs, hyperlinks, and bookmark
+    /// markers), in document order.
+    pub fn inlines(&self) -> &[ParagraphInline] {
+        &self.inlines
+    }
+
+    /// The inline-level content of the paragraph, as a mutable slice.
+    pub fn inlines_mut(&mut self) -> &mut Vec<ParagraphInline> {
+        &mut self.inlines
     }
 
     /// Append a run to the paragraph.
     pub fn push_run(&mut self, r: Run) {
-        self.runs.push(r);
+        self.inlines.push(ParagraphInline::Run(Box::new(r)));
     }
 
     /// The paragraph-level tracked changes (`w:ins`, `w:del`, `w:moveFrom`,
@@ -5392,14 +5570,18 @@ impl NumPr {
 impl NumPr {
     fn append(n: &NumPr, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
         if let Some(v) = n.ilvl {
-            let mut e = doc.create_element("w:ilvl", Some(ns.into())).expect("w:ilvl");
+            let mut e = doc
+                .create_element("w:ilvl", Some(ns.into()))
+                .expect("w:ilvl");
             let val = v.to_string();
             e.set_attribute("w:val", Some(ns), Some(&val))
                 .expect("w:ilvl val");
             el.append_child(e).expect("append w:ilvl");
         }
         if let Some(v) = n.num_id {
-            let mut e = doc.create_element("w:numId", Some(ns.into())).expect("w:numId");
+            let mut e = doc
+                .create_element("w:numId", Some(ns.into()))
+                .expect("w:numId");
             let val = v.to_string();
             e.set_attribute("w:val", Some(ns), Some(&val))
                 .expect("w:numId val");
@@ -5461,11 +5643,7 @@ impl NumPr {
                 }
             }
         }
-        Ok(Self {
-            ilvl,
-            num_id,
-            ins,
-        })
+        Ok(Self { ilvl, num_id, ins })
     }
 }
 
@@ -10905,7 +11083,9 @@ fn append_pixels_measure_el(
     ns: &str,
 ) {
     if let Some(v) = v {
-        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:pixels");
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w:pixels");
         e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
             .expect("w:val");
         el.append_child(e).expect("append w:pixels");
@@ -10922,7 +11102,9 @@ fn append_scrollbar_el(
     ns: &str,
 ) {
     if let Some(v) = v {
-        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:scrollbar");
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w:scrollbar");
         e.set_attribute("w:val", Some(ns), Some(v.format()))
             .expect("w:val");
         el.append_child(e).expect("append w:scrollbar");
@@ -10939,7 +11121,9 @@ fn append_frame_layout_el(
     ns: &str,
 ) {
     if let Some(v) = v {
-        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:frameLayout");
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w:frameLayout");
         e.set_attribute("w:val", Some(ns), Some(v.format()))
             .expect("w:val");
         el.append_child(e).expect("append w:frameLayout");
@@ -10990,7 +11174,9 @@ fn append_signed_twips_measure_el(
     el: &mut XmlElement,
     ns: &str,
 ) {
-    let mut e = doc.create_element(qname, Some(ns.into())).expect("w:signedTwips");
+    let mut e = doc
+        .create_element(qname, Some(ns.into()))
+        .expect("w:signedTwips");
     e.set_attribute("w:val", Some(ns), Some(&v.to_string()))
         .expect("w:val");
     el.append_child(e).expect("append w:signedTwips");
@@ -11006,7 +11192,9 @@ fn append_border_el(
     ns: &str,
 ) {
     if let Some(v) = v {
-        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:border");
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w:border");
         e.set_attribute("w:val", Some(ns), Some(v.format()))
             .expect("w:val");
         el.append_child(e).expect("append w:border");
@@ -11023,7 +11211,9 @@ fn append_target_screen_sz_el(
     ns: &str,
 ) {
     if let Some(v) = v {
-        let mut e = doc.create_element(qname, Some(ns.into())).expect("w:targetScreenSz");
+        let mut e = doc
+            .create_element(qname, Some(ns.into()))
+            .expect("w:targetScreenSz");
         e.set_attribute("w:val", Some(ns), Some(v.format()))
             .expect("w:val");
         el.append_child(e).expect("append w:targetScreenSz");
@@ -13377,7 +13567,7 @@ impl PropertyChange {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
         let markup = TrackChange::build(el, expected_ns)?;
         let qname = format!("w:{}", el.local_name()).leak() as &'static str;
-        
+
         // Parse the nested property element (w:pPr, w:rPr, etc.)
         let original_ppr = if el.local_name().as_ref() == "pPrChange" {
             // For w:pPrChange, parse the nested w:pPr element
@@ -13394,7 +13584,7 @@ impl PropertyChange {
             // Other property-change types not yet supported
             None
         };
-        
+
         Ok(Self {
             qname,
             markup,
@@ -13404,7 +13594,7 @@ impl PropertyChange {
 
     fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
         self.markup.append(el, ns);
-        
+
         // Emit the nested property element with the original value
         if let Some(ref original_ppr) = self.original_ppr {
             let nested_name = format!("w:{}", self.local_name()).replace("Change", "");
@@ -14242,8 +14432,8 @@ impl Font {
                     cursor = child.next_element_sibling();
                 }
                 "charset" => {
-                    charset = optional_w_attr(&child, expected_ns, "characterSet")
-                        .map(ST_String::new);
+                    charset =
+                        optional_w_attr(&child, expected_ns, "characterSet").map(ST_String::new);
                     cursor = child.next_element_sibling();
                 }
                 "family" => {
@@ -14311,37 +14501,49 @@ impl Font {
                 .expect("w:name");
         }
         if let Some(alt) = &f.alt_name {
-            let mut e = doc.create_element("w:altName", Some(ns.into())).expect("w:altName");
+            let mut e = doc
+                .create_element("w:altName", Some(ns.into()))
+                .expect("w:altName");
             e.set_attribute("w:val", Some(ns), Some(alt.format()))
                 .expect("w:val");
             el.append_child(e).expect("append w:altName");
         }
         if let Some(panose) = &f.panose1 {
-            let mut e = doc.create_element("w:panose1", Some(ns.into())).expect("w:panose1");
+            let mut e = doc
+                .create_element("w:panose1", Some(ns.into()))
+                .expect("w:panose1");
             e.set_attribute("w:val", Some(ns), Some(panose.format()))
                 .expect("w:val");
             el.append_child(e).expect("append w:panose1");
         }
         if let Some(charset) = &f.charset {
-            let mut e = doc.create_element("w:charset", Some(ns.into())).expect("w:charset");
+            let mut e = doc
+                .create_element("w:charset", Some(ns.into()))
+                .expect("w:charset");
             e.set_attribute("w:characterSet", Some(ns), Some(charset.format()))
                 .expect("w:characterSet");
             el.append_child(e).expect("append w:charset");
         }
         if let Some(family) = f.family {
-            let mut e = doc.create_element("w:family", Some(ns.into())).expect("w:family");
+            let mut e = doc
+                .create_element("w:family", Some(ns.into()))
+                .expect("w:family");
             e.set_attribute("w:val", Some(ns), Some(family.format()))
                 .expect("w:val");
             el.append_child(e).expect("append w:family");
         }
         if let Some(nott) = f.not_true_type {
-            let mut e = doc.create_element("w:notTrueType", Some(ns.into())).expect("w:notTrueType");
+            let mut e = doc
+                .create_element("w:notTrueType", Some(ns.into()))
+                .expect("w:notTrueType");
             e.set_attribute("w:val", Some(ns), Some(nott.format()))
                 .expect("w:val");
             el.append_child(e).expect("append w:notTrueType");
         }
         if let Some(pitch) = f.pitch {
-            let mut e = doc.create_element("w:pitch", Some(ns.into())).expect("w:pitch");
+            let mut e = doc
+                .create_element("w:pitch", Some(ns.into()))
+                .expect("w:pitch");
             e.set_attribute("w:val", Some(ns), Some(pitch.format()))
                 .expect("w:val");
             el.append_child(e).expect("append w:pitch");
@@ -15229,10 +15431,8 @@ impl Div {
                 }
             }
         }
-        let mar_left = mar_left
-            .ok_or_else(|| unsupported("w:div requires w:marLeft"))?;
-        let mar_right = mar_right
-            .ok_or_else(|| unsupported("w:div requires w:marRight"))?;
+        let mar_left = mar_left.ok_or_else(|| unsupported("w:div requires w:marLeft"))?;
+        let mar_right = mar_right.ok_or_else(|| unsupported("w:div requires w:marRight"))?;
         let mar_top = mar_top.ok_or_else(|| unsupported("w:div requires w:marTop"))?;
         let mar_bottom = mar_bottom.ok_or_else(|| unsupported("w:div requires w:marBottom"))?;
         Ok(Self {
@@ -15347,23 +15547,31 @@ impl DivBorders {
             }
             match local.as_ref() {
                 "top" => {
-                    this.top = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
-                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    this.top = Some(ST_Border::parse(
+                        &w_val_optional_attr(&child, expected_ns, "val")
+                            .ok_or_else(|| unsupported("w:divBdr requires w:val"))?,
+                    )?);
                     cursor = child.next_element_sibling();
                 }
                 "left" => {
-                    this.left = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
-                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    this.left = Some(ST_Border::parse(
+                        &w_val_optional_attr(&child, expected_ns, "val")
+                            .ok_or_else(|| unsupported("w:divBdr requires w:val"))?,
+                    )?);
                     cursor = child.next_element_sibling();
                 }
                 "bottom" => {
-                    this.bottom = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
-                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    this.bottom = Some(ST_Border::parse(
+                        &w_val_optional_attr(&child, expected_ns, "val")
+                            .ok_or_else(|| unsupported("w:divBdr requires w:val"))?,
+                    )?);
                     cursor = child.next_element_sibling();
                 }
                 "right" => {
-                    this.right = Some(ST_Border::parse(&w_val_optional_attr(&child, expected_ns, "val")
-                        .ok_or_else(|| unsupported("w:divBdr requires w:val"))?)?);
+                    this.right = Some(ST_Border::parse(
+                        &w_val_optional_attr(&child, expected_ns, "val")
+                            .ok_or_else(|| unsupported("w:divBdr requires w:val"))?,
+                    )?);
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -15789,7 +15997,8 @@ impl WebSettings {
                     cursor = child.next_element_sibling();
                 }
                 "optimizeForBrowser" => {
-                    this.optimize_for_browser = Some(OptimizeForBrowser::build(&child, expected_ns)?);
+                    this.optimize_for_browser =
+                        Some(OptimizeForBrowser::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 "relyOnVML" => {
@@ -15873,13 +16082,49 @@ impl WebSettings {
         }
         append_style_flag_el(&doc, "w:relyOnVML", self.rely_on_vml, &mut root, ns);
         append_style_flag_el(&doc, "w:allowPNG", self.allow_png, &mut root, ns);
-        append_style_flag_el(&doc, "w:doNotRelyOnCSS", self.do_not_rely_on_css, &mut root, ns);
-        append_style_flag_el(&doc, "w:doNotSaveAsSingleFile", self.do_not_save_as_single_file, &mut root, ns);
-        append_style_flag_el(&doc, "w:doNotOrganizeInFolder", self.do_not_organize_in_folder, &mut root, ns);
-        append_style_flag_el(&doc, "w:doNotUseLongFileNames", self.do_not_use_long_file_names, &mut root, ns);
+        append_style_flag_el(
+            &doc,
+            "w:doNotRelyOnCSS",
+            self.do_not_rely_on_css,
+            &mut root,
+            ns,
+        );
+        append_style_flag_el(
+            &doc,
+            "w:doNotSaveAsSingleFile",
+            self.do_not_save_as_single_file,
+            &mut root,
+            ns,
+        );
+        append_style_flag_el(
+            &doc,
+            "w:doNotOrganizeInFolder",
+            self.do_not_organize_in_folder,
+            &mut root,
+            ns,
+        );
+        append_style_flag_el(
+            &doc,
+            "w:doNotUseLongFileNames",
+            self.do_not_use_long_file_names,
+            &mut root,
+            ns,
+        );
         append_decimal_number_el(&doc, "w:pixelsPerInch", self.pixels_per_inch, &mut root, ns);
-        append_target_screen_sz_el(&doc, "w:targetScreenSz", self.target_screen_sz, &mut root, ns);
-        append_style_flag_el(&doc, "w:saveSmartTagsAsXml", self.save_smart_tags_as_xml, &mut root, ns);
+        append_target_screen_sz_el(
+            &doc,
+            "w:targetScreenSz",
+            self.target_screen_sz,
+            &mut root,
+            ns,
+        );
+        append_style_flag_el(
+            &doc,
+            "w:saveSmartTagsAsXml",
+            self.save_smart_tags_as_xml,
+            &mut root,
+            ns,
+        );
         doc.append_child(root).expect("append w:webSettings");
         doc.to_string()
     }
@@ -18657,64 +18902,26 @@ impl CompatSetting {
     }
 
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
-        let mut this = Self::default();
-        let mut cursor = el.first_element_child();
-        while let Some(child) = cursor {
-            let local = child.local_name();
-            if child.namespace_name().as_deref() != Some(expected_ns) {
-                return Err(unsupported(format!(
-                    "within <w:compatsetting>: <{}> is in {:?} but the document namespace is {expected_ns}",
-                    local.as_ref(),
-                    child.namespace_name().as_deref()
-                )));
-            }
-            match local.as_ref() {
-                "name" => {
-                    this.name = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
-                    cursor = child.next_element_sibling();
-                }
-                "uri" => {
-                    this.uri = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
-                    cursor = child.next_element_sibling();
-                }
-                "val" => {
-                    this.val = optional_w_attr(&child, expected_ns, "val").map(ST_String::new);
-                    cursor = child.next_element_sibling();
-                }
-                other => {
-                    return Err(unsupported(format!(
-                        "unexpected child <{other}> within this element"
-                    )));
-                }
-            }
-        }
+        let this = Self {
+            name: optional_w_attr(el, expected_ns, "name").map(ST_String::new),
+            uri: optional_w_attr(el, expected_ns, "uri").map(ST_String::new),
+            val: optional_w_attr(el, expected_ns, "val").map(ST_String::new),
+        };
         Ok(this)
     }
 
-    fn append(&self, el: &mut XmlElement, doc: &anyxml::tree::Document, ns: &str) {
+    fn append(&self, el: &mut XmlElement, _doc: &anyxml::tree::Document, ns: &str) {
         if let Some(v) = &self.name {
-            let mut e = doc
-                .create_element("w:name", Some(ns.into()))
-                .expect("element");
-            e.set_attribute("w:val", Some(ns), Some(v.format()))
-                .expect("w:val");
-            el.append_child(e).expect("append w:name");
+            el.set_attribute("w:name", Some(ns), Some(v.format()))
+                .expect("w:name");
         }
         if let Some(v) = &self.uri {
-            let mut e = doc
-                .create_element("w:uri", Some(ns.into()))
-                .expect("element");
-            e.set_attribute("w:val", Some(ns), Some(v.format()))
-                .expect("w:val");
-            el.append_child(e).expect("append w:uri");
+            el.set_attribute("w:uri", Some(ns), Some(v.format()))
+                .expect("w:uri");
         }
         if let Some(v) = &self.val {
-            let mut e = doc
-                .create_element("w:val", Some(ns.into()))
-                .expect("element");
-            e.set_attribute("w:val", Some(ns), Some(v.format()))
+            el.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:val");
-            el.append_child(e).expect("append w:val");
         }
     }
 }
@@ -23187,7 +23394,11 @@ impl Body {
         }
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut root = doc
             .create_element("w:body", Some(ns.into()))
             .expect("w:body");
@@ -23447,7 +23658,7 @@ impl TableCell {
 impl Paragraph {
     fn build(el: &XmlElement, expected_ns: &str) -> Result<Self, OOXMLPartError> {
         let mut properties = None;
-        let mut runs = Vec::new();
+        let mut inlines = Vec::new();
         let mut tracked_changes = Vec::new();
         let mut cursor = el.first_element_child();
         while let Some(child) = cursor {
@@ -23473,7 +23684,70 @@ impl Paragraph {
                 }
                 "r" => {
                     let next = child.next_element_sibling();
-                    runs.push(Run::build(&child, expected_ns)?);
+                    inlines.push(ParagraphInline::Run(Box::new(Run::build(
+                        &child,
+                        expected_ns,
+                    )?)));
+                    cursor = next;
+                }
+                "hyperlink" => {
+                    let next = child.next_element_sibling();
+                    let rid = relationship_attr(&child);
+                    let anchor = optional_w_attr(&child, expected_ns, "anchor");
+                    let tgt_frame = optional_w_attr(&child, expected_ns, "tgtFrame");
+                    let tooltip = optional_w_attr(&child, expected_ns, "tooltip");
+                    let doc_location = optional_w_attr(&child, expected_ns, "docLocation");
+                    let history = optional_w_attr(&child, expected_ns, "history")
+                        .and_then(|v| ST_OnOff::parse(&v).ok());
+                    // Parse the child runs of the hyperlink
+                    let mut runs = Vec::new();
+                    let mut run_cursor = child.first_element_child();
+                    while let Some(run_el) = run_cursor {
+                        if run_el.local_name().as_ref() == "r"
+                            && run_el.namespace_name().as_deref() == Some(expected_ns)
+                        {
+                            runs.push(Run::build(&run_el, expected_ns)?);
+                        }
+                        run_cursor = run_el.next_element_sibling();
+                    }
+                    let mut hyperlink = Hyperlink::new();
+                    if let Some(rid) = rid {
+                        hyperlink.set_r_id(Some(ST_RelationshipId::new(rid)));
+                    }
+                    if let Some(anchor) = anchor {
+                        hyperlink.set_anchor(Some(ST_String::new(anchor)));
+                    }
+                    if let Some(tgt_frame) = tgt_frame {
+                        hyperlink.set_tgt_frame(Some(ST_String::new(tgt_frame)));
+                    }
+                    if let Some(tooltip) = tooltip {
+                        hyperlink.set_tooltip(Some(ST_String::new(tooltip)));
+                    }
+                    if let Some(doc_location) = doc_location {
+                        hyperlink.set_doc_location(Some(ST_String::new(doc_location)));
+                    }
+                    if let Some(history) = history {
+                        hyperlink.set_history(Some(history));
+                    }
+                    hyperlink.runs = runs;
+                    inlines.push(ParagraphInline::Hyperlink(Box::new(hyperlink)));
+                    cursor = next;
+                }
+                "bookmarkStart" => {
+                    let next = child.next_element_sibling();
+                    let id = optional_w_attr(&child, expected_ns, "id")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0);
+                    let name = optional_w_attr(&child, expected_ns, "name").map(ST_String::new);
+                    inlines.push(ParagraphInline::BookmarkStart(BasicBookmark::new(id, name)));
+                    cursor = next;
+                }
+                "bookmarkEnd" => {
+                    let next = child.next_element_sibling();
+                    let id = optional_w_attr(&child, expected_ns, "id")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0);
+                    inlines.push(ParagraphInline::BookmarkEnd(BasicBookmark::new(id, None)));
                     cursor = next;
                 }
                 "ins" | "del" | "moveFrom" | "moveTo" => {
@@ -23490,7 +23764,7 @@ impl Paragraph {
         }
         Ok(Self {
             properties,
-            runs,
+            inlines,
             tracked_changes,
         })
     }
@@ -23507,10 +23781,74 @@ impl Paragraph {
             ParagraphProperties::append(props, &mut ppr, doc, ns);
             el.append_child(ppr).expect("append w:pPr");
         }
-        for r in &p.runs {
-            let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
-            Run::append(r, &mut r_el, doc, ns);
-            el.append_child(r_el).expect("append w:r");
+        for inline in &p.inlines {
+            match inline {
+                ParagraphInline::Run(r) => {
+                    let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
+                    Run::append(r, &mut r_el, doc, ns);
+                    el.append_child(r_el).expect("append w:r");
+                }
+                ParagraphInline::Hyperlink(h) => {
+                    let mut e = doc
+                        .create_element("w:hyperlink", Some(ns.into()))
+                        .expect("w:hyperlink");
+                    if let Some(rid) = h.r_id() {
+                        let r_ns = r_ns_for(ns);
+                        e.set_attribute("r:id", Some(r_ns), Some(rid.format()))
+                            .expect("r:id");
+                    }
+                    if let Some(anchor) = h.anchor() {
+                        e.set_attribute("w:anchor", Some(ns), Some(anchor.format()))
+                            .expect("w:anchor");
+                    }
+                    if let Some(tgt_frame) = h.tgt_frame() {
+                        e.set_attribute("w:tgtFrame", Some(ns), Some(tgt_frame.format()))
+                            .expect("w:tgtFrame");
+                    }
+                    if let Some(tooltip) = h.tooltip() {
+                        e.set_attribute("w:tooltip", Some(ns), Some(tooltip.format()))
+                            .expect("w:tooltip");
+                    }
+                    if let Some(doc_location) = h.doc_location() {
+                        e.set_attribute("w:docLocation", Some(ns), Some(doc_location.format()))
+                            .expect("w:docLocation");
+                    }
+                    if let Some(history) = h.history() {
+                        e.set_attribute(
+                            "w:history",
+                            Some(ns),
+                            Some(if history { "1" } else { "0" }),
+                        )
+                        .expect("w:history");
+                    }
+                    for r in h.runs() {
+                        let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
+                        Run::append(r, &mut r_el, doc, ns);
+                        e.append_child(r_el).expect("append w:r");
+                    }
+                    el.append_child(e).expect("append w:hyperlink");
+                }
+                ParagraphInline::BookmarkStart(bm) => {
+                    let mut e = doc
+                        .create_element("w:bookmarkStart", Some(ns.into()))
+                        .expect("w:bookmarkStart");
+                    e.set_attribute("w:id", Some(ns), Some(&bm.id().to_string()))
+                        .expect("w:id");
+                    if let Some(name) = bm.name() {
+                        e.set_attribute("w:name", Some(ns), Some(name.format()))
+                            .expect("w:name");
+                    }
+                    el.append_child(e).expect("append w:bookmarkStart");
+                }
+                ParagraphInline::BookmarkEnd(bm) => {
+                    let mut e = doc
+                        .create_element("w:bookmarkEnd", Some(ns.into()))
+                        .expect("w:bookmarkEnd");
+                    e.set_attribute("w:id", Some(ns), Some(&bm.id().to_string()))
+                        .expect("w:id");
+                    el.append_child(e).expect("append w:bookmarkEnd");
+                }
+            }
         }
         for tc in &p.tracked_changes {
             tracked_change_append(tc.qname, tc, el, doc, ns);
@@ -24862,7 +25200,9 @@ fn tracked_change_append(
     doc: &anyxml::tree::Document,
     ns: &str,
 ) {
-    let mut e = doc.create_element(qname, Some(ns.into())).expect("tracked change");
+    let mut e = doc
+        .create_element(qname, Some(ns.into()))
+        .expect("tracked change");
     tc.append(&mut e, doc, ns);
     el.append_child(e).expect("append tracked change");
 }
@@ -26550,7 +26890,10 @@ mod tests {
                 .expect("section flags round-trip (strict)")
         });
         let s = doc2.body().section().expect("section");
-        assert_eq!(s.text_direction(), Some(ST_TextDirection::TopBottomVertical));
+        assert_eq!(
+            s.text_direction(),
+            Some(ST_TextDirection::TopBottomVertical)
+        );
         assert_eq!(s.bidi(), Some(ST_OnOff::from(true)));
         assert_eq!(s.rtl_gutter(), Some(ST_OnOff::from(false)));
         assert_eq!(s.printer_settings().map(|v| v.format()), Some("rId1"));
@@ -28136,7 +28479,9 @@ mod tests {
 
     #[test]
     fn paragraph_properties_new_fields_round_trip_strict() {
-        use crate::ooxml::{ST_TextDirection, ST_TextAlignment, ST_TextboxTightWrap, ST_TabJc, ST_TabTlc};
+        use crate::ooxml::{
+            ST_TabJc, ST_TabTlc, ST_TextAlignment, ST_TextDirection, ST_TextboxTightWrap,
+        };
 
         let mut doc = Document::with_conformance(ConformanceClass::Strict);
         let mut p = Paragraph::new();
@@ -28215,14 +28560,15 @@ mod tests {
         markup.set_id(Some(ST_DecimalNumber::from(7)));
         markup.set_author(Some(ST_String::new("Alice")));
         let mut pc = PropertyChange::new("w:pPrChange", markup);
-        pc.markup_mut().set_date(Some(ST_String::new("2026-12-13T00:00:00Z")));
-        
+        pc.markup_mut()
+            .set_date(Some(ST_String::new("2026-12-13T00:00:00Z")));
+
         // Set the original paragraph properties that were changed
         let mut original_ppr = ParagraphProperties::new();
         original_ppr.set_alignment(Some(ST_Jc::Start));
         original_ppr.set_widow_control(Some(ST_OnOff::from(true)));
         pc.set_original_ppr(Some(original_ppr));
-        
+
         props.set_ppr_change(Some(pc));
 
         p.set_properties(Some(props));
@@ -28275,19 +28621,13 @@ mod tests {
         // `w:pPr/w:rPr` (paragraph-mark run properties) round-trips.
         let r_pr2 = props2.r_pr().expect("pPr rPr");
         assert_eq!(r_pr2.bold(), Some(true));
-        assert_eq!(
-            r_pr2.color(),
-            Some(&ST_HexColor::parse("FF0000").unwrap())
-        );
+        assert_eq!(r_pr2.color(), Some(&ST_HexColor::parse("FF0000").unwrap()));
         assert_eq!(r_pr2.sz(), Some(&ST_HpsMeasure::hps(24)));
 
         // `w:pPrChange` round-trips and is emitted last in `w:pPr`.
         let ppr_change = props2.ppr_change().expect("pPrChange");
         assert_eq!(ppr_change.markup().id(), Some(ST_DecimalNumber::from(7)));
-        assert_eq!(
-            ppr_change.markup().author(),
-            Some(&ST_String::new("Alice"))
-        );
+        assert_eq!(ppr_change.markup().author(), Some(&ST_String::new("Alice")));
         let ppr_idx = xml.find("<w:pPrChange").expect("w:pPrChange");
         let rpr_idx = xml.find("<w:rPr").expect("w:rPr");
         assert!(rpr_idx < ppr_idx, "w:rPr must precede w:pPrChange: {xml}");
@@ -28338,15 +28678,11 @@ impl GlossaryDocument {
 
     /// Parse a WordprocessingML glossary document part from XML.
     pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
-        let root =
-            validate_xml(PartName::WordprocessingMLGlossaryDocument, conformance, xml)?;
+        let root = validate_xml(PartName::WordprocessingMLGlossaryDocument, conformance, xml)?;
         Self::build(&root, conformance)
     }
 
-    fn build(
-        root: &XmlElement,
-        conformance: ConformanceClass,
-    ) -> Result<Self, OOXMLPartError> {
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         let expected_ns = Self::expected_ns(conformance);
         if root.local_name().as_ref() != "glossaryDocument" {
             return Err(unsupported(format!(
@@ -28425,8 +28761,7 @@ impl Default for GlossaryDocument {
 }
 
 /// DocParts (w_CT_DocParts): the set of glossary document entries.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocParts {
     parts: Vec<DocPart>,
 }
@@ -28470,7 +28805,11 @@ impl DocParts {
         Ok(this)
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut root = doc
             .create_element("w:docParts", Some(ns.into()))
             .expect("w:docParts");
@@ -28481,10 +28820,8 @@ impl DocParts {
     }
 }
 
-
 /// DocPart (w_CT_DocPart): a single glossary document entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocPart {
     /// The `w:docPartPr` child.
     doc_part_pr: Option<DocPartPr>,
@@ -28545,7 +28882,11 @@ impl DocPart {
         Ok(this)
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut root = doc
             .create_element("w:docPart", Some(ns.into()))
             .expect("w:docPart");
@@ -28559,8 +28900,7 @@ impl DocPart {
     }
 }
 /// DocPartPr (w_CT_DocPartPr): the properties of a glossary document entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocPartPr {
     /// The `w:name` child.
     name: Option<DocPartName>,
@@ -28686,7 +29026,8 @@ impl DocPartPr {
                         this.description = Some(w_val_string(&child, expected_ns)?);
                     }
                     "guid" => {
-                        this.guid = Some(ST_Guid::parse(w_val_string(&child, expected_ns)?.format())?);
+                        this.guid =
+                            Some(ST_Guid::parse(w_val_string(&child, expected_ns)?.format())?);
                     }
                     _ => {}
                 }
@@ -28696,7 +29037,11 @@ impl DocPartPr {
         Ok(this)
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut root = doc
             .create_element("w:docPartPr", Some(ns.into()))
             .expect("w:docPartPr");
@@ -28705,8 +29050,11 @@ impl DocPartPr {
                 .expect("w:name");
         }
         if let Some(style) = &self.style {
-            let mut e = doc.create_element("w:style", Some(ns.into())).expect("w:style");
-            e.set_attribute("w:val", Some(ns), Some(style.format())).expect("w:val");
+            let mut e = doc
+                .create_element("w:style", Some(ns.into()))
+                .expect("w:style");
+            e.set_attribute("w:val", Some(ns), Some(style.format()))
+                .expect("w:val");
             root.append_child(e).expect("w:style");
         }
         if let Some(category) = &self.category {
@@ -28730,14 +29078,16 @@ impl DocPartPr {
             root.append_child(e).expect("w:description");
         }
         if let Some(guid) = &self.guid {
-            let mut e = doc.create_element("w:guid", Some(ns.into())).expect("w:guid");
-            e.set_attribute("w:val", Some(ns), Some(guid.format())).expect("w:val");
+            let mut e = doc
+                .create_element("w:guid", Some(ns.into()))
+                .expect("w:guid");
+            e.set_attribute("w:val", Some(ns), Some(guid.format()))
+                .expect("w:val");
             root.append_child(e).expect("w:guid");
         }
         Ok(root)
     }
 }
-
 
 /// DocPartName (w_CT_DocPartName): the name of a glossary document entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28749,7 +29099,10 @@ pub struct DocPartName {
 impl DocPartName {
     /// Create one.
     pub fn new(val: ST_String) -> Self {
-        Self { val, decorated: None }
+        Self {
+            val,
+            decorated: None,
+        }
     }
 
     /// The value.
@@ -28776,7 +29129,11 @@ impl DocPartName {
         Ok(Self { val, decorated })
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut e = doc
             .create_element("w:name", Some(ns.into()))
             .expect("w:name");
@@ -28827,7 +29184,11 @@ impl DocPartCategory {
         Ok(Self { val, gallery })
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut e = doc
             .create_element("w:category", Some(ns.into()))
             .expect("w:category");
@@ -28842,8 +29203,7 @@ impl DocPartCategory {
 }
 
 /// DocPartTypes (w_CT_DocPartTypes): the types of a glossary document entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocPartTypes {
     types: Vec<ST_String>,
     all: Option<ST_OnOff>,
@@ -28892,27 +29252,33 @@ impl DocPartTypes {
         Ok(this)
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut root = doc
             .create_element("w:types", Some(ns.into()))
             .expect("w:types");
         for ty in &self.types {
-            let mut e = doc.create_element("w:type", Some(ns.into())).expect("w:type");
-            e.set_attribute("w:val", Some(ns), Some(ty.format())).expect("w:val");
+            let mut e = doc
+                .create_element("w:type", Some(ns.into()))
+                .expect("w:type");
+            e.set_attribute("w:val", Some(ns), Some(ty.format()))
+                .expect("w:val");
             root.append_child(e).expect("w:type");
         }
         if let Some(all) = &self.all {
-            root.set_attribute("w:all", Some(ns), Some(all.format())).expect("w:all");
+            root.set_attribute("w:all", Some(ns), Some(all.format()))
+                .expect("w:all");
         }
         Ok(root)
     }
 }
 
-
 /// DocPartBehaviors (w_CT_DocPartBehaviors): the behaviors of a glossary
 /// document entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocPartBehaviors {
     behaviors: Vec<ST_String>,
 }
@@ -28945,7 +29311,11 @@ impl DocPartBehaviors {
         Ok(this)
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut root = doc
             .create_element("w:behaviors", Some(ns.into()))
             .expect("w:behaviors");
@@ -28963,8 +29333,7 @@ impl DocPartBehaviors {
 
 /// RecipientData (w_CT_RecipientData): data about a single data source record
 /// in a mail merge (`w:recipients`/`w:recipientData`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RecipientData {
     /// The `w:active` child.
     active: Option<ST_OnOff>,
@@ -29033,7 +29402,8 @@ impl RecipientData {
                         this.column = Some(ST_DecimalNumber::parse(&val)?);
                     }
                     "uniqueTag" => {
-                        this.unique_tag = Some(w_val_string(&child, expected_ns)?.format().to_string());
+                        this.unique_tag =
+                            Some(w_val_string(&child, expected_ns)?.format().to_string());
                     }
                     _ => {}
                 }
@@ -29043,7 +29413,11 @@ impl RecipientData {
         Ok(this)
     }
 
-    fn to_element(&self, doc: &anyxml::tree::Document, ns: &str) -> Result<XmlElement, OOXMLPartError> {
+    fn to_element(
+        &self,
+        doc: &anyxml::tree::Document,
+        ns: &str,
+    ) -> Result<XmlElement, OOXMLPartError> {
         let mut root = doc
             .create_element("w:recipientData", Some(ns.into()))
             .expect("w:recipientData");
@@ -29152,15 +29526,15 @@ impl Recipients {
     /// conformance class, then mapped into the model. Content that the current
     /// model does not implement produces [`OOXMLPartError::UnsupportedContent`].
     pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
-        let root =
-            validate_xml(PartName::WordprocessingMLMailMergeRecipientData, conformance, xml)?;
+        let root = validate_xml(
+            PartName::WordprocessingMLMailMergeRecipientData,
+            conformance,
+            xml,
+        )?;
         Self::build(&root, conformance)
     }
 
-    fn build(
-        root: &XmlElement,
-        conformance: ConformanceClass,
-    ) -> Result<Self, OOXMLPartError> {
+    fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         let expected_ns = Self::expected_ns(conformance);
         if root.local_name().as_ref() != "recipients" {
             return Err(unsupported(format!(
@@ -29190,7 +29564,8 @@ impl Recipients {
             }
             match local.as_ref() {
                 "recipientData" => {
-                    this.recipient_data.push(RecipientData::build(&child, expected_ns)?);
+                    this.recipient_data
+                        .push(RecipientData::build(&child, expected_ns)?);
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -29260,11 +29635,12 @@ mod recipients_tests {
 
         let xml = recipients.to_xml();
         assert!(
-            xml.contains("xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""),
+            xml.contains(
+                "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
+            ),
             "{xml}"
         );
-        let recipients2 =
-            Recipients::from_xml(&xml, ConformanceClass::Transitional).unwrap();
+        let recipients2 = Recipients::from_xml(&xml, ConformanceClass::Transitional).unwrap();
         assert_eq!(recipients2.recipient_data().len(), 1);
         assert_eq!(recipients2.recipient_data()[0].active(), Some(false));
         assert_eq!(
@@ -29273,4 +29649,3 @@ mod recipients_tests {
         );
     }
 }
-

@@ -40,7 +40,10 @@ use anyxml::tree::{Document, Element as XmlElement, TreeBuildHandler};
 
 use crate::ooxml::error::OOXMLPartError;
 use crate::ooxml::shared_types::ST_RelationshipId;
-use crate::ooxml::{A_NS, A_NS_TRANSITIONAL, ConformanceClass, R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL};
+use crate::ooxml::{
+    A_NS, A_NS_TRANSITIONAL, ConformanceClass, P_NS, P_NS_TRANSITIONAL, R_NS, R_NS_TRANSITIONAL,
+    SML_NS, SML_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL,
+};
 
 /// The WordprocessingML Drawing (`wp`) namespace, strict.
 const WP_NS: &str = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing";
@@ -189,6 +192,8 @@ fn canonical_prefix(uri: &str) -> Option<&'static str> {
         DPCT_NS | DPCT_NS_TRANSITIONAL => Some("dpct"),
         R_NS | R_NS_TRANSITIONAL => Some("r"),
         W_NS | W_NS_TRANSITIONAL => Some("w"),
+        P_NS | P_NS_TRANSITIONAL => Some("p"),
+        SML_NS | SML_NS_TRANSITIONAL => Some("sml"),
         _ => None,
     }
 }
