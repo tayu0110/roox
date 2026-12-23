@@ -18,6 +18,7 @@
 //! - ISO/IEC 29500-1:2021, Part 1 (ECMA-376 Part 1)
 
 pub mod drawingml;
+pub mod drawingml_chart;
 pub mod error;
 pub mod part_name;
 pub mod presentationml;
@@ -29,6 +30,7 @@ pub mod theme;
 pub mod wordprocessingml;
 
 pub use drawingml::Drawing;
+pub use drawingml_chart::{C_NS, C_NS_TRANSITIONAL, Chart, ChartSpace, PlotArea};
 pub use error::OOXMLPartError;
 pub use part_name::{ConformanceClass, PartName};
 pub use presentationml::Presentation;

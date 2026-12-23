@@ -38,6 +38,7 @@
 use anyxml::uri::URIString;
 
 use crate::ooxml::ConformanceClass;
+use crate::ooxml::drawingml_chart::ChartSpace;
 use crate::ooxml::spreadsheetml::{
     Comments, SharedStringTable, Sheet, Styles, Workbook, Worksheet,
 };
@@ -138,6 +139,38 @@ pub const COMMENTS_RELATIONSHIP_TYPE: &str =
 pub const COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
 
+/// The media type of a DrawingML chart part.
+pub const SPREADSHEETML_CHART_MEDIA_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+
+/// The chart relationship type that names a chart part (strict).
+pub const CHART_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/chart";
+
+/// The chart relationship type that names a chart part (transitional).
+pub const CHART_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
+
+/// The drawing relationship type that names a drawing part (strict).
+pub const DRAWING_RELATIONSHIP_TYPE: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/drawing";
+
+/// The drawing relationship type that names a drawing part (transitional).
+pub const DRAWING_RELATIONSHIP_TYPE_TRANSITIONAL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
+
+/// The part name of the chart part of the worksheet at `index` in the
+/// workbook's sheet table (0-based).
+///
+/// # Examples
+/// ```
+/// # use roox::opc::spreadsheetml::spreadsheetml_chart_part_name;
+/// assert_eq!(spreadsheetml_chart_part_name(0), "xl/charts/chart1.xml");
+/// ```
+pub fn spreadsheetml_chart_part_name(index: usize) -> String {
+    format!("xl/charts/chart{}.xml", index + 1)
+}
+
 /// The part name of the worksheet part of the worksheet at `index` in the
 /// workbook's sheet table (0-based).
 ///
@@ -198,6 +231,10 @@ pub struct SpreadsheetML {
     /// declares comments, in sheet-table order. A sheet's comments part is
     /// only written when its `Comments` model holds at least one comment.
     comments: Vec<Comments>,
+    /// The DrawingML chart parts, one per entry of the workbook's sheet table
+    /// that declares a chart, in sheet-table order. A sheet's chart part is
+    /// only written when its [`ChartSpace`] model holds a chart.
+    charts: Vec<ChartSpace>,
 }
 
 impl SpreadsheetML {
@@ -213,6 +250,7 @@ impl SpreadsheetML {
             styles: Styles::with_conformance(conformance),
             theme: Theme::with_conformance(conformance),
             comments: Vec::new(),
+            charts: Vec::new(),
         }
     }
 
@@ -274,6 +312,19 @@ impl SpreadsheetML {
         self.comments.get_mut(index)
     }
 
+    /// The DrawingML chart part model of the worksheet at `index` in the
+    /// workbook's sheet table. A chart part is only written when the model
+    /// holds a chart.
+    pub fn chart(&self, index: usize) -> Option<&ChartSpace> {
+        self.charts.get(index)
+    }
+
+    /// The DrawingML chart part model of the worksheet at `index` in the
+    /// workbook's sheet table, mutably.
+    pub fn chart_mut(&mut self, index: usize) -> Option<&mut ChartSpace> {
+        self.charts.get_mut(index)
+    }
+
     /// Declare a sheet on the workbook and assign the relationship `Id` that
     /// will reference its worksheet part. Returns the assigned `Id`.
     ///
@@ -289,6 +340,8 @@ impl SpreadsheetML {
             .push(Worksheet::with_conformance(self.conformance));
         self.comments
             .push(Comments::with_conformance(self.conformance));
+        self.charts
+            .push(ChartSpace::with_conformance(self.conformance));
         r_id
     }
 
@@ -375,6 +428,14 @@ impl SpreadsheetML {
                 );
             }
         }
+        for (index, chart) in self.charts.iter().enumerate() {
+            if chart.chart().is_some() {
+                content_types.set_override(
+                    spreadsheetml_chart_part_name(index),
+                    SPREADSHEETML_CHART_MEDIA_TYPE,
+                );
+            }
+        }
         package.replace_content_types(content_types);
 
         let relationship_type = match self.conformance {
@@ -402,6 +463,10 @@ impl SpreadsheetML {
             ConformanceClass::Strict => COMMENTS_RELATIONSHIP_TYPE,
             ConformanceClass::Transitional => COMMENTS_RELATIONSHIP_TYPE_TRANSITIONAL,
         };
+        let chart_relationship_type = match self.conformance {
+            ConformanceClass::Strict => CHART_RELATIONSHIP_TYPE,
+            ConformanceClass::Transitional => CHART_RELATIONSHIP_TYPE_TRANSITIONAL,
+        };
         for (index, r_id) in self.sheet_rids.iter().enumerate() {
             let part_name = format!("worksheets/sheet{}.xml", index + 1);
             workbook_rels.insert(Relationship::new(
@@ -416,6 +481,16 @@ impl SpreadsheetML {
                     "rId1",
                     comments_relationship_type,
                     format!("../comments{}.xml", index + 1),
+                    RelationshipMode::Internal,
+                )?);
+                package.insert_relationships(format!("xl/{part_name}"), sheet_rels);
+            }
+            if self.charts[index].chart().is_some() {
+                let mut sheet_rels = Relationships::new(base_uri, format!("xl/{part_name}"))?;
+                sheet_rels.insert(Relationship::new(
+                    "rId2",
+                    chart_relationship_type,
+                    format!("../charts/chart{}.xml", index + 1),
                     RelationshipMode::Internal,
                 )?);
                 package.insert_relationships(format!("xl/{part_name}"), sheet_rels);
@@ -517,6 +592,17 @@ impl SpreadsheetML {
             }
         }
 
+        for (index, chart) in self.charts.iter().enumerate() {
+            if chart.chart().is_some() {
+                let chart_part = Part::new(
+                    spreadsheetml_chart_part_name(index),
+                    Some(SPREADSHEETML_CHART_MEDIA_TYPE),
+                    chart.to_xml(),
+                );
+                package.insert_part(chart_part);
+            }
+        }
+
         Ok(package)
     }
 
@@ -552,6 +638,7 @@ impl SpreadsheetML {
         let styles = Self::resolve_styles(package, conformance)?;
         let theme = Self::resolve_theme(package, conformance)?;
         let comments = Self::resolve_comments(package, worksheets.len(), conformance)?;
+        let charts = Self::resolve_charts(package, worksheets.len(), conformance)?;
         Ok(Self {
             workbook,
             conformance,
@@ -562,6 +649,7 @@ impl SpreadsheetML {
             styles,
             theme,
             comments,
+            charts,
         })
     }
 
@@ -725,6 +813,82 @@ impl SpreadsheetML {
             comments.push(Comments::from_xml(xml, conformance)?);
         }
         Ok(comments)
+    }
+
+    /// Resolve the DrawingML chart part of each worksheet of a SpreadsheetML
+    /// package, using the worksheet part's `drawing` relationship to find its
+    /// drawing part, and that drawing part's `chart` relationship to find its
+    /// chart part. Returns an empty chart model for worksheets without a chart.
+    fn resolve_charts(
+        package: &crate::opc::Package,
+        worksheet_count: usize,
+        conformance: ConformanceClass,
+    ) -> Result<Vec<ChartSpace>, PackageError> {
+        let mut charts = Vec::with_capacity(worksheet_count);
+        for index in 0..worksheet_count {
+            let part_name = spreadsheetml_worksheet_part_name(index);
+            let Some(chart_space) = Self::resolve_chart_of_part(package, &part_name, conformance)?
+            else {
+                charts.push(ChartSpace::with_conformance(conformance));
+                continue;
+            };
+            charts.push(chart_space);
+        }
+        Ok(charts)
+    }
+
+    /// Resolve the DrawingML chart part of the given source part. The chart
+    /// part may be named directly by the source part's `chart` relationship, or
+    /// indirectly through its `drawing` relationship followed by that drawing
+    /// part's `chart` relationship. Returns `None` if the source part reaches
+    /// no chart part.
+    fn resolve_chart_of_part(
+        package: &crate::opc::Package,
+        source_part_name: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Option<ChartSpace>, PackageError> {
+        let Some(rels) = package.relationships_of(source_part_name) else {
+            return Ok(None);
+        };
+        let is_chart = |r: &&Relationship| {
+            r.r#type() == CHART_RELATIONSHIP_TYPE
+                || r.r#type() == CHART_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        if let Some(chart_rel) = rels.iter().find(is_chart) {
+            let chart_part_name = rels.resolved(chart_rel)?;
+            return Self::chart_space_of_part(package, &chart_part_name, conformance);
+        }
+        let is_drawing = |r: &&Relationship| {
+            r.r#type() == DRAWING_RELATIONSHIP_TYPE
+                || r.r#type() == DRAWING_RELATIONSHIP_TYPE_TRANSITIONAL
+        };
+        let Some(drawing_rel) = rels.iter().find(is_drawing) else {
+            return Ok(None);
+        };
+        let drawing_part_name = rels.resolved(drawing_rel)?;
+        let Some(drawing_rels) = package.relationships_of(&drawing_part_name) else {
+            return Ok(None);
+        };
+        let Some(chart_rel) = drawing_rels.iter().find(is_chart) else {
+            return Ok(None);
+        };
+        let chart_part_name = drawing_rels.resolved(chart_rel)?;
+        Self::chart_space_of_part(package, &chart_part_name, conformance)
+    }
+
+    /// Build a chart model from the part with the given name.
+    fn chart_space_of_part(
+        package: &crate::opc::Package,
+        chart_part_name: &str,
+        conformance: ConformanceClass,
+    ) -> Result<Option<ChartSpace>, PackageError> {
+        let Some(part) = package.part(chart_part_name) else {
+            return Err(PackageError::MissingRequiredPart(
+                chart_part_name.to_string(),
+            ));
+        };
+        let xml = part.text()?;
+        Ok(Some(ChartSpace::from_xml(xml, conformance)?))
     }
 
     /// The resolved part name of the workbook part, if the package's root
