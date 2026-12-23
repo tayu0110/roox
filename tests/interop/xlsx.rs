@@ -393,6 +393,66 @@ fn xlsx_fixtures_comments_are_internally_consistent() {
     }
 }
 
+/// Read each SpreadsheetML fixture, and assert the DrawingML chart part model
+/// parses when the fixture declares a chart: a fixture that resolves a chart
+/// part through its worksheet's `drawing` or `chart` relationship must carry a
+/// chart definition whose plot area declares at least one chart group and one
+/// axis. At least one fixture in the corpus must declare a chart.
+#[test]
+fn xlsx_fixtures_charts_are_internally_consistent() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("xlsx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .xlsx fixtures found; place LibreOffice-produced xlsx files in resources/interop/"
+    );
+
+    let mut charts_found = 0usize;
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.xlsx").expect("absolute base URI"),
+        )
+        .expect("open the fixture package");
+        let xlsx =
+            SpreadsheetML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .expect("parse the fixture as SpreadsheetML");
+
+        for index in 0..xlsx.workbook().sheets().sheets().len() {
+            let Some(chart) = xlsx.chart(index) else {
+                continue;
+            };
+            let Some(chart_def) = chart.chart() else {
+                continue;
+            };
+            charts_found += 1;
+            let Some(plot_area) = chart_def.plot_area() else {
+                panic!(
+                    "fixture {} chart definition declares no plot area",
+                    path.display()
+                );
+            };
+            assert!(
+                !plot_area.charts().is_empty(),
+                "fixture {} chart plot area declares no chart group",
+                path.display()
+            );
+            assert!(
+                !plot_area.axes().is_empty(),
+                "fixture {} chart plot area declares no axes",
+                path.display()
+            );
+        }
+    }
+    assert!(
+        charts_found > 0,
+        "no fixture in the corpus resolved a DrawingML chart definition"
+    );
+}
+
 /// Read each SpreadsheetML fixture, and assert the workbook-level models that
 /// any conforming fixture declares survive the round trip through the crate's
 /// readers: the sheet table is consistent (unique sheet ids, unique
