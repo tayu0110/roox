@@ -282,6 +282,69 @@ fn pptx_multi_slide_written_by_roox_round_trips_through_libreoffice() {
     );
 }
 
+/// Read every PresentationML fixture and assert the notes model is internally
+/// consistent: the notes master ID list, when present, resolves to as many notes
+/// masters as it declares entries, and every notes slide's shape tree holds at
+/// least one shape. At least one fixture in the corpus must carry notes slides,
+/// so that a fixture gap does not silently empty these assertions.
+#[test]
+fn pptx_fixtures_notes_are_consistent() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("pptx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .pptx fixtures found; place LibreOffice-produced pptx files in resources/interop/"
+    );
+
+    let mut notes_slides_found = 0usize;
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.pptx").expect("absolute base URI"),
+        )
+        .expect("open the fixture package");
+        let pml =
+            PresentationML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .expect("parse the fixture as PresentationML");
+
+        // The notes master ID list, when present, declares as many entries as
+        // the package resolves into notes masters.
+        if let Some(master_ids) = pml.presentation().notes_master_id_lst() {
+            assert_eq!(
+                pml.notes_masters().len(),
+                master_ids.entries().len(),
+                "fixture {} declares {} notes master id list entries but resolves {} notes masters",
+                path.display(),
+                master_ids.entries().len(),
+                pml.notes_masters().len()
+            );
+        } else {
+            assert!(
+                pml.notes_masters().is_empty(),
+                "fixture {} resolves notes masters with no notes master id list",
+                path.display()
+            );
+        }
+
+        // Every notes slide's shape tree holds at least one shape.
+        for notes_slide in pml.notes_slides() {
+            let shapes = notes_slide.c_sld().sp_tree().as_str();
+            assert!(
+                shapes.contains("<p:sp>") || shapes.contains("<p:sp "),
+                "fixture {} has a notes slide whose shape tree declares no shapes: {shapes}",
+                path.display()
+            );
+        }
+        notes_slides_found += pml.notes_slides().len();
+    }
+
+    assert!(notes_slides_found > 0, "no fixture carries notes slides");
+}
+
 /// Read each PresentationML fixture, and assert the presentation's ID lists are
 /// internally consistent: the slide id list has one entry per slide, the slide
 /// ids are unique, and every entry's relationship id is non-empty.

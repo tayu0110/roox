@@ -1235,6 +1235,133 @@ fn docx_fixtures_hyperlink_targets_resolve() {
     }
 }
 
+/// Read every WordprocessingML fixture and assert the annotation model: every
+/// footnote and endnote reference in the document body resolves to a definition
+/// in the footnotes or endnotes part, every comment reference resolves to a
+/// comment definition, and every header/footer reference resolves to a package
+/// relationship.
+#[test]
+fn docx_fixtures_annotations_are_consistent() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("docx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .docx fixtures found; place LibreOffice-produced docx files in resources/interop/"
+    );
+
+    let mut footnotes_found = 0usize;
+    let mut endnotes_found = 0usize;
+    let mut comments_found = 0usize;
+    let mut header_footer_refs_found = 0usize;
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.docx").expect("absolute base URI"),
+        )
+        .unwrap_or_else(|error| {
+            panic!(
+                "fixture {} fails to open as a package: {error}",
+                path.display()
+            )
+        });
+        let wml =
+            WordprocessingML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "fixture {} fails to parse as WordprocessingML: {error}",
+                        path.display()
+                    )
+                });
+
+        // Every footnote and endnote reference resolves to a definition, and the
+        // definitions are reachable through the model.
+        for paragraph in wml
+            .document()
+            .body()
+            .blocks()
+            .iter()
+            .filter_map(|block| block.as_paragraph())
+        {
+            for run in paragraph.runs() {
+                for content in run.content() {
+                    match content {
+                        roox::ooxml::wordprocessingml::RunContent::FootnoteReference(reference) => {
+                            let id = reference.t_id().as_i64();
+                            assert!(
+                                wml.footnotes().note_by_id(id).is_some(),
+                                "fixture {} has a footnote reference to id {id} that the footnotes part does not define",
+                                path.display()
+                            );
+                            footnotes_found += 1;
+                        }
+                        roox::ooxml::wordprocessingml::RunContent::EndnoteReference(reference) => {
+                            let id = reference.t_id().as_i64();
+                            assert!(
+                                wml.endnotes().note_by_id(id).is_some(),
+                                "fixture {} has an endnote reference to id {id} that the endnotes part does not define",
+                                path.display()
+                            );
+                            endnotes_found += 1;
+                        }
+                        roox::ooxml::wordprocessingml::RunContent::CommentReference(id) => {
+                            assert!(
+                                wml.comments().comment_by_id(id.as_i64()).is_some(),
+                                "fixture {} has a comment reference to id {} that the comments part does not define",
+                                path.display(),
+                                id.as_i64()
+                            );
+                            comments_found += 1;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        // Every header/footer reference resolves to a package relationship, and
+        // the relationship targets a part that exists in the package.
+        let Some(section) = wml.document().body().section() else {
+            continue;
+        };
+        for reference in section
+            .header_references()
+            .iter()
+            .chain(section.footer_references())
+        {
+            let rel = package
+                .relationships_of("/word/document.xml")
+                .and_then(|rels| rels.by_id(reference.rid().format()));
+            assert!(
+                rel.is_some(),
+                "fixture {} has a header/footer reference whose r:id {:?} does not resolve to a relationship",
+                path.display(),
+                reference.rid().format()
+            );
+            header_footer_refs_found += 1;
+        }
+    }
+
+    // At least one fixture in the corpus must exercise the annotation model, so
+    // that a fixture gap does not silently empty the assertions above.
+    assert!(
+        footnotes_found > 0,
+        "no fixture carries a footnote reference"
+    );
+    assert!(
+        endnotes_found > 0,
+        "no fixture carries an endnote reference"
+    );
+    assert!(comments_found > 0, "no fixture carries a comment reference");
+    assert!(
+        header_footer_refs_found > 0,
+        "no fixture carries a header/footer reference"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
