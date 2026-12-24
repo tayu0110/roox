@@ -615,3 +615,110 @@ fn xlsx_fixtures_styles_are_internally_consistent() {
         }
     }
 }
+
+/// Read each SpreadsheetML fixture, and assert the reader-side model surface of
+/// the workbook-level features that optional parts carry: defined names are
+/// present in at least one fixture, the styles part's table counts are
+/// consistent, and the styles tables resolve.
+#[test]
+fn xlsx_fixtures_optional_features_are_internally_consistent() {
+    let fixtures = fixtures()
+        .into_iter()
+        .filter(|path| extension(path).as_deref() == Some("xlsx"))
+        .collect::<Vec<_>>();
+    assert!(
+        !fixtures.is_empty(),
+        "no .xlsx fixtures found; place LibreOffice-produced xlsx files in resources/interop/"
+    );
+
+    let mut defined_names_found = false;
+
+    for path in &fixtures {
+        let bytes = read_bytes(path);
+        let package = Package::from_reader(
+            std::io::Cursor::new(bytes),
+            &URIString::parse("file:///fixture.xlsx").expect("absolute base URI"),
+        )
+        .expect("open the fixture package");
+        let xlsx =
+            SpreadsheetML::from_package(&package, roox::ooxml::ConformanceClass::Transitional)
+                .expect("parse the fixture as SpreadsheetML");
+
+        // The defined names: present or absent, the model must agree with the
+        // workbook part; at least one fixture in the corpus declares some.
+        if let Some(defined_names) = xlsx.workbook().defined_names() {
+            assert!(
+                !defined_names.names().is_empty(),
+                "fixture {} declares an empty defined-names container",
+                path.display()
+            );
+            let names: std::collections::BTreeSet<String> = defined_names
+                .names()
+                .iter()
+                .map(|name| name.name().format().to_string())
+                .collect();
+            assert_eq!(
+                names.len(),
+                defined_names.names().len(),
+                "fixture {} declares duplicate defined names",
+                path.display()
+            );
+            defined_names_found = true;
+        }
+
+        // The styles part: the declared table counts must agree with the parsed
+        // entries.
+        let styles = xlsx.styles();
+        if let Some(num_fmts) = styles.num_fmts() {
+            assert_eq!(
+                num_fmts.count().unwrap_or(num_fmts.num_fmts().len() as u64) as usize,
+                num_fmts.num_fmts().len(),
+                "fixture {} declares a number-format count that disagrees with its entries",
+                path.display()
+            );
+        }
+        if let Some(fonts) = styles.fonts() {
+            assert_eq!(
+                fonts.count().unwrap_or(fonts.fonts().len() as u64) as usize,
+                fonts.fonts().len(),
+                "fixture {} declares a font count that disagrees with its entries",
+                path.display()
+            );
+        }
+        if let Some(fills) = styles.fills() {
+            assert_eq!(
+                fills.count().unwrap_or(fills.fills().len() as u64) as usize,
+                fills.fills().len(),
+                "fixture {} declares a fill count that disagrees with its entries",
+                path.display()
+            );
+        }
+        if let Some(borders) = styles.borders() {
+            assert_eq!(
+                borders.count().unwrap_or(borders.borders().len() as u64) as usize,
+                borders.borders().len(),
+                "fixture {} declares a border count that disagrees with its entries",
+                path.display()
+            );
+        }
+        if let Some(cell_styles) = styles.cell_styles() {
+            // A named cell style's `xfId` indexes the cell-style format table
+            // (`cellStyleXfs`), not the cell format table (`cellXfs`).
+            let style_xf_count = styles
+                .cell_style_xfs()
+                .map_or(u64::MAX, |xfs| xfs.xfs().len() as u64);
+            for cell_style in cell_styles.cell_styles() {
+                assert!(
+                    cell_style.xf_id() < style_xf_count,
+                    "fixture {} has a named cell style referencing an xf beyond the cell-style format table",
+                    path.display()
+                );
+            }
+        }
+    }
+
+    assert!(
+        defined_names_found,
+        "no fixture in the corpus declared a defined name"
+    );
+}
