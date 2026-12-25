@@ -17,6 +17,8 @@
 
 use std::io::Read;
 
+use std::collections::{HashMap, HashSet};
+
 use anyxml::{
     XML_XML_NAMESPACE,
     error::XMLError,
@@ -189,7 +191,9 @@ pub fn validate_xml(
     src: &str,
 ) -> Result<Element, OOXMLPartError> {
     let root = parse_part(std::io::Cursor::new(src.as_bytes()))?;
+    let ignorable = ignorable_namespace_names(&root);
     strip_mce_attributes(&root);
+    strip_mce_elements(&root, &ignorable);
     strip_xml_space_attributes(&root);
     unwrap_alternate_content(&root);
     normalize_bullet_size(&root);
@@ -218,6 +222,86 @@ const MCE_ATTRIBUTES: [&str; 4] = [
     "preserveSpace",
     "processContent",
 ];
+
+/// Resolve the prefixes listed by the document root's `mc:Ignorable` attribute to
+/// their namespace names.
+///
+/// ECMA-376 Part 3 (Markup Compatibility and Extensibility) lets a producer
+/// declare, on the document root, that the namespaces named by `mc:Ignorable`
+/// are understood only as extensions that a base-format consumer may ignore. The
+/// crate's RELAX NG grammars describe the base document format and do not
+/// accommodate the extension content those namespaces carry (for example the
+/// `w14:paraId` attribute or the `xr:revisionPtr` element that producers emit),
+/// so those namespaces are collected here and their content is removed before
+/// validation. This lets such documents be read while keeping the crate's schemas
+/// spec-conformant.
+///
+/// The prefixes are resolved against the namespace declarations that are in scope
+/// on the root element, because an ignorable namespace is identified by its URI,
+/// not by the prefix that happens to bind it.
+fn ignorable_namespace_names(root: &Element) -> HashSet<String> {
+    let mut names = HashSet::new();
+    let mut declarations: HashMap<String, String> = HashMap::new();
+    for namespace in root.namespaces() {
+        if let Some(prefix) = namespace.prefix() {
+            declarations.insert(prefix.to_string(), namespace.namespace_name().to_string());
+        }
+    }
+    if let Some(value) = root.get_attribute("Ignorable", Some(MCE_NS)) {
+        for prefix in value.split_whitespace() {
+            if let Some(namespace_name) = declarations.get(prefix) {
+                names.insert(namespace_name.clone());
+            }
+        }
+    }
+    names
+}
+
+/// Remove every attribute and element whose name belongs to an ignorable
+/// namespace, in place.
+///
+/// An attribute or element is ignorable when its namespace name is one of the
+/// namespaces declared by the document root's `mc:Ignorable` attribute. Removing
+/// them before RELAX NG validation lets documents that carry producer-specific
+/// markup compatibility content be read without extending the crate's schemas.
+///
+/// When every element child of a base-namespace element was removed because it
+/// belonged to an ignorable namespace, the now-empty container itself is also
+/// removed. Producers wrap ignorable extension content in base-namespace
+/// containers such as `x:extLst` / `x:ext` whose grammars require at least one
+/// child, so keeping the emptied container would make the document fail
+/// validation even though the content it carried is ignorable.
+fn strip_mce_elements(element: &Element, ignorable: &HashSet<String>) {
+    if ignorable.is_empty() {
+        return;
+    }
+    let element = element.clone();
+    let mut element = element;
+    for attribute in element.attributes().collect::<Vec<_>>() {
+        if let Some(namespace_name) = attribute.namespace_name()
+            && ignorable.contains(&*namespace_name)
+        {
+            element.remove_attribute_node(attribute).ok();
+        }
+    }
+    let had_element_children = element.first_element_child().is_some();
+    let mut child = element.first_element_child();
+    while let Some(mut child_element) = child {
+        let next = child_element.next_element_sibling();
+        let ignorable_element = child_element
+            .namespace_name()
+            .is_some_and(|namespace_name| ignorable.contains(&*namespace_name));
+        if ignorable_element {
+            child_element.detach().ok();
+        } else {
+            strip_mce_elements(&child_element, ignorable);
+        }
+        child = next;
+    }
+    if had_element_children && element.first_element_child().is_none() {
+        element.detach().ok();
+    }
+}
 
 /// Remove the Markup Compatibility attributes (`mc:Ignorable`,
 /// `mc:mustUnderstand`, `mc:preserveSpace`, and `mc:processContent`) from

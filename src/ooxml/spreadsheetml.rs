@@ -2811,19 +2811,15 @@ impl SharedStringTable {
             if child.local_name().as_ref() == "si"
                 && child.namespace_name().as_deref() == Some(expected_ns)
             {
-                let mut t = None;
-                let mut si_cursor = child.first_element_child();
-                while let Some(si_child) = si_cursor {
-                    si_cursor = si_child.next_element_sibling();
-                    if si_child.local_name().as_ref() == "t"
-                        && si_child.namespace_name().as_deref() == Some(expected_ns)
-                    {
-                        t = Some(ST_Xstring::new(si_child.text_content().to_string()));
-                        break;
-                    }
-                }
-                if let Some(t) = t {
-                    strings.push(t);
+                // A simple `si` entry carries a single `<t>` child; a rich-text
+                // entry carries `<r>` runs, each with its own `<t>`. The runs'
+                // text is concatenated in document order into one string, which
+                // is what cell references resolve against.
+                let mut text = String::new();
+                let mut has_text = false;
+                collect_si_text(&child, expected_ns, &mut text, &mut has_text);
+                if has_text {
+                    strings.push(ST_Xstring::new(text));
                 }
             }
         }
@@ -2865,6 +2861,28 @@ impl SharedStringTable {
         }
         doc.append_child(root).expect("append sml:sst");
         doc.to_string()
+    }
+}
+
+/// Concatenate the text of every `<t>` descendant of a shared-string `<si>`
+/// entry, in document order, into `text`. `has_text` records whether any `<t>`
+/// was found, so that an entry with no text at all stays distinguishable from
+/// an entry with empty text.
+fn collect_si_text(
+    el: &XmlElement,
+    expected_ns: &str,
+    text: &mut String,
+    has_text: &mut bool,
+) {
+    if el.local_name().as_ref() == "t" && el.namespace_name().as_deref() == Some(expected_ns) {
+        text.push_str(&el.text_content());
+        *has_text = true;
+        return;
+    }
+    let mut cursor = el.first_element_child();
+    while let Some(child) = cursor {
+        cursor = child.next_element_sibling();
+        collect_si_text(&child, expected_ns, text, has_text);
     }
 }
 
@@ -6850,7 +6868,7 @@ mod tests {
     }
 
     #[test]
-    fn sst_rich_text_runs_are_dropped() {
+    fn sst_rich_text_runs_are_concatenated() {
         let xml = concat!(
             "<sml:sst xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\">",
             "<sml:si><sml:t>plain</sml:t><sml:r><sml:rPr><sml:b/></sml:rPr><sml:t>bold</sml:t></sml:r></sml:si>",
@@ -6859,7 +6877,7 @@ mod tests {
         let sst =
             SharedStringTable::from_xml(xml, ConformanceClass::Strict).expect("sst must parse");
         assert_eq!(sst.strings().len(), 1);
-        assert_eq!(sst.strings()[0].format(), "plain");
+        assert_eq!(sst.strings()[0].format(), "plainbold");
     }
 
     #[test]

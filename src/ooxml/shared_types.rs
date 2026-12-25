@@ -573,19 +573,23 @@ impl ST_MeasurementOrPercent {
     }
 }
 
-/// A text scale percentage: `000%`…`600%` in integer steps. Used by
-/// `w_CT_TextScale` (the `w:val` of `w:w`, the character-width scale of a run).
+/// A text scale percentage: `000%`…`600%` in integer steps, or the plain
+/// decimal form `0`…`600`. Used by `w_CT_TextScale` (the `w:val` of `w:w`, the
+/// character-width scale of a run).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ST_TextScale {
     percent: u16,
 }
 
 impl ST_TextScale {
-    /// Parse an `ST_TextScale` value: `0*(600|([0-5]?[0-9]?[0-9]))%`.
+    /// Parse an `ST_TextScale` value: `w_ST_TextScalePercent`
+    /// (`0*(600|([0-5]?[0-9]?[0-9]))%`) or `w_ST_TextScaleDecimal`
+    /// (`xsd:integer { minInclusive = "0" maxInclusive = "600" }`).
     pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
         let s = s.trim();
-        let Some(inner) = s.strip_suffix('%') else {
-            return err!(s);
+        let inner = match s.strip_suffix('%') {
+            Some(inner) => inner,
+            None => s,
         };
         if inner.is_empty() {
             return err!(s);
@@ -1099,7 +1103,7 @@ impl From<ST_Merge> for String {
 }
 
 /// Tab-stop justification (`w_ST_TabJc`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ST_TabJc {
     /// `clear` — clear any tab stop at the position.
     Clear,
@@ -1115,13 +1119,16 @@ pub enum ST_TabJc {
     Bar,
     /// `num` — a numeric tab.
     Num,
+    /// A transitional-only alignment value (`left` or `right`).
+    Other(Box<str>),
 }
 
 impl ST_TabJc {
     /// Parse an `ST_TabJc` value.
     pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
         use ST_TabJc::*;
-        Ok(match s.trim() {
+        let s = s.trim();
+        Ok(match s {
             "clear" => Clear,
             "start" => Start,
             "center" => Center,
@@ -1129,12 +1136,13 @@ impl ST_TabJc {
             "decimal" => Decimal,
             "bar" => Bar,
             "num" => Num,
+            "left" | "right" => Other(s.into()),
             other => return err!(other),
         })
     }
 
     /// The canonical literal form.
-    pub const fn format(self) -> &'static str {
+    pub fn format(&self) -> &str {
         match self {
             Self::Clear => "clear",
             Self::Start => "start",
@@ -1143,6 +1151,7 @@ impl ST_TabJc {
             Self::Decimal => "decimal",
             Self::Bar => "bar",
             Self::Num => "num",
+            Self::Other(s) => s,
         }
     }
 }
@@ -2609,15 +2618,17 @@ impl From<ST_LineSpacingRule> for String {
 }
 
 literal_type!(
-    /// A 5-byte Panose font identifier (ten hex digits).
+    /// A Panose font identifier: `xsd:hexBinary { length = "10" }`, i.e. ten
+    /// octets written as twenty hexadecimal digits.
     ST_Panose
 );
 
 impl ST_Panose {
-    /// Parse an `ST_Panose` value (ten hex digits).
+    /// Parse an `ST_Panose` value (`xsd:hexBinary { length = "10" }`: ten
+    /// octets, written as twenty hexadecimal digits).
     pub fn parse(s: &str) -> Result<Self, OOXMLPartError> {
         let s = s.trim();
-        if s.len() == 10 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+        if s.len() == 20 && s.chars().all(|c| c.is_ascii_hexdigit()) {
             Ok(Self(s.into()))
         } else {
             err!(s)
@@ -4939,7 +4950,7 @@ mod tests {
             assert_eq!(got.as_percent(), p, "{v}");
             assert_eq!(got.format(), format!("{p}%"), "{v} round-trips");
         }
-        for bad in ["60", "601", "700%", "abc", "%", ""] {
+        for bad in ["601", "700%", "-1", "abc", "%", ""] {
             assert!(
                 ST_TextScale::parse(bad).is_err(),
                 "{bad:?} should be rejected"

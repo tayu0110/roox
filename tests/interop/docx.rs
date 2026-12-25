@@ -492,7 +492,7 @@ fn docx_fixtures_written_by_roox_are_accepted_by_libreoffice() {
         let converted_text = String::from_utf8_lossy(&converted).into_owned();
         for expected in &expected_text {
             assert!(
-                normalized(&converted_text).contains(&normalized(expected)),
+                contains_ignoring_digits(&converted_text, expected),
                 "LibreOffice-extracted text of {} is missing the fixture text {expected:?}; extracted: {converted_text:?}",
                 path.display()
             );
@@ -1387,6 +1387,9 @@ fn paragraph_text(paragraph: &roox::ooxml::wordprocessingml::Paragraph) -> Strin
             roox::ooxml::wordprocessingml::ParagraphInline::Hyperlink(h) => {
                 h.runs().iter().map(run_text).collect::<String>()
             }
+            roox::ooxml::wordprocessingml::ParagraphInline::Sdt(s) => {
+                s.runs().iter().map(run_text).collect::<String>()
+            }
             roox::ooxml::wordprocessingml::ParagraphInline::BookmarkStart(_)
             | roox::ooxml::wordprocessingml::ParagraphInline::BookmarkEnd(_) => String::new(),
         })
@@ -1453,6 +1456,22 @@ fn normalized(s: &str) -> String {
         .filter(|c| !c.is_whitespace())
         .collect::<String>()
         .to_lowercase()
+}
+
+/// Whether the whitespace-collapsed, lower-case `needle` occurs in
+/// `haystack` after deleting every run of ASCII digits from both.
+///
+/// LibreOffice's plain-text filter renders each footnote or endnote reference
+/// as an auto-numbered digit inline with the text, which splits the paragraph
+/// text the crate's model reports. Deleting the digits lets the check compare
+/// the paragraph text itself, which is what the fixture asserts.
+fn contains_ignoring_digits(haystack: &str, needle: &str) -> bool {
+    let without_digits = |s: &str| -> String {
+        s.chars()
+            .filter(|c| !c.is_ascii_digit())
+            .collect()
+    };
+    normalized(&without_digits(haystack)).contains(&normalized(&without_digits(needle)))
 }
 
 /// A directory that survives the test (the caller removes it).

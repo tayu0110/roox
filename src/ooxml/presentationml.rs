@@ -946,11 +946,7 @@ impl Presentation {
             fragment.append_into(&mut root);
         }
         if let Some(v) = &self.ext_lst {
-            let mut el = doc
-                .create_element("p:extLst", Some(ns.into()))
-                .expect("p:extLst");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:extLst");
+            v.append_into(&mut root);
         }
         doc.append_child(root).expect("append p:presentation");
         doc.to_string()
@@ -1503,32 +1499,16 @@ impl Slide {
         let c_sld_el = self.c_sld.to_element(&doc, self.conformance);
         root.append_child(c_sld_el).expect("append p:cSld");
         if let Some(v) = &self.clr_map_ovr {
-            let mut el = doc
-                .create_element("p:clrMapOvr", Some(ns.into()))
-                .expect("p:clrMapOvr");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:clrMapOvr");
+            v.append_into(&mut root);
         }
         if let Some(v) = &self.transition {
-            let mut el = doc
-                .create_element("p:transition", Some(ns.into()))
-                .expect("p:transition");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:transition");
+            v.append_into(&mut root);
         }
         if let Some(v) = &self.timing {
-            let mut el = doc
-                .create_element("p:timing", Some(ns.into()))
-                .expect("p:timing");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:timing");
+            v.append_into(&mut root);
         }
         if let Some(v) = &self.ext_lst {
-            let mut el = doc
-                .create_element("p:extLst", Some(ns.into()))
-                .expect("p:extLst");
-            v.append_into(&mut el);
-            root.append_child(el).expect("append p:extLst");
+            v.append_into(&mut root);
         }
         doc.append_child(root).expect("append p:sld");
         doc.to_string()
@@ -1611,9 +1591,7 @@ impl CommonSlideData {
             .expect("p:cSld");
         set_literal_attr(&mut el, "name", self.name.as_ref());
         if let Some(v) = &self.bg {
-            let mut bg_el = doc.create_element("p:bg", Some(ns.into())).expect("p:bg");
-            v.append_into(&mut bg_el);
-            el.append_child(bg_el).expect("append p:bg");
+            v.append_into(&mut el);
         }
         self.sp_tree.append_into(&mut el);
         if let Some(v) = &self.cust_data_lst {
@@ -1631,11 +1609,7 @@ impl CommonSlideData {
             el.append_child(el2).expect("append p:controls");
         }
         if let Some(v) = &self.ext_lst {
-            let mut el2 = doc
-                .create_element("p:extLst", Some(ns.into()))
-                .expect("p:extLst");
-            v.append_into(&mut el2);
-            el.append_child(el2).expect("append p:extLst");
+            v.append_into(&mut el);
         }
         el
     }
