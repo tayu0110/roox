@@ -13,6 +13,19 @@ use roox::opc::{
 
 use crate::helpers::{extension, fixtures, read_bytes};
 
+/// Normalize a fixture path for use as an absolute base URI. On Windows the
+/// raw path string contains backslashes and drive letters (`C:\path\file.docx`)
+/// which are invalid inside a `file://` scheme. The function returns a proper
+/// `file:///` URI on that platform and delegates to `Path::display()` on Unix.
+fn path_to_uri(path: &std::path::Path) -> String {
+    if cfg!(windows) {
+        let s = path.to_string_lossy();
+        format!("file:///{}", s.replace('\\', "/"))
+    } else {
+        format!("file://{}", path.display())
+    }
+}
+
 /// The last path segment of a relationship Type URI, used to match the
 /// core-properties, extended-properties and office-document relationships
 /// regardless of the path segments LibreOffice or another producer writes.
@@ -38,7 +51,7 @@ fn open_packages() -> Vec<(String, Package)> {
         .into_iter()
         .filter(|path| matches!(extension(path).as_deref(), Some("docx" | "xlsx" | "pptx")))
         .map(|path| {
-            let base = URIString::parse(format!("file://{}", path.display()))
+            let base = URIString::parse(path_to_uri(&path))
                 .expect("fixture path is a valid URI");
             let package = Package::from_reader(std::io::Cursor::new(read_bytes(&path)), &base)
                 .unwrap_or_else(|error| panic!("cannot read fixture {}: {error}", path.display()));
@@ -99,10 +112,7 @@ fn opc_fixtures_are_readable_packages() {
         );
         assert_eq!(
             package.base_uri().to_string(),
-            format!(
-                "file://{}",
-                crate::helpers::fixture_dir().join(name).display()
-            ),
+            path_to_uri(&crate::helpers::fixture_dir().join(name)),
             "{name}: the base URI must be the fixture's location"
         );
     }
