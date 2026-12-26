@@ -20,8 +20,11 @@
 //! groups, external references, pivot caches, smart tags, web publishing,
 //! revision logs, extension lists) are dropped.
 //!
-//! In addition to the workbook part, this module also models the comment
-//! part: [`Comments`] (the `sml:comments` part, `/xl/comments{n}.xml`), with
+//! In addition to the workbook part, this module also models the shared string
+//! table part ([`SharedStringTable`], the `sml:sst` part,
+//! `/xl/sharedStrings.xml`), the styles part ([`Styles`], the
+//! `sml:styleSheet` part, `/xl/styles.xml`), and the comment part:
+//! [`Comments`] (the `sml:comments` part, `/xl/comments{n}.xml`), with
 //! [`Comment`], [`CommentPr`], [`CommentAnchor`], [`AnchorMarker`],
 //! [`CommentText`] and [`CommentTextRun`].
 //!
@@ -2677,9 +2680,11 @@ impl Worksheet {
 /// table's `count`/`uniqueCount` attributes record how many times the strings
 /// were referenced and how many distinct strings there are.
 ///
-/// Each `sml:si` entry is a rich-text container (`sml_CT_Rst`); the current
-/// model keeps only the plain-text `sml:t` child of each entry and drops any
-/// rich runs (`sml:r`), phonetic runs (`sml:rPh`), and extension lists.
+/// Each `sml:si` entry is a rich-text container (`sml_CT_Rst`); when reading,
+/// the text of each entry's runs (`sml:t` descendants) is concatenated in
+/// document order into a single plain string, so that a cell's index resolves
+/// to the entry's full text. Phonetically annotated text (`sml:rPh`) and
+/// extension lists are dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedStringTable {
     conformance: ConformanceClass,
@@ -2761,8 +2766,10 @@ impl SharedStringTable {
     /// Parse a SpreadsheetML shared string table from XML.
     ///
     /// The XML is first validated against the RELAX NG schema for the given
-    /// conformance class, then mapped into the current model. Rich-text runs
-    /// within each `sml:si` entry are dropped.
+    /// conformance class, then mapped into the current model. A rich-text
+    /// `sml:si` entry's runs are concatenated (in document order) into a
+    /// single plain string, because a string cell's value is an index into
+    /// this table and must resolve to the entry's full text.
     pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         crate::ooxml::with_large_stack(move || {
             let root = validate_xml(PartName::SpreadsheetMLSharedStringTable, conformance, xml)?;
