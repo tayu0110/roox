@@ -563,10 +563,10 @@ impl PresentationML {
             if master.sld_layout_id_lst().is_none() {
                 continue;
             }
-            let mut next = 2usize;
-            for entry in master.sld_layout_id_lst_mut().entries_mut() {
+            for (next, entry) in
+                (2usize..).zip(master.sld_layout_id_lst_mut().entries_mut().iter_mut())
+            {
                 entry.set_r_id(ST_RelationshipId::new(format!("rId{next}")));
-                next += 1;
             }
         }
     }
