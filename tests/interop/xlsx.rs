@@ -652,10 +652,15 @@ fn xlsx_fixtures_optional_features_are_internally_consistent() {
                 "fixture {} declares an empty defined-names container",
                 path.display()
             );
-            let names: std::collections::BTreeSet<String> = defined_names
+            let names: std::collections::BTreeSet<(String, Option<u64>)> = defined_names
                 .names()
                 .iter()
-                .map(|name| name.name().format().to_string())
+                .map(|name| {
+                    (
+                        name.name().format().to_string(),
+                        name.local_sheet_id(),
+                    )
+                })
                 .collect();
             assert_eq!(
                 names.len(),

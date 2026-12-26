@@ -76,16 +76,13 @@ fn opc_fixtures_are_readable_packages() {
             "{name}: the `rels` default must be the relationships media type"
         );
 
-        let overrides = package.content_types().overrides();
-        assert!(
-            overrides.contains_key("/_rels/.rels"),
-            "{name}: the Media Types stream must override the root relationships part"
-        );
-        assert!(
-            overrides
-                .get("/_rels/.rels")
-                .is_some_and(|mt| mt == RELATIONSHIPS_CONTENT_TYPE),
-            "{name}: the root relationships override must be the relationships media type"
+        let root_relationships_media_type = package
+            .content_types()
+            .media_type_of("_rels/.rels")
+            .unwrap_or_else(|| panic!("{name}: the root relationships part has no media type"));
+        assert_eq!(
+            root_relationships_media_type, RELATIONSHIPS_CONTENT_TYPE,
+            "{name}: the root relationships part resolves to the relationships media type, whether by override or by the `rels` default"
         );
 
         let root = package

@@ -24,7 +24,12 @@
 //!   contains comments, whose media type is
 //!   `application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml`,
 //!   referenced from the worksheet part through the `comments` relationship
-//!   type (written in `xl/_rels/sheet{n}.xml.rels`).
+//!   type (written in `xl/_rels/sheet{n}.xml.rels`);
+//! - optionally, one DrawingML chart part `xl/charts/chart{n}.xml`, whose
+//!   media type is
+//!   `application/vnd.openxmlformats-officedocument.drawingml.chart+xml`,
+//!   referenced from the worksheet part through the `chart` relationship type
+//!   (written in `xl/_rels/sheet{n}.xml.rels`).
 //!
 //! [`SpreadsheetML::from_package`] resolves the workbook part through the
 //! `officeDocument` relationship, validates it against the correct schema for

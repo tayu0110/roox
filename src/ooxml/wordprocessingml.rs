@@ -90,8 +90,8 @@ use crate::ooxml::shared_types::{
     ST_MailMergeDest, ST_MailMergeDocType, ST_MailMergeOdsoFMDFieldType, ST_MailMergeSourceType,
     ST_MeasurementOrPercent, ST_Merge, ST_MultiLevelType, ST_NumberFormat, ST_OnOff,
     ST_PageBorderDisplay, ST_PageBorderOffset, ST_PageBorderZOrder, ST_PageOrientation, ST_Panose,
-    ST_Pitch, ST_PixelsMeasure, ST_Proof, ST_RelationshipId, ST_SectionMark, ST_Shd,
-    ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleSort,
+    ST_Pitch, ST_PixelsMeasure, ST_Proof, ST_RelationshipId, ST_RestartNumber, ST_SectionMark,
+    ST_Shd, ST_ShortHexNumber, ST_SignedHpsMeasure, ST_SignedTwipsMeasure, ST_String, ST_StyleSort,
     ST_StyleType, ST_TabJc, ST_TabTlc, ST_TargetScreenSz, ST_TblLayoutType,
     ST_TblStyleOverrideType, ST_TblWidthType, ST_TextAlignment, ST_TextDirection, ST_TextEffect,
     ST_TextScale, ST_TextboxTightWrap, ST_Theme, ST_TwipsMeasure, ST_Underline,
@@ -101,6 +101,15 @@ use crate::ooxml::shared_types::{
 use crate::ooxml::{R_NS, R_NS_TRANSITIONAL, W_NS, W_NS_TRANSITIONAL, drawingml, validate_xml};
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+
+/// Office Open XML Math (OMML), transitional conformance.
+const M_NS_TRANSITIONAL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+/// Office Open XML Math (OMML), strict conformance.
+const M_NS: &str = "http://purl.oclc.org/ooxml/officeDocument/math";
+/// Schema library, transitional conformance.
+const SL_NS_TRANSITIONAL: &str = "http://schemas.openxmlformats.org/schemaLibrary/2006/main";
+/// Schema library, strict conformance.
+const SL_NS: &str = "http://purl.oclc.org/ooxml/schemaLibrary/main";
 
 /// Derive the office-document relationship namespace from the WordprocessingML
 /// namespace (they are in lockstep per conformance class).
@@ -3815,8 +3824,8 @@ impl Run {
     }
 }
 
-/// An inline-level child of a paragraph (`w:p`): a run, a hyperlink, or a
-/// bookmark start/end marker.
+/// An inline-level child of a paragraph (`w:p`): a run, a hyperlink, a
+/// structured document tag, or a bookmark start/end marker.
 ///
 /// The order of these children is preserved, so that a document that is read
 /// and written back keeps the same document order.
@@ -3826,6 +3835,8 @@ pub enum ParagraphInline {
     Run(Box<Run>),
     /// A hyperlink (`w:hyperlink`).
     Hyperlink(Box<Hyperlink>),
+    /// A run-level structured document tag (`w:sdt`).
+    Sdt(Box<Sdt>),
     /// A bookmark start (`w:bookmarkStart`).
     BookmarkStart(BasicBookmark),
     /// A bookmark end (`w:bookmarkEnd`).
@@ -3930,6 +3941,39 @@ impl Hyperlink {
     }
 }
 
+/// A run-level structured document tag (`w:sdt` inline content; ECMA-376
+/// `w_CT_SdtRun`).
+///
+/// The properties (`w:sdtPr`) and the end properties (`w:sdtEndPr`) are not
+/// modelled; the tag is kept only as a wrapper around its content runs, so that
+/// the text of a paragraph that contains a structured document tag is preserved.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sdt {
+    runs: Vec<Run>,
+}
+
+impl Sdt {
+    /// Create an empty structured document tag.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The runs of the structured document tag.
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
+    /// The runs of the structured document tag, as a mutable slice.
+    pub fn runs_mut(&mut self) -> &mut Vec<Run> {
+        &mut self.runs
+    }
+
+    /// Append a run to the structured document tag.
+    pub fn push_run(&mut self, r: Run) {
+        self.runs.push(r);
+    }
+}
+
 /// A bookmark reference (`w:bookmarkStart` / `w:bookmarkEnd`): the `w:id`
 /// that ties the two together, and the `w:name` of the bookmark (present on
 /// `w:bookmarkStart` only).
@@ -4011,6 +4055,7 @@ impl Paragraph {
             .filter_map(|inline| match inline {
                 ParagraphInline::Run(r) => Some(r.as_ref()),
                 ParagraphInline::Hyperlink(_)
+                | ParagraphInline::Sdt(_)
                 | ParagraphInline::BookmarkStart(_)
                 | ParagraphInline::BookmarkEnd(_) => None,
             })
@@ -4947,7 +4992,7 @@ impl TabStop {
 
     /// The tab justification (`w:val`).
     pub fn val(&self) -> Option<ST_TabJc> {
-        self.val
+        self.val.clone()
     }
 
     /// The leader character (`w:leader`), if set.
@@ -4978,7 +5023,7 @@ impl TabStop {
 
 impl TabStop {
     fn append(t: &TabStop, el: &mut XmlElement, ns: &str) {
-        if let Some(v) = t.val {
+        if let Some(v) = &t.val {
             el.set_attribute("w:val", Some(ns), Some(v.format()))
                 .expect("w:val");
         }
@@ -6668,7 +6713,7 @@ pub struct FtnEdnProps {
     /// `w:numStart` — the starting number for the section.
     num_start: Option<ST_DecimalNumber>,
     /// `w:numRestart` — when the numbering restarts.
-    num_restart: Option<ST_LineNumberRestart>,
+    num_restart: Option<ST_RestartNumber>,
 }
 
 impl FtnEdnProps {
@@ -6693,7 +6738,7 @@ impl FtnEdnProps {
     }
 
     /// When the numbering restarts, if set.
-    pub fn num_restart(&self) -> Option<ST_LineNumberRestart> {
+    pub fn num_restart(&self) -> Option<ST_RestartNumber> {
         self.num_restart
     }
 
@@ -6713,7 +6758,7 @@ impl FtnEdnProps {
     }
 
     /// Set when the numbering restarts.
-    pub fn set_num_restart(&mut self, v: Option<ST_LineNumberRestart>) {
+    pub fn set_num_restart(&mut self, v: Option<ST_RestartNumber>) {
         self.num_restart = v;
     }
 }
@@ -6790,7 +6835,7 @@ impl FtnEdnProps {
                 "numRestart" => {
                     let v = tbl_width_attr(&child, expected_ns, "val")
                         .ok_or_else(|| unsupported("w:numRestart requires w:val"))?;
-                    num_restart = Some(ST_LineNumberRestart::parse(&v)?);
+                    num_restart = Some(ST_RestartNumber::parse(&v)?);
                     cursor = child.next_element_sibling();
                 }
                 _ => {
@@ -8447,9 +8492,12 @@ impl TableCellProperties {
                     cursor = child.next_element_sibling();
                 }
                 "vMerge" => {
-                    let v = tbl_width_attr(&child, expected_ns, "val")
-                        .ok_or_else(|| unsupported("w:vMerge requires w:val"))?;
-                    v_merge = Some(ST_Merge::parse(&v)?);
+                    // `w_CT_VMerge` makes the `w:val` attribute optional; when
+                    // absent, the merge rule is `continue`.
+                    v_merge = Some(match tbl_width_attr(&child, expected_ns, "val") {
+                        Some(v) => ST_Merge::parse(&v)?,
+                        None => ST_Merge::Continue,
+                    });
                     cursor = child.next_element_sibling();
                 }
                 "tcBorders" => {
@@ -14242,7 +14290,8 @@ pub struct Font {
     name: Option<ST_String>,
     /// `w:altName` child (`w_CT_String` — the `w:val` attribute).
     alt_name: Option<ST_String>,
-    /// `w:panose1` child (`w:val` attribute, ten hex digits).
+    /// `w:panose1` child (`w:val` attribute, `xsd:hexBinary { length = "10" }`,
+    /// i.e. ten octets written as twenty hexadecimal digits).
     panose1: Option<ST_Panose>,
     /// `w:charset` child (`w:characterSet` attribute, `s_ST_String`).
     charset: Option<ST_String>,
@@ -17828,7 +17877,7 @@ pub struct FtnEdnDocProps {
     /// The `w:numStart` child.
     num_start: Option<ST_DecimalNumber>,
     /// The `w:numRestart` child.
-    num_restart: Option<ST_LineNumberRestart>,
+    num_restart: Option<ST_RestartNumber>,
     /// The `w:footnote` child.
     footnote: Option<FtnEdnSepRef>,
     /// The `w:endnote` child.
@@ -17872,12 +17921,12 @@ impl FtnEdnDocProps {
     }
 
     /// The `w:numRestart` child, if set.
-    pub fn num_restart(&self) -> Option<&ST_LineNumberRestart> {
+    pub fn num_restart(&self) -> Option<&ST_RestartNumber> {
         self.num_restart.as_ref()
     }
 
     /// Set the `w:numRestart` child.
-    pub fn set_num_restart(&mut self, v: Option<impl Into<ST_LineNumberRestart>>) {
+    pub fn set_num_restart(&mut self, v: Option<impl Into<ST_RestartNumber>>) {
         self.num_restart = v.map(Into::into);
     }
 
@@ -17931,7 +17980,7 @@ impl FtnEdnDocProps {
                 }
                 "numRestart" => {
                     this.num_restart = optional_w_attr(&child, expected_ns, "val")
-                        .and_then(|v| ST_LineNumberRestart::parse(&v).ok());
+                        .and_then(|v| ST_RestartNumber::parse(&v).ok());
                     cursor = child.next_element_sibling();
                 }
                 "footnote" => {
@@ -21012,6 +21061,16 @@ impl Settings {
 
     fn build(root: &XmlElement, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         let expected_ns = Self::expected_ns(conformance);
+        let math_ns = if conformance == ConformanceClass::Strict {
+            M_NS
+        } else {
+            M_NS_TRANSITIONAL
+        };
+        let schema_library_ns = if conformance == ConformanceClass::Strict {
+            SL_NS
+        } else {
+            SL_NS_TRANSITIONAL
+        };
         if root.local_name().as_ref() != "settings" {
             return Err(unsupported(format!(
                 "expected <settings> but got <{}>",
@@ -21031,7 +21090,17 @@ impl Settings {
         let mut cursor = root.first_element_child();
         while let Some(child) = cursor {
             let local = child.local_name();
-            if child.namespace_name().as_deref() != Some(expected_ns) {
+            let child_ns = child.namespace_name();
+            let child_ns = child_ns.as_deref();
+            if child_ns != Some(expected_ns) {
+                // Schema-valid children in foreign namespaces are accepted and
+                // skipped when they are not modelled (yet): `m:mathPr` (OMML),
+                // `sl:schemaLibrary` (custom XML schema library), and any
+                // ignorable vendor-namespace element.
+                if child_ns == Some(math_ns) || child_ns == Some(schema_library_ns) {
+                    cursor = child.next_element_sibling();
+                    continue;
+                }
                 return Err(unsupported(format!(
                     "within <w:settings>: <{}> is in {:?} but the settings namespace is {expected_ns}",
                     local.as_ref(),
@@ -21463,6 +21532,14 @@ impl Settings {
                 }
                 "listSeparator" => {
                     this.list_separator = Some(w_val_string(&child, expected_ns)?);
+                    cursor = child.next_element_sibling();
+                }
+                // Not modelled (yet): accept and skip so that schema-valid
+                // documents continue to parse. `hdrShapeDefaults` and
+                // `shapeDefaults` are the shape default lists of the header /
+                // body, `mathPr` is the OMML math properties, and
+                // `schemaLibrary` is the custom XML schema library.
+                "hdrShapeDefaults" | "shapeDefaults" => {
                     cursor = child.next_element_sibling();
                 }
                 other => {
@@ -23733,6 +23810,50 @@ impl Paragraph {
                     inlines.push(ParagraphInline::Hyperlink(Box::new(hyperlink)));
                     cursor = next;
                 }
+                "sdt" => {
+                    let next = child.next_element_sibling();
+                    let mut sdt = Sdt::new();
+                    // The `w:sdtPr` and `w:sdtEndPr` children are not modelled;
+                    // only the content runs are kept, so the paragraph text is
+                    // preserved. The content model is `w_EG_PContent*`, which
+                    // nests runs through hyperlinks and further `w:sdt` tags.
+                    let mut content_cursor = child.first_element_child();
+                    while let Some(content_el) = content_cursor {
+                        let content_local = content_el.local_name();
+                        if content_el.namespace_name().as_deref() != Some(expected_ns) {
+                            return Err(unsupported(format!(
+                                "within <w:sdt>: <{}> is in {:?} but the document namespace is {expected_ns}",
+                                content_local.as_ref(),
+                                content_el.namespace_name().as_deref()
+                            )));
+                        }
+                        match content_local.as_ref() {
+                            "sdtPr" | "sdtEndPr" => {
+                                content_cursor = content_el.next_element_sibling();
+                            }
+                            "sdtContent" => {
+                                let mut runs_cursor = content_el.first_element_child();
+                                while let Some(runs_el) = runs_cursor {
+                                    if runs_el.local_name().as_ref() == "r"
+                                        && runs_el.namespace_name().as_deref()
+                                            == Some(expected_ns)
+                                    {
+                                        sdt.runs.push(Run::build(&runs_el, expected_ns)?);
+                                    }
+                                    runs_cursor = runs_el.next_element_sibling();
+                                }
+                                content_cursor = content_el.next_element_sibling();
+                            }
+                            other => {
+                                return Err(unsupported(format!(
+                                    "run-level structured document tag content <{other}> is not supported (yet)"
+                                )));
+                            }
+                        }
+                    }
+                    inlines.push(ParagraphInline::Sdt(Box::new(sdt)));
+                    cursor = next;
+                }
                 "bookmarkStart" => {
                     let next = child.next_element_sibling();
                     let id = optional_w_attr(&child, expected_ns, "id")
@@ -23827,6 +23948,19 @@ impl Paragraph {
                         e.append_child(r_el).expect("append w:r");
                     }
                     el.append_child(e).expect("append w:hyperlink");
+                }
+                ParagraphInline::Sdt(s) => {
+                    let mut e = doc.create_element("w:sdt", Some(ns.into())).expect("w:sdt");
+                    let mut content_el =
+                        doc.create_element("w:sdtContent", Some(ns.into()))
+                            .expect("w:sdtContent");
+                    for r in s.runs() {
+                        let mut r_el = doc.create_element("w:r", Some(ns.into())).expect("w:r");
+                        Run::append(r, &mut r_el, doc, ns);
+                        content_el.append_child(r_el).expect("append w:r");
+                    }
+                    e.append_child(content_el).expect("append w:sdtContent");
+                    el.append_child(e).expect("append w:sdt");
                 }
                 ParagraphInline::BookmarkStart(bm) => {
                     let mut e = doc
