@@ -75,10 +75,40 @@ Implemented so far:
 
 ## Example
 
+Creating a SpreadsheetML workbook:
+
 ```
-use roox::opc::Package;
-let base = anyxml::uri::URIString::parse("file:///example.opc").unwrap();
-let pkg = Package::new(&base).unwrap();
+use roox::ooxml::ConformanceClass;
+use roox::opc::spreadsheetml::SpreadsheetML;
+
+let base = anyxml::uri::URIString::parse("file:///example.xlsx").unwrap();
+let mut doc = SpreadsheetML::new(ConformanceClass::Strict);
+doc.push_sheet("Sheet1", 1);
+
+let _package = doc.to_package(&base).unwrap();
+```
+
+Creating a WordprocessingML document:
+
+```
+use roox::ooxml::ConformanceClass;
+use roox::opc::wordprocessingml::WordprocessingML;
+
+let base = anyxml::uri::URIString::parse("file:///example.docx").unwrap();
+let doc = WordprocessingML::text(ConformanceClass::Strict, "Hello, World.");
+let _package = doc.to_package(&base).unwrap();
+```
+
+Creating a PresentationML presentation:
+
+```
+use roox::ooxml::ConformanceClass;
+use roox::opc::presentationml::PresentationML;
+
+let base = anyxml::uri::URIString::parse("file:///example.pptx").unwrap();
+let mut doc = PresentationML::new(ConformanceClass::Strict);
+
+let _package = doc.to_package(&base).unwrap();
 ```
 
 [`Package`]: https://docs.rs/roox/latest/roox/opc/struct.Package.html
