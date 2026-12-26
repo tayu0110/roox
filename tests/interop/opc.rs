@@ -112,10 +112,7 @@ fn opc_fixtures_are_readable_packages() {
         );
         assert_eq!(
             package.base_uri().to_string(),
-            format!(
-                "file://{}",
-                crate::helpers::fixture_dir().join(name).display()
-            ),
+            path_to_uri(&crate::helpers::fixture_dir().join(name)),
             "{name}: the base URI must be the fixture's location"
         );
     }
