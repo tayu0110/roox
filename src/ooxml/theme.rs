@@ -135,9 +135,9 @@ fn check_ns(el: &XmlElement, expected_ns: &str) -> Result<(), OOXMLPartError> {
 
 /// A DrawingML theme (`a:theme`), stored as `xl/theme/theme1.xml`.
 ///
-/// The schema places an `a:extLst` child at three different levels (the theme
-/// itself, the colour scheme, the font scheme, and the base styles). All are
-/// preserved as opaque [`String`] values so that nothing is lost; see
+/// The schema places an `a:extLst` child at several levels (the theme itself,
+/// the colour scheme, the font scheme, and the base styles). All are preserved
+/// as opaque [`String`] values so that nothing is lost; see
 /// [`Theme::ext_lst`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Theme {

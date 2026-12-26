@@ -20,8 +20,11 @@
 //! groups, external references, pivot caches, smart tags, web publishing,
 //! revision logs, extension lists) are dropped.
 //!
-//! In addition to the workbook part, this module also models the comment
-//! part: [`Comments`] (the `sml:comments` part, `/xl/comments{n}.xml`), with
+//! In addition to the workbook part, this module also models the shared string
+//! table part ([`SharedStringTable`], the `sml:sst` part,
+//! `/xl/sharedStrings.xml`), the styles part ([`Styles`], the
+//! `sml:styleSheet` part, `/xl/styles.xml`), and the comment part:
+//! [`Comments`] (the `sml:comments` part, `/xl/comments{n}.xml`), with
 //! [`Comment`], [`CommentPr`], [`CommentAnchor`], [`AnchorMarker`],
 //! [`CommentText`] and [`CommentTextRun`].
 //!
@@ -2677,9 +2680,11 @@ impl Worksheet {
 /// table's `count`/`uniqueCount` attributes record how many times the strings
 /// were referenced and how many distinct strings there are.
 ///
-/// Each `sml:si` entry is a rich-text container (`sml_CT_Rst`); the current
-/// model keeps only the plain-text `sml:t` child of each entry and drops any
-/// rich runs (`sml:r`), phonetic runs (`sml:rPh`), and extension lists.
+/// Each `sml:si` entry is a rich-text container (`sml_CT_Rst`); when reading,
+/// the text of each entry's runs (`sml:t` descendants) is concatenated in
+/// document order into a single plain string, so that a cell's index resolves
+/// to the entry's full text. Phonetically annotated text (`sml:rPh`) and
+/// extension lists are dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedStringTable {
     conformance: ConformanceClass,
@@ -2761,8 +2766,10 @@ impl SharedStringTable {
     /// Parse a SpreadsheetML shared string table from XML.
     ///
     /// The XML is first validated against the RELAX NG schema for the given
-    /// conformance class, then mapped into the current model. Rich-text runs
-    /// within each `sml:si` entry are dropped.
+    /// conformance class, then mapped into the current model. A rich-text
+    /// `sml:si` entry's runs are concatenated (in document order) into a
+    /// single plain string, because a string cell's value is an index into
+    /// this table and must resolve to the entry's full text.
     pub fn from_xml(xml: &str, conformance: ConformanceClass) -> Result<Self, OOXMLPartError> {
         crate::ooxml::with_large_stack(move || {
             let root = validate_xml(PartName::SpreadsheetMLSharedStringTable, conformance, xml)?;
@@ -2811,19 +2818,15 @@ impl SharedStringTable {
             if child.local_name().as_ref() == "si"
                 && child.namespace_name().as_deref() == Some(expected_ns)
             {
-                let mut t = None;
-                let mut si_cursor = child.first_element_child();
-                while let Some(si_child) = si_cursor {
-                    si_cursor = si_child.next_element_sibling();
-                    if si_child.local_name().as_ref() == "t"
-                        && si_child.namespace_name().as_deref() == Some(expected_ns)
-                    {
-                        t = Some(ST_Xstring::new(si_child.text_content().to_string()));
-                        break;
-                    }
-                }
-                if let Some(t) = t {
-                    strings.push(t);
+                // A simple `si` entry carries a single `<t>` child; a rich-text
+                // entry carries `<r>` runs, each with its own `<t>`. The runs'
+                // text is concatenated in document order into one string, which
+                // is what cell references resolve against.
+                let mut text = String::new();
+                let mut has_text = false;
+                collect_si_text(&child, expected_ns, &mut text, &mut has_text);
+                if has_text {
+                    strings.push(ST_Xstring::new(text));
                 }
             }
         }
@@ -2865,6 +2868,28 @@ impl SharedStringTable {
         }
         doc.append_child(root).expect("append sml:sst");
         doc.to_string()
+    }
+}
+
+/// Concatenate the text of every `<t>` descendant of a shared-string `<si>`
+/// entry, in document order, into `text`. `has_text` records whether any `<t>`
+/// was found, so that an entry with no text at all stays distinguishable from
+/// an entry with empty text.
+fn collect_si_text(
+    el: &XmlElement,
+    expected_ns: &str,
+    text: &mut String,
+    has_text: &mut bool,
+) {
+    if el.local_name().as_ref() == "t" && el.namespace_name().as_deref() == Some(expected_ns) {
+        text.push_str(&el.text_content());
+        *has_text = true;
+        return;
+    }
+    let mut cursor = el.first_element_child();
+    while let Some(child) = cursor {
+        cursor = child.next_element_sibling();
+        collect_si_text(&child, expected_ns, text, has_text);
     }
 }
 
@@ -6850,7 +6875,7 @@ mod tests {
     }
 
     #[test]
-    fn sst_rich_text_runs_are_dropped() {
+    fn sst_rich_text_runs_are_concatenated() {
         let xml = concat!(
             "<sml:sst xmlns:sml=\"http://purl.oclc.org/ooxml/spreadsheetml/main\">",
             "<sml:si><sml:t>plain</sml:t><sml:r><sml:rPr><sml:b/></sml:rPr><sml:t>bold</sml:t></sml:r></sml:si>",
@@ -6859,7 +6884,7 @@ mod tests {
         let sst =
             SharedStringTable::from_xml(xml, ConformanceClass::Strict).expect("sst must parse");
         assert_eq!(sst.strings().len(), 1);
-        assert_eq!(sst.strings()[0].format(), "plain");
+        assert_eq!(sst.strings()[0].format(), "plainbold");
     }
 
     #[test]

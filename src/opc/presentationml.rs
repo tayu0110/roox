@@ -559,6 +559,16 @@ impl PresentationML {
                 next += 1;
             }
         }
+        for master in self.slide_masters.iter_mut() {
+            if master.sld_layout_id_lst().is_none() {
+                continue;
+            }
+            for (next, entry) in
+                (2usize..).zip(master.sld_layout_id_lst_mut().entries_mut().iter_mut())
+            {
+                entry.set_r_id(ST_RelationshipId::new(format!("rId{next}")));
+            }
+        }
     }
 
     /// The relationship `Id` recorded for slide `index` in the presentation's
